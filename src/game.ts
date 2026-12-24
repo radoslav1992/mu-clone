@@ -1,0 +1,842 @@
+import * as THREE from 'three';
+import { CLASSES, ITEMS, SKILLS, isJewel, type ClassId } from '../shared/data';
+import { type Appearance, type DropView, type GameEvent, type Personal, type ServerMsg } from '../shared/protocol';
+import { LOOT_RADIUS, NPC_RANGE, PORTAL_RADIUS, ZONES, spireWindow, step, type Npc, type Portal, type ZoneId } from '../shared/world';
+import { Net } from './api';
+import { audio } from './audio';
+import { Actor } from './gfx/actor';
+import { Fx, Particles, dropMesh } from './gfx/fx';
+import { npcGeometry } from './gfx/models';
+import { initEnvironment, sharedTime } from './gfx/rig';
+import { MOODS, PLAINS_GATE, SPIRE_GATE, Scenery, setGateOpen } from './gfx/scenery';
+import { Overlay } from './gfx/overlay';
+import { isTouch, store } from './state';
+
+interface DropActor extends DropView { mesh: THREE.Group; born: number }
+export type Interactable = { kind: 'npc'; npc: Npc } | { kind: 'portal'; portal: Portal };
+
+export interface GameHooks {
+  toast(text: string, tone?: 'good' | 'bad' | 'rare'): void;
+  banner(title: string, sub?: string): void;
+  openNpc(id: Npc['id']): void;
+  prompt(i: Interactable | null): void;
+  died(until: number): void;
+  inventoryChanged(): void;
+  kicked(why: string): void;
+}
+
+const SKILL_COLOR: Record<string, string> = { spin: '#ffd9a0', slam: '#ff9a4a', rage: '#ff4a2a', vortex: '#8a3cff', bolt: '#9ad0ff', shield: '#6a8aff', triple: '#d8ff9a', frost: '#8adcff', heal: '#5dffa0' };
+const v = new THREE.Vector3();
+
+export class Game {
+  net = new Net();
+  hooks!: GameHooks;
+  actors = new Map<number, Actor>();
+  meId = 0;
+  targetId = 0;
+  hoverId = 0;
+  /** Lowers resolution, then shadows, when frames run long. */
+  adaptive = true;
+
+  readonly renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(38, 1, 1, 160);
+  private hemi = new THREE.HemisphereLight('#fff', '#000', 1);
+  private sun = new THREE.DirectionalLight('#fff', 1);
+  private lamps: THREE.PointLight[] = [];
+  /** Dim light that travels with the hero, so they never vanish between braziers. */
+  private lantern = new THREE.PointLight('#ffdcb4', 14, 9, 1.6);
+  private particles: Particles;
+  private fx: Fx;
+  private overlay: Overlay;
+  private scenery: Scenery | null = null;
+  private npcs: { npc: Npc; actor: Actor }[] = [];
+  private drops = new Map<number, DropActor>();
+  private ring: THREE.Mesh;
+  private fire = new THREE.Color();
+  private mode: 'lobby' | 'zone' = 'lobby';
+  private lobby: { actors: Actor[]; count: number } = { actors: [], count: 0 };
+  private focus = new THREE.Vector3();
+  private shake = 0;
+
+  // Local prediction.
+  private pos = { x: 0, z: 0 };
+  private srv = { x: 0, z: 0 };
+  private goal: { x: number; z: number } | null = null;
+  private stick = { x: 0, y: 0, on: false };
+  private stickSent = 0;
+  private stickDir = 9;
+  private errand: Interactable | null = null;
+  private prompted: Interactable | null = null;
+  private pausedAutoUntil = 0;
+  private queued: { i: number; until: number } | null = null;
+
+  private last = performance.now();
+  private time = 0;
+  private ratio = 1;
+  private frames = 0;
+  private frameMs = 0;
+  private calm = 0;
+
+  constructor(canvas: HTMLCanvasElement, overlayEl: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.25;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.ratio = Math.min(window.devicePixelRatio, 2);
+    initEnvironment(this.renderer);
+
+    this.sun.castShadow = true;
+    const s = this.sun.shadow;
+    s.mapSize.setScalar(isTouch ? 1024 : 2048);
+    Object.assign(s.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 5, far: 80 });
+    s.bias = -0.0006;
+    s.normalBias = 0.035;
+    this.scene.add(this.hemi, this.sun, this.sun.target);
+    for (let i = 0; i < (isTouch ? 3 : 5); i++) {
+      const l = new THREE.PointLight('#ff9238', 0, 15, 1.7);
+      this.lamps.push(l);
+      this.scene.add(l);
+    }
+    this.particles = new Particles(isTouch ? 800 : 1800);
+    this.fx = new Fx(this.particles, this.camera);
+    this.overlay = new Overlay(overlayEl);
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.72, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff4a3a', transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.ring.visible = false;
+    this.scene.add(this.particles.points, this.fx.group, this.ring, this.lantern);
+
+    this.net.onMessage = (m) => this.receive(m);
+    addEventListener('resize', () => this.resize());
+    this.resize();
+    this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  private resize() {
+    const w = innerWidth, h = innerHeight;
+    this.renderer.setPixelRatio(this.ratio);
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    // Portrait screens see a narrow slice, so widen the lens and step back.
+    this.camera.fov = w < h ? 48 : 38;
+    this.camera.updateProjectionMatrix();
+    this.overlay.resize(w, h);
+    this.particles.setScale((h * this.ratio) / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
+  }
+
+  // ================================================================ scenes
+
+  private setZone(id: ZoneId) {
+    this.clearZone();
+    this.scenery = new Scenery(id, isTouch);
+    this.scene.add(this.scenery.group);
+    const m = MOODS[id];
+    this.scene.background = new THREE.Color(m.fog);
+    this.scene.fog = new THREE.Fog(m.fog, m.near, m.far);
+    this.hemi.color.set(m.hemi[0]);
+    this.hemi.groundColor.set(m.hemi[1]);
+    this.hemi.intensity = m.hemi[2];
+    this.sun.color.set(m.key[0]);
+    this.sun.intensity = m.key[1];
+    this.fire.set(m.fire);
+    this.lamps.forEach((l) => l.color.set(m.fire));
+    const zone = ZONES[id];
+    for (const n of zone.npcs) {
+      const a = new Actor({ k: 'p', id: -1, n: n.name, c: n.id === 'shop' ? 'warlock' : 'knight', l: 1, r: 0, a: BARE, x: n.x, z: n.z, h: 100, f: 0 });
+      a.rig.setGeometry(npcGeometry(n.id));
+      a.facing = n.rot;
+      this.scene.add(a.group);
+      this.npcs.push({ npc: n, actor: a });
+      this.overlay.labels.push({ x: n.x, y: 2.5, z: n.z, text: n.name, sub: n.title, color: '#ffd98a', size: 13, range: 26 });
+    }
+    if (id !== 'spire') for (const p of zone.portals) this.overlay.labels.push({ x: p.x, y: 6.6, z: p.z, text: p.name, color: p.to === 'spire' ? '#ff8a8a' : '#a9cbff', size: 14, range: 32 });
+  }
+  private clearZone() {
+    this.actors.forEach((a) => a.dispose());
+    this.actors.clear();
+    this.drops.forEach((d) => d.mesh.removeFromParent());
+    this.drops.clear();
+    this.npcs.forEach((n) => n.actor.dispose());
+    this.npcs = [];
+    this.lobby.actors.forEach((a) => a.dispose());
+    this.lobby.actors = [];
+    this.fx.clear();
+    this.overlay.clear();
+    this.scenery?.group.removeFromParent();
+    this.scenery?.dispose();
+    this.scenery = null;
+    this.targetId = this.hoverId = 0;
+    this.goal = this.errand = this.queued = null;
+  }
+
+  /** Title and character screens: heroes on the plaza at night, seen from the front. */
+  showLobby(looks: { cls: ClassId; look: Appearance }[]) {
+    if (this.mode !== 'lobby' || !this.scenery) { this.mode = 'lobby'; this.setZone('haven'); }
+    this.npcs.forEach((n) => (n.actor.group.visible = false));
+    this.overlay.labels = [];
+    this.lobby.actors.forEach((a) => a.dispose());
+    this.lobby.count = looks.length;
+    this.lobby.actors = looks.map((l, i) => {
+      const o = (i - (looks.length - 1) / 2) * 2.05;
+      const a = new Actor({ k: 'p', id: -2 - i, n: '', c: l.cls, l: 1, r: 0, a: l.look, x: LOBBY.x + o * 0.707, z: LOBBY.z - o * 0.707 - (looks.length > 1 && i !== 1 ? 0.5 : 0), h: 100, f: 0 });
+      a.facing = Math.PI / 4;
+      a.group.rotation.y = a.facing;
+      this.scene.add(a.group);
+      return a;
+    });
+  }
+  play(charId: string) { this.net.connect(charId); }
+  leave() {
+    this.net.close();
+    store.me = null;
+    store.character = null;
+    this.mode = 'lobby';
+    this.setZone('haven');
+  }
+
+  // ================================================================ server messages
+
+  private get me() { return this.actors.get(this.meId) ?? null; }
+  get self() { return this.me; }
+
+  private receive(m: ServerMsg) {
+    switch (m.t) {
+      case 'welcome': {
+        this.mode = 'zone';
+        this.net.keepAwake = !ZONES[m.zone].safe;
+        const fresh = store.zone !== m.zone || !this.scenery || !store.me;
+        store.zone = m.zone;
+        this.setZone(m.zone);
+        store.skew = m.now - Date.now();
+        store.me = m.me;
+        store.spire = m.spire;
+        store.ready = m.me.cd.map((c) => performance.now() + c);
+        this.meId = m.you;
+        m.ents.forEach((e) => this.spawn(e));
+        m.drops.forEach((d) => this.addDrop(d, true));
+        const me = this.me!;
+        this.pos = { x: me.x, z: me.z };
+        this.srv = { ...this.pos };
+        this.focus.set(me.x, 0, me.z);
+        store.emit('zone', 'me', 'spire', 'cooldown');
+        if (fresh) this.hooks.banner(ZONES[m.zone].name, ZONE_TEXT[m.zone]);
+        this.hooks.inventoryChanged();
+        return;
+      }
+      case 's':
+        if (this.mode !== 'zone') return;
+        m.c.n?.forEach((e) => this.spawn(e));
+        m.c.u?.forEach(([id, x, z, hp, flags]) => {
+          const a = this.actors.get(id);
+          if (!a) return;
+          a.hp = hp;
+          a.flags = flags;
+          if (id === this.meId) this.srv = { x, z };
+          a.target(x, z);
+        });
+        m.c.ev?.forEach((e) => this.event(e));
+        m.c.g?.forEach((id) => this.remove(id));
+        m.c.dn?.forEach((d) => this.addDrop(d, false));
+        m.c.dg?.forEach(([id, by]) => this.takeDrop(id, by));
+        if (m.c.sp) this.spire(m.c.sp);
+        if (m.p) this.personal(m.p);
+        return;
+      case 'kick':
+        this.hooks.kicked(m.why);
+        return;
+    }
+  }
+
+  private spawn(e: Parameters<Actor['refresh']>[0]) {
+    const old = this.actors.get(e.id);
+    if (old) {
+      old.refresh(e);
+      if (e.id === this.meId && Math.hypot(e.x - this.pos.x, e.z - this.pos.z) > 5) { this.pos = { x: e.x, z: e.z }; this.srv = { ...this.pos }; this.goal = null; }
+      return;
+    }
+    const a = new Actor(e);
+    this.actors.set(e.id, a);
+    this.scene.add(a.group);
+  }
+  private remove(id: number) {
+    const a = this.actors.get(id);
+    if (!a) return;
+    a.dispose();
+    this.actors.delete(id);
+    if (id === this.targetId) this.setTarget(0);
+  }
+
+  private personal(p: Personal) {
+    const me = this.me;
+    if (p.me && store.me) {
+      const wasDead = store.me.hp <= 0;
+      if (p.me.cd) {
+        const now = performance.now();
+        store.ready = p.me.cd.map((c) => now + c);
+        store.emit('cooldown');
+      }
+      Object.assign(store.me, p.me);
+      if (wasDead && store.me.hp > 0) this.hooks.died(0);
+      store.emit('me');
+    }
+    if (me && p.xp) this.overlay.float(me.x, 2.5, me.z, `+${p.xp.toLocaleString('en')} exp`, '#c9a4ff', 13, 1.3);
+    if (me && p.g) {
+      this.overlay.float(me.x, 1.9, me.z, `+${p.g.toLocaleString('en')} gold`, '#ffcf4a', 13, 1.2);
+      audio.coin();
+    }
+    p.got?.forEach((g) => {
+      const b = ITEMS[g.b];
+      this.hooks.toast(`${b.name}${g.up ? ` +${g.up}` : ''}${g.q > 1 ? ` x${g.q}` : ''}`, b.kind === 'jewel' ? 'rare' : 'good');
+    });
+    if (p.got) this.hooks.inventoryChanged();
+    p.msg?.forEach((t) => this.hooks.toast(t, 'bad'));
+  }
+
+  private spire(s: NonNullable<typeof store.spire>) {
+    const old = store.spire;
+    store.spire = s;
+    store.emit('spire');
+    if (old?.phase === s.phase && old.wave === s.wave) return;
+    if (s.phase === 'wave') { audio.horn(); this.hooks.banner(s.wave === s.waves ? 'The Crimson Warden comes' : `Wave ${s.wave} of ${s.waves}`); }
+    if (s.phase === 'victory') { audio.levelUp(); this.hooks.banner('The Spire is yours', 'Jewels and experience have been granted.'); }
+    if (s.phase === 'failed') this.hooks.banner('The Spire holds', 'You will be returned to Haven Citadel.');
+  }
+
+  private vol(x: number, z: number) { return Math.max(0.05, 1 - Math.hypot(x - this.pos.x, z - this.pos.z) / 24); }
+
+  private event(e: GameEvent) {
+    switch (e[0]) {
+      case 'atk': {
+        const a = this.actors.get(e[1]), t = this.actors.get(e[2]);
+        if (!a) return;
+        if (t) a.face(t.x, t.z);
+        const vol = this.vol(a.x, a.z);
+        if (a.mob || a.cls === 'knight') {
+          a.play(a.mob?.boss ? 'smash' : 'swing');
+          const col = a.mob ? (a.mob.boss ? '#ff6a2a' : '#c8b8b0') : (a.hero!.a.weapon?.[1] ?? 0) >= 9 ? '#ffc05a' : '#dfe8ff';
+          setTimeout(() => this.fx.slash(a.x, a.z, a.facing, col, a.scale * (a.mob ? 0.72 : 1)), a.mob?.boss ? 480 : 150);
+          audio.slash(vol);
+        } else if (t) {
+          const bow = a.cls === 'ranger';
+          a.play(bow ? 'shoot' : 'cast');
+          setTimeout(() => this.shoot(a, t, bow ? 'arrow' : 'orb', bow ? '#ffe9b0' : '#b06aff', bow ? 0.85 : 0.3), 110);
+          if (bow) audio.bow(vol * 0.7); else audio.cast(vol * 0.6);
+        }
+        return;
+      }
+      case 'skill': return this.skill(e[1], e[2], e[3], e[4], e[5]);
+      case 'dmg': {
+        const [, id, src, amount, crit] = e;
+        const t = this.actors.get(id);
+        if (!t) return;
+        t.hit();
+        const h = 1.7 * t.scale;
+        if (id === this.meId) this.overlay.float(t.x, h, t.z, String(amount), '#ff5a4a', 15);
+        else if (src === this.meId) {
+          this.overlay.float(t.x, h, t.z, crit ? `${amount}!` : String(amount), crit ? '#ffd23a' : '#ffffff', crit ? 21 : 16);
+          if (crit) this.shake = Math.max(this.shake, 0.12);
+        }
+        audio.hit(this.vol(t.x, t.z) * (src === this.meId || id === this.meId ? 0.9 : 0.3));
+        this.particles.burst(t.x, 1.1 * t.scale, t.z, src === this.meId ? 7 : 3, HIT, { speed: 3.2, life: 0.32, size: 0.13, g: 7 });
+        return;
+      }
+      case 'die': {
+        const a = this.actors.get(e[1]);
+        if (!a) return;
+        a.die();
+        audio.die();
+        if (a.mob) {
+          this.particles.burst(a.x, 0.9, a.z, a.mob.boss ? 70 : 14, SOUL, { speed: a.mob.boss ? 6 : 2, life: 0.9, size: 0.28, up: 1.5, drag: 1.5 });
+          if (a.mob.boss) { this.fx.shock(a.x, a.z, 9, '#ff7a2a', 1); this.shake = 0.7; }
+          if (this.targetId === a.id) this.setTarget(0);
+          setTimeout(() => { if (this.actors.get(a.id) === a) this.remove(a.id); }, 2600);
+        } else if (a.id === this.meId) {
+          audio.fall();
+          this.goal = this.errand = null;
+          this.setTarget(0);
+          this.hooks.died(performance.now() + 4000);
+        }
+        return;
+      }
+      case 'level': {
+        const a = this.actors.get(e[1]);
+        if (!a) return;
+        a.level = e[2];
+        this.fx.levelUp(a.x, a.z);
+        if (e[1] === this.meId) { audio.levelUp(); this.hooks.banner(`Level ${e[2]}`, 'You have 5 new stat points.'); }
+        return;
+      }
+      case 'potion': {
+        const a = this.actors.get(e[1]);
+        if (!a) return;
+        if (e[1] === this.meId) audio.potion();
+        this.particles.burst(a.x, 0.7, a.z, 14, e[2] === 'hp' ? HEALTH : MANA, { speed: 0.9, life: 0.8, size: 0.17, up: 1.7 });
+        return;
+      }
+      case 'heal': return;
+      case 'notice': return this.hooks.banner(e[1]);
+    }
+  }
+
+  private shoot(a: Actor, t: Actor, kind: 'orb' | 'arrow', color: string, size: number, dur = 0.19) {
+    if (a.dead) return;
+    const from = a.weaponPoint(kind === 'orb' ? 1 : 0.5);
+    this.fx.projectile(kind, from, () => v.set(t.x, 1.1 * t.scale, t.z), color, size, dur, () => this.particles.burst(t.x, 1.1 * t.scale, t.z, 9, new THREE.Color(color), { speed: 2.6, life: 0.35, size: 0.18 }));
+  }
+
+  private skill(src: number, id: string, x: number, z: number, ids: number[]) {
+    const a = this.actors.get(src);
+    if (!a) return;
+    const col = SKILL_COLOR[id], vol = this.vol(a.x, a.z);
+    const targets = ids.map((i) => this.actors.get(i)).filter((t): t is Actor => !!t);
+    if (targets[0]) a.face(targets[0].x, targets[0].z);
+    const color = new THREE.Color(col);
+    switch (id) {
+      case 'spin':
+        a.play('spin'); audio.slash(vol); setTimeout(() => audio.slash(vol), 170);
+        this.fx.spin(a.x, a.z, col);
+        this.particles.burst(a.x, 1, a.z, 26, color, { speed: 6, life: 0.4, size: 0.16, drag: 2 });
+        return;
+      case 'slam':
+        a.play('slam'); audio.slam(vol);
+        setTimeout(() => {
+          this.fx.shock(a.x, a.z, 5.2, col); this.fx.shock(a.x, a.z, 3.2, '#fff0d0', 0.35); this.fx.rune(a.x, a.z, 3.4, '#ff5a1a', 0.9);
+          this.particles.burst(a.x, 0.2, a.z, 44, color, { speed: 5.5, life: 0.75, size: 0.22, up: 3, g: 11 });
+          if (src === this.meId) this.shake = 0.4;
+        }, 310);
+        return;
+      case 'rage': case 'shield': case 'heal':
+        a.play('buff'); audio.buff(vol);
+        this.fx.rune(a.x, a.z, id === 'heal' ? 7 : 2.2, col, 1.1);
+        this.fx.beam(a.x, a.z, 0.9, 4.5, col, 0.9);
+        return;
+      case 'vortex':
+        a.play('cast'); audio.vortex(vol);
+        this.fx.vortex(x, z, 4.4, col);
+        for (let i = 0; i < 46; i++) {
+          const o = Math.random() * 6.28, r = 2 + Math.random() * 2.4;
+          this.particles.emit({ x: x + Math.cos(o) * r, y: 0.1 + Math.random() * 1.6, z: z + Math.sin(o) * r, vx: -Math.cos(o) * r * 0.9 - Math.sin(o) * 3, vz: -Math.sin(o) * r * 0.9 + Math.cos(o) * 3, vy: 0.5, life: 0.7 + Math.random() * 0.6, size: 0.22, color });
+        }
+        return;
+      case 'bolt':
+        a.play('cast'); audio.thunder(vol);
+        setTimeout(() => {
+          let from = a.weaponPoint(1);
+          targets.forEach((t, i) => {
+            const to = new THREE.Vector3(t.x, 1.1 * t.scale, t.z);
+            if (i === 0) this.fx.bolt(new THREE.Vector3(t.x - 1.5, 11, t.z - 1.5), to, '#cfe6ff', 0.6);
+            this.fx.bolt(from, to, col, i ? 0.24 : 0.36);
+            this.particles.burst(to.x, to.y, to.z, 18, color, { speed: 5, life: 0.35, size: 0.18 });
+            this.fx.shock(t.x, t.z, 1.7, col, 0.3);
+            from = to;
+          });
+        }, 60);
+        return;
+      case 'triple':
+        a.play('shoot'); audio.bow(vol);
+        setTimeout(() => targets.concat(targets.length < 3 && targets[0] ? [targets[0], targets[0]] : []).slice(0, 3).forEach((t, i) => setTimeout(() => this.shoot(a, t, 'arrow', col, 1), i * 35)), 90);
+        return;
+      case 'frost':
+        a.play('shoot'); audio.bow(vol); audio.frost(vol);
+        setTimeout(() => {
+          if (targets[0]) this.shoot(a, targets[0], 'arrow', col, 1.25);
+          setTimeout(() => { const t = targets[0]; if (t) { this.fx.shock(t.x, t.z, 2, col, 0.5); this.particles.burst(t.x, 0.9, t.z, 26, color, { speed: 2.4, life: 0.8, size: 0.2, g: 3 }); } }, 190);
+        }, 80);
+        return;
+    }
+  }
+
+  // ================================================================ drops
+
+  private addDrop(d: DropView, quiet: boolean) {
+    const b = d.b ? ITEMS[d.b] : null;
+    const jewel = !!d.b && isJewel(d.b);
+    const mesh = dropMesh(d.k === 'gold' ? 'gold' : jewel ? 'jewel' : 'gear', b?.color ?? '#ffcf4a');
+    mesh.position.set(d.x, 0, d.z);
+    this.scene.add(mesh);
+    this.drops.set(d.id, { ...d, mesh, born: this.time });
+    if (b) {
+      const label = { x: d.x, y: jewel ? 1 : 0.7, z: d.z, text: `${b.name}${d.up ? ` +${d.up}` : ''}`, color: jewel ? b.color : '#d8d0c0', size: jewel ? 13 : 11, range: 20 };
+      this.overlay.labels.push(label);
+      mesh.userData.label = label;
+    }
+    if (jewel && !quiet) {
+      audio.ding();
+      this.fx.beam(d.x, d.z, 0.5, 6, b!.color, 1.2);
+      this.particles.burst(d.x, 0.5, d.z, 24, new THREE.Color(b!.color), { speed: 2.4, life: 0.8, size: 0.17, up: 1.4 });
+    }
+  }
+  private takeDrop(id: number, by: number) {
+    const d = this.drops.get(id);
+    if (!d) return;
+    this.drops.delete(id);
+    d.mesh.removeFromParent();
+    const i = this.overlay.labels.indexOf(d.mesh.userData.label);
+    if (i >= 0) this.overlay.labels.splice(i, 1);
+    if (by) this.particles.burst(d.x, 0.4, d.z, 10, new THREE.Color(d.b ? ITEMS[d.b].color : '#ffcf4a'), { speed: 1.2, life: 0.5, size: 0.13, up: 2.2 });
+  }
+
+  // ================================================================ player intent
+
+  private canAct() { return this.mode === 'zone' && !!store.me && store.me.hp > 0; }
+
+  private walkTo(x: number, z: number, tell = true) {
+    const lim = ZONES[store.zone].half;
+    this.goal = { x: Math.max(-lim, Math.min(lim, x)), z: Math.max(-lim, Math.min(lim, z)) };
+    this.setTarget(0);
+    this.queued = null;
+    if (store.me?.auto) this.pausedAutoUntil = performance.now() + 1500;
+    if (tell) this.net.send({ t: 'mv', x: this.goal.x, z: this.goal.z });
+  }
+
+  /** Left click or tap on the world. Returns true when a drag should keep steering. */
+  click(cx: number, cy: number): boolean {
+    if (!this.canAct()) return false;
+    this.errand = null;
+    const mob = this.pickMob(cx, cy);
+    if (mob) { this.attack(mob.id); return false; }
+    const drop = this.pickDrop(cx, cy);
+    if (drop) {
+      this.setTarget(0);
+      this.net.send({ t: 'loot', id: drop.id });
+      if (Math.hypot(drop.x - this.pos.x, drop.z - this.pos.z) > LOOT_RADIUS) this.goal = { x: drop.x, z: drop.z };
+      return false;
+    }
+    const g = this.ground(cx, cy);
+    if (!g) return false;
+    const thing = this.near(g.x, g.z, 2.6) ?? this.pickNpc(cx, cy);
+    if (thing) { this.approach(thing); return false; }
+    this.walkTo(g.x, g.z);
+    this.fx.shock(g.x, g.z, 0.7, '#ffd68a', 0.4);
+    return true;
+  }
+  steer(cx: number, cy: number) {
+    const g = this.canAct() && this.ground(cx, cy);
+    if (g) this.walkTo(g.x, g.z);
+  }
+  approach(i: Interactable) {
+    const p = i.kind === 'npc' ? i.npc : i.portal;
+    if (this.inReach(i)) return this.interact(i);
+    const d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z), stop = i.kind === 'npc' ? 2.2 : 1;
+    this.walkTo(p.x - ((p.x - this.pos.x) / d) * stop, p.z - ((p.z - this.pos.z) / d) * stop);
+    this.errand = i;
+  }
+  interact(i: Interactable) {
+    this.errand = null;
+    this.goal = null;
+    if (i.kind === 'npc') this.hooks.openNpc(i.npc.id);
+    else {
+      const { spirePeriodMs, spireOpenMs } = store.config;
+      if (i.portal.to === 'spire' && !spireWindow(store.serverNow(), spirePeriodMs, spireOpenMs).open) return this.hooks.toast('The Crimson Spire is sealed. The timer above shows when it opens.', 'bad');
+      this.net.send({ t: 'portal', to: i.portal.to });
+    }
+  }
+  private inReach(i: Interactable) {
+    const p = i.kind === 'npc' ? i.npc : i.portal;
+    return Math.hypot(p.x - this.pos.x, p.z - this.pos.z) < (i.kind === 'npc' ? NPC_RANGE - 1.2 : PORTAL_RADIUS);
+  }
+  private near(x: number, z: number, r: number): Interactable | null {
+    const zone = ZONES[store.zone];
+    const npc = zone.npcs.find((n) => Math.hypot(n.x - x, n.z - z) < r * 0.6);
+    if (npc) return { kind: 'npc', npc };
+    const portal = zone.id !== 'spire' && zone.portals.find((p) => Math.hypot(p.x - x, p.z - z) < r);
+    return portal ? { kind: 'portal', portal } : null;
+  }
+
+  attack(id: number) {
+    if (!this.canAct() || !this.actors.get(id)?.mob) return;
+    this.setTarget(id);
+    this.goal = null;
+    this.net.send({ t: 'atk', id });
+  }
+  attackNearest() {
+    if (!this.canAct()) return;
+    const keep = this.actors.get(this.targetId), n = keep && !keep.dead ? keep : this.nearestMob(16);
+    if (n) this.attack(n.id);
+    else this.hooks.toast(ZONES[store.zone].safe ? 'Haven is a safe zone. The Ashen Plains lie through the gate.' : 'No enemy in range.', 'bad');
+  }
+  cast(i: number) {
+    if (!this.canAct()) return;
+    const cls = store.character?.class;
+    if (!cls) return;
+    const sk = SKILLS[cls][i], now = performance.now();
+    if (now < store.ready[i]) {
+      // Pressed a moment early: hold it until the cooldown ends.
+      if (store.ready[i] - now < 450) this.queued = { i, until: now + 500 };
+      return;
+    }
+    if (store.me!.mp < sk.mana) return this.hooks.toast('Not enough mana.', 'bad');
+    let id = this.targetId;
+    if (sk.kind !== 'buff' && sk.kind !== 'self-aoe' && !id) {
+      const near = this.nearestMob(sk.range + 4);
+      if (!near) return this.hooks.toast('No enemy in range.', 'bad');
+      id = near.id;
+      this.setTarget(id);
+      this.goal = null;
+    }
+    this.queued = null;
+    this.net.send(id ? { t: 'sk', i, id } : { t: 'sk', i });
+  }
+  potion(k: 'hp' | 'mp') {
+    if (!this.canAct()) return;
+    if ((k === 'hp' ? store.me!.hpp : store.me!.mpp) < 1) return this.hooks.toast(`No ${k === 'hp' ? 'health' : 'mana'} potions left. Mirelle sells them in Haven Citadel.`, 'bad');
+    this.net.send({ t: 'pot', k });
+  }
+  loot() { if (this.canAct()) this.net.send({ t: 'loot' }); }
+  toggleAuto() {
+    if (!store.me || this.mode !== 'zone') return;
+    this.goal = this.errand = null;
+    this.net.send({ t: 'auto', on: !store.me.auto });
+  }
+  joystick(x: number, y: number, on: boolean) {
+    if (!on && this.stick.on) {
+      this.goal = null;
+      this.stickDir = 9;
+      this.net.send({ t: 'stop' });
+    }
+    this.stick = { x, y, on };
+    if (on) this.errand = null;
+  }
+  private setTarget(id: number) {
+    this.targetId = id;
+  }
+  private nearestMob(r: number) {
+    let best: Actor | null = null;
+    for (const a of this.actors.values()) {
+      if (!a.mob || a.dead) continue;
+      const d = Math.hypot(a.x - this.pos.x, a.z - this.pos.z);
+      if (d < r) { r = d; best = a; }
+    }
+    return best;
+  }
+
+  // ================================================================ picking
+
+  private pickMob(cx: number, cy: number) {
+    let best: Actor | null = null, bd = 1;
+    for (const a of this.actors.values()) {
+      if (!a.mob || a.dead || !a.seen) continue;
+      const d = Math.hypot((cx - a.sx) * 1.25, cy - a.sy) / (a.sr * (isTouch ? 1.35 : 1));
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best;
+  }
+  private pickNpc(cx: number, cy: number): Interactable | null {
+    for (const n of this.npcs) {
+      v.set(n.npc.x, 1.1, n.npc.z).project(this.camera);
+      if (Math.hypot((v.x * 0.5 + 0.5) * innerWidth - cx, (-v.y * 0.5 + 0.5) * innerHeight - cy) < 42) return { kind: 'npc', npc: n.npc };
+    }
+    return null;
+  }
+  private pickDrop(cx: number, cy: number) {
+    for (const d of this.drops.values()) {
+      v.set(d.x, 0.3, d.z).project(this.camera);
+      if (Math.hypot((v.x * 0.5 + 0.5) * innerWidth - cx, (-v.y * 0.5 + 0.5) * innerHeight - cy) < (isTouch ? 34 : 24)) return d;
+    }
+    return null;
+  }
+  private ray = new THREE.Raycaster();
+  private ground(cx: number, cy: number) {
+    this.ray.setFromCamera(new THREE.Vector2((cx / innerWidth) * 2 - 1, -(cy / innerHeight) * 2 + 1), this.camera);
+    const { origin, direction } = this.ray.ray;
+    if (direction.y >= -0.01) return null;
+    const t = -origin.y / direction.y;
+    return { x: origin.x + direction.x * t, z: origin.z + direction.z * t };
+  }
+  hover(cx: number, cy: number) {
+    if (this.mode !== 'zone') return false;
+    const m = this.pickMob(cx, cy);
+    this.hoverId = m?.id ?? 0;
+    return !!m || !!this.pickDrop(cx, cy) || !!this.pickNpc(cx, cy);
+  }
+
+  // ================================================================ frame
+
+  private frame() {
+    const now = performance.now();
+    const raw = now - this.last;
+    this.last = now;
+    const dt = Math.min(0.1, raw / 1000);
+    this.time += dt;
+    sharedTime.value = this.time;
+    if (this.adaptive && document.visibilityState === 'visible') this.adapt(raw);
+
+    if (this.mode === 'zone') this.predict(dt, now);
+    for (const a of this.actors.values()) {
+      const near = Math.abs(a.x - this.focus.x) + Math.abs(a.z - this.focus.z) < 30;
+      a.group.visible = near || a.id === this.meId;
+      a.update(dt, this.time, this.particles, a.id === this.meId, near);
+    }
+    for (const a of this.lobby.actors) a.update(dt, this.time, this.particles, false, true);
+    for (const n of this.npcs) n.actor.update(dt, this.time, this.particles, false, false);
+    for (const d of this.drops.values()) {
+      const gem = d.mesh.getObjectByName('spin');
+      if (gem) { gem.rotation.y = this.time * 2.2; gem.position.y = 0.36 + Math.sin(this.time * 3 + d.id) * 0.07; }
+      const age = this.time - d.born;
+      d.mesh.position.y = age < 0.42 ? Math.sin((age / 0.42) * Math.PI) * 1.1 : 0;
+      if (gem && Math.random() < dt * 7) this.particles.emit({ x: d.x + (Math.random() - 0.5) * 0.5, y: 0.2 + Math.random() * 0.6, z: d.z + (Math.random() - 0.5) * 0.5, vy: 0.7, life: 0.7, size: 0.1, color: JEWEL.set(ITEMS[d.b!].color) });
+    }
+    this.view(dt);
+    this.lights(now);
+    this.scenery?.update(dt, this.particles, this.focus.x, this.focus.z, this.fire);
+    this.fx.update(dt);
+    this.particles.update(dt);
+    this.renderer.render(this.scene, this.camera);
+    this.overlay.draw(this.camera, this.actors.values(), this.meId, this.targetId, this.hoverId, this.focus, dt);
+  }
+
+  private predict(dt: number, now: number) {
+    const me = this.me;
+    if (!me || !store.me) return;
+    const cls = CLASSES[me.cls!], zone = ZONES[store.zone];
+    const auto = !!store.me.auto && now > this.pausedAutoUntil && !this.stick.on;
+
+    if (this.queued && now > this.queued.until) this.queued = null;
+    if (this.queued && now >= store.ready[this.queued.i]) this.cast(this.queued.i);
+
+    if (this.stick.on && this.canAct()) {
+      // The camera sits at 45 degrees, so screen-up is the world's (-x, -z) diagonal.
+      const wx = (this.stick.x + this.stick.y) * 0.7071, wz = (-this.stick.x + this.stick.y) * 0.7071;
+      const len = Math.hypot(wx, wz) || 1, dir = Math.atan2(wx, wz);
+      const g = { x: this.pos.x + (wx / len) * 5, z: this.pos.z + (wz / len) * 5 };
+      const turned = Math.abs(Math.atan2(Math.sin(dir - this.stickDir), Math.cos(dir - this.stickDir))) > 0.12;
+      if (now - this.stickSent > (turned ? 90 : 420)) {
+        this.stickSent = now;
+        this.stickDir = dir;
+        this.walkTo(g.x, g.z);
+      } else this.goal = g;
+    }
+
+    const mob = this.actors.get(this.targetId);
+    if (this.targetId && (!mob || mob.dead)) this.setTarget(0);
+    const ox = this.pos.x, oz = this.pos.z;
+    if (!store.me.hp || auto) {
+      // The server is driving: follow it as we follow everyone else.
+      const k = Math.min(1, dt * 11);
+      this.pos.x += (this.srv.x - this.pos.x) * k;
+      this.pos.z += (this.srv.z - this.pos.z) * k;
+      this.goal = null;
+      if (auto) this.followAuto();
+    } else {
+      if (mob && !this.goal) {
+        const d = Math.hypot(mob.x - this.pos.x, mob.z - this.pos.z) - 0.4 * mob.scale;
+        if (d > cls.range) step(zone, this.pos, mob.x, mob.z, cls.speed * dt);
+        else me.face(mob.x, mob.z);
+      } else if (this.goal && step(zone, this.pos, this.goal.x, this.goal.z, cls.speed * dt)) this.goal = null;
+      const moving = this.goal || Math.hypot(this.pos.x - ox, this.pos.z - oz) > 0.001;
+      const ex = this.srv.x - this.pos.x, ez = this.srv.z - this.pos.z, err = Math.hypot(ex, ez);
+      // While walking, the server trails by about one round trip. Only a larger gap is a real error.
+      const slack = moving ? 1.6 : 0.04;
+      if (err > 6) { this.pos.x = this.srv.x; this.pos.z = this.srv.z; }
+      else if (err > slack) {
+        const k = Math.min(1, dt * (moving ? 2.5 : 5)) * ((err - slack) / err);
+        this.pos.x += ex * k;
+        this.pos.z += ez * k;
+      }
+    }
+    me.x = this.pos.x;
+    me.z = this.pos.z;
+
+    if (this.errand && this.inReach(this.errand)) this.interact(this.errand);
+    const close = this.near(this.pos.x, this.pos.z, 1) ?? this.reachable();
+    if (close?.kind !== this.prompted?.kind || (close && this.prompted && key(close) !== key(this.prompted))) {
+      this.prompted = close;
+      this.hooks.prompt(close);
+    }
+    this.ring.visible = !!mob && !mob.dead;
+    if (mob) {
+      this.ring.position.set(mob.x, 0.05, mob.z);
+      this.ring.scale.setScalar(mob.scale * (1 + Math.sin(now / 160) * 0.05));
+    }
+  }
+  private reachable(): Interactable | null {
+    const zone = ZONES[store.zone];
+    for (const npc of zone.npcs) if (this.inReach({ kind: 'npc', npc })) return { kind: 'npc', npc };
+    if (zone.id !== 'spire') for (const portal of zone.portals) if (this.inReach({ kind: 'portal', portal })) return { kind: 'portal', portal };
+    return null;
+  }
+  /** Shows what Auto-Hunt is fighting, judged by which nearby mob was hurt most recently. */
+  private followAuto() {
+    if (this.actors.get(this.targetId) && !this.actors.get(this.targetId)!.dead) return;
+    const n = this.nearestMob(CLASSES[this.me!.cls!].range + 1.5);
+    if (n && n.id !== this.targetId && n.hp < 100) this.setTarget(n.id);
+  }
+
+  private view(dt: number) {
+    const portrait = innerWidth < innerHeight;
+    if (this.mode === 'lobby') {
+      const wide = this.lobby.count > 1;
+      const d = portrait ? (wide ? 12.5 : 7.6) : wide ? 8.6 : 5.8;
+      const side = portrait ? 0 : wide ? 1.75 : 1.5, drop = portrait ? (wide ? 1.35 : 1.25) : 0;
+      const sway = Math.sin(this.time * 0.25) * 0.25;
+      this.focus.set(LOBBY.x, 0, LOBBY.z);
+      this.camera.position.set(LOBBY.x + (d + sway) * 0.7071 - side * 0.7071, 1.75 - drop * 0.4, LOBBY.z + (d - sway) * 0.7071 + side * 0.7071);
+      this.camera.lookAt(LOBBY.x - side * 0.7071, 1.35 - drop, LOBBY.z + side * 0.7071);
+    } else {
+      const k = Math.min(1, dt * 9);
+      this.focus.x += (this.pos.x - this.focus.x) * k;
+      this.focus.z += (this.pos.z - this.focus.z) * k;
+      this.shake = Math.max(0, this.shake - dt * 1.6);
+      const j = this.shake * this.shake * 1.2, sx = (Math.random() - 0.5) * j, sy = (Math.random() - 0.5) * j;
+      const s = portrait ? 1.08 : innerHeight < 480 ? 0.88 : 1;
+      this.camera.position.set(this.focus.x + 9.1 * s + sx, 13.6 * s + sy, this.focus.z + 9.1 * s - sx);
+      this.camera.lookAt(this.focus.x + sx, 0.9 + sy, this.focus.z - sx);
+    }
+    // Shadow frustum moves in whole texels, which stops edges from crawling.
+    const texel = 42 / this.sun.shadow.mapSize.x, fx = Math.round(this.focus.x / texel) * texel, fz = Math.round(this.focus.z / texel) * texel;
+    this.sun.target.position.set(fx, 0, fz);
+    if (this.mode === 'lobby') this.sun.position.set(fx + 13, 30, fz + 2);
+    else this.sun.position.set(fx - 15, 33, fz + 9);
+  }
+
+  private lights(now: number) {
+    // Pulled toward the camera so it lights the side the player sees.
+    this.lantern.position.set(this.focus.x + 1.6, 3.6, this.focus.z + 1.6);
+    const fires = this.scenery?.fires ?? [];
+    const near = fires.map((f) => ({ f, d: Math.hypot(f.x - this.focus.x, f.z - this.focus.z) })).sort((a, b) => a.d - b.d);
+    this.lamps.forEach((l, i) => {
+      const n = near[i];
+      if (!n || n.d > 34) { l.intensity = 0; return; }
+      l.position.set(n.f.x, n.f.y + 0.9, n.f.z);
+      l.intensity = 46 * n.f.power * (0.86 + Math.sin(now / 90 + i * 9) * 0.07 + Math.sin(now / 37 + i * 4) * 0.05);
+    });
+    if (store.zone === 'haven' && this.frames % 30 === 0) {
+      const { spirePeriodMs, spireOpenMs } = store.config;
+      setGateOpen(SPIRE_GATE, spireWindow(store.serverNow(), spirePeriodMs, spireOpenMs).open);
+      setGateOpen(PLAINS_GATE, true);
+    }
+  }
+
+  /** Trades pixels for frame rate. Judged over whole windows so one hitch changes nothing. */
+  private adapt(ms: number) {
+    this.frames++;
+    if (ms > 250) return;
+    this.frameMs += ms;
+    if (this.frames % 60) return;
+    const avg = this.frameMs / 60;
+    this.frameMs = 0;
+    const max = Math.min(window.devicePixelRatio, 2);
+    if (avg > 19) {
+      this.calm = 0;
+      if (this.ratio > 0.8) { this.ratio = Math.max(0.75, this.ratio - 0.25); this.resize(); }
+      else if (this.renderer.shadowMap.enabled && avg > 24) {
+        this.renderer.shadowMap.enabled = false;
+        this.sun.castShadow = false;
+      }
+    } else if (avg < 17.2 && this.ratio < max && ++this.calm > 20) {
+      this.calm = 0;
+      this.ratio = Math.min(max, this.ratio + 0.25);
+      this.resize();
+    }
+  }
+}
+
+const key = (i: Interactable) => (i.kind === 'npc' ? i.npc.id : i.portal.to);
+const LOBBY = { x: 2.2, z: 8.6 };
+const BARE: Appearance = { helmet: null, armor: null, weapon: null, wings: null, wingUp: 0, aura: null, pet: false };
+const ZONE_TEXT: Record<ZoneId, string> = {
+  haven: 'No blade is drawn inside these walls.',
+  ashen: 'Camps grow deadlier the further you walk from the gate.',
+  spire: 'Survive seven waves.',
+};
+const HIT = new THREE.Color('#ffb070'), SOUL = new THREE.Color('#7a9ab0'), HEALTH = new THREE.Color('#ff5a4a'), MANA = new THREE.Color('#5a8aff'), JEWEL = new THREE.Color();

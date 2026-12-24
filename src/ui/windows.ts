@@ -1,0 +1,538 @@
+import {
+  ASCEND_BONUS_POINTS, ASTRAL_SHOP, BAG_COLS, BAG_MAX_ROWS, BUNDLES, CHARM_FROM, CLASSES, EQUIP_SLOTS, ITEMS, MAX_LEVEL, MAX_UPGRADE, RECIPES, UPGRADES,
+  VAULT_SLOTS, goldShop, isJewel, sellPrice, type AstralItem, type EquipSlot, type ItemRow, type JewelId, type StatId, type Stats,
+} from '../../shared/data';
+import { derive, expToNext, upgradeMult, type Gear } from '../../shared/formulas';
+import type { CharacterView, ForgeResult } from '../../shared/protocol';
+import { api, HttpError, type CharacterReply } from '../api';
+import { audio } from '../audio';
+import { isTouch, store } from '../state';
+import { h, num, pct } from './dom';
+import { icon } from './icons';
+
+export type WinId = 'bag' | 'hero' | 'forge' | 'shop' | 'vault' | 'astral' | 'menu' | 'account';
+type Loc = ItemRow['location'];
+
+const TITLE: Record<WinId, string> = {
+  bag: 'Bag', hero: 'Hero', forge: "Brakka's forge", shop: "Mirelle's wares", vault: 'Vault', astral: 'Astral shop', menu: 'Menu', account: 'Create your account',
+};
+const TOWN: WinId[] = ['forge', 'shop', 'vault'];
+const SLOT_NAME: Record<EquipSlot, string> = { helmet: 'Helmet', armor: 'Armor', weapon: 'Weapon', wings: 'Wings' };
+const STAT_NAME: Record<StatId, string> = { str: 'Strength', agi: 'Agility', vit: 'Vitality', ene: 'Energy' };
+const STAT_TEXT: Record<StatId, string> = { str: 'Attack for knights', agi: 'Defence and critical hits, attack for rangers', vit: 'Health', ene: 'Mana, attack for warlocks' };
+
+const img = (id: string) => h('img', { src: icon(id), alt: '', draggable: 'false' });
+const glowClass = (up: number) => (up >= 9 ? ' g9' : up >= 7 ? ' g7' : '');
+const itemName = (i: Pick<ItemRow, 'base_id' | 'upgrade'>) => `${ITEMS[i.base_id].name}${i.upgrade ? ` +${i.upgrade}` : ''}`;
+const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+
+export interface WindowHooks {
+  toast(text: string, tone?: 'good' | 'bad' | 'rare'): void;
+  characterSelect(): void;
+  signOut(): void;
+}
+
+export class Windows {
+  root = h('div', { id: 'windows' });
+  current: WinId | null = null;
+  private tab = '';
+  private picked: string | null = null;
+  private anvil: string | null = null;
+  private charm = false;
+  private hammering = false;
+  private forged: ForgeResult | null = null;
+  private alloc: Stats = { str: 0, agi: 0, vit: 0, ene: 0 };
+  private confirmAscend = false;
+  private busy = false;
+  private sig = '';
+  private dragging = false;
+  private stale = false;
+  private requests = new Map<string, string>();
+  private seq = 0;
+  private modal: HTMLElement | null = null;
+
+  constructor(private hooks: WindowHooks) {
+    store.on('character', () => this.render());
+    store.on('user', () => this.render());
+    store.on('me', () => {
+      const m = store.me;
+      const sig = m ? `${m.gold}|${m.lv}|${m.pts}|${this.current === 'hero' ? m.exp : ''}|${m.hpp}|${m.mpp}` : '';
+      if (sig !== this.sig) { this.sig = sig; this.render(); }
+    });
+    store.on('zone', () => { if (this.current && TOWN.includes(this.current) && store.zone !== 'haven') this.close(); });
+  }
+
+  open(w: WinId, tab = '') {
+    if (this.current === w && !tab) return this.close();
+    audio.click();
+    this.current = w;
+    this.tab = tab;
+    this.picked = null;
+    this.forged = null;
+    this.confirmAscend = false;
+    this.alloc = { str: 0, agi: 0, vit: 0, ene: 0 };
+    this.root.replaceChildren();
+    this.render();
+    this.root.querySelector<HTMLElement>('.win')?.focus({ preventScroll: true });
+    if (store.character) void this.refresh();
+  }
+  close() {
+    if (this.modal) return this.closeModal();
+    this.current = null;
+    this.root.replaceChildren();
+  }
+  /** Esc closes the top layer, or opens the menu when nothing is open. */
+  escape() { if (this.modal || this.current) this.close(); else this.open('menu'); }
+
+  /** Reads the character again, ignoring the answer if an action finished in the meantime. */
+  async refresh() {
+    const id = store.character?.id, seq = ++this.seq;
+    if (!id) return;
+    try {
+      const c = await api.character(id);
+      if (seq === this.seq && store.character?.id === id) { store.character = c; store.emit('character'); }
+    } catch (e) { if (!(e instanceof HttpError && e.status === 0)) throw e; }
+  }
+
+  private apply(r: CharacterReply) {
+    this.seq++;
+    store.character = r.character;
+    store.user = r.user;
+  }
+  /** Runs one server action. With `hold`, the caller applies the reply itself later. */
+  private async act(action: string, body: object, hold = false): Promise<CharacterReply | null> {
+    if (this.busy || !store.character) return null;
+    this.busy = true;
+    this.root.classList.add('busy');
+    try {
+      const r = await api.act(store.character.id, action, body);
+      if (!hold) this.apply(r);
+      return r;
+    } catch (e) {
+      this.hooks.toast((e as Error).message, 'bad');
+      return null;
+    } finally {
+      this.busy = false;
+      this.root.classList.remove('busy');
+      if (!hold) store.emit('character', 'user');
+    }
+  }
+
+  // ================================================================ shell
+
+  render() {
+    if (!this.current) return;
+    if (this.dragging) { this.stale = true; return; }
+    const old = this.root.querySelector<HTMLElement>('.win > .body');
+    const scroll = old?.scrollTop ?? 0;
+    const focus = (document.activeElement as HTMLElement | null)?.dataset?.k;
+    // Never wipe a half-typed form.
+    if (this.current === 'account' && old && store.user?.guest) return;
+    const body = h('div', { class: 'body' }, this.content(this.current));
+    const win = h('section', { class: `win ${this.current}`, role: 'dialog', 'aria-label': TITLE[this.current], tabindex: '-1' },
+      h('header', null, h('h2', null, TITLE[this.current]), h('button', { class: 'x', 'aria-label': 'Close', 'data-k': 'x', onclick: () => this.close() }, '✕')), body);
+    const prev = this.root.querySelector('.win');
+    if (prev) { win.classList.add('still'); prev.replaceWith(win); } else this.root.prepend(win);
+    body.scrollTop = scroll;
+    if (focus) win.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+    else if (prev?.contains(document.activeElement)) win.focus({ preventScroll: true });
+  }
+  private content(w: WinId): Node[] {
+    if (w === 'menu') return this.menu();
+    if (w === 'account') return this.account();
+    const c = store.character;
+    if (!c) return [h('p', null, 'Loading your hero.')];
+    switch (w) {
+      case 'bag': return this.bag(c);
+      case 'hero': return this.hero(c);
+      case 'forge': return this.forge(c);
+      case 'shop': return this.shop(c);
+      case 'vault': return this.vault(c);
+      case 'astral': return this.astral(c);
+    }
+  }
+  private tabs(names: [id: string, label: string][]) {
+    if (!names.some(([id]) => id === this.tab)) this.tab = names[0][0];
+    return h('div', { class: 'tabs', role: 'tablist' }, names.map(([id, label]) => h('button', {
+      role: 'tab', 'aria-selected': String(this.tab === id), 'data-k': `tab-${id}`, onclick: () => { this.tab = id; this.picked = null; this.forged = null; this.render(); },
+    }, label)));
+  }
+  private button(label: string, fn: () => void, o: { gold?: boolean; off?: boolean; k?: string; cls?: string } = {}) {
+    return h('button', { class: `btn${o.gold ? ' gold' : ''} ${o.cls ?? ''}`, disabled: !!o.off || this.busy, 'data-k': o.k ?? label, onclick: fn }, label);
+  }
+
+  // ================================================================ item cells
+
+  private cell(item: ItemRow | undefined, loc: Loc, slot: number, o: { quick?: (i: ItemRow) => void; pick?: (i: ItemRow) => void; ghost?: string; locked?: boolean; label?: string } = {}) {
+    if (!item) return h('div', { class: `cell${o.locked ? ' locked' : ''}`, 'data-loc': loc, 'data-slot': slot, title: o.label }, o.ghost && h('span', { class: 'ghost' }, o.ghost));
+    const b = ITEMS[item.base_id];
+    const low = store.character!.level < b.level && !store.character!.resets;
+    const el = h('button', {
+      class: `cell full${glowClass(item.upgrade)}${this.picked === item.id ? ' on' : ''}${b.kind === 'jewel' ? ' jewel' : ''}${low || (b.cls && b.cls !== store.character!.class) ? ' no' : ''}`,
+      style: `--c:${b.color}`, 'data-loc': loc, 'data-slot': slot, 'data-k': `i-${item.id}`, 'aria-label': itemName(item), title: isTouch ? null : itemName(item),
+    }, img(item.base_id), item.upgrade > 0 && h('b', null, `+${item.upgrade}`), item.quantity > 1 && h('em', null, item.quantity));
+    const pick = o.pick ?? ((i: ItemRow) => { this.picked = i.id; this.render(); });
+    let last = 0;
+    this.draggable(el, item, () => {
+      // Double tap runs the quick action (equip, store, take).
+      const t = performance.now(), twice = this.lastTap.id === item.id && t - this.lastTap.at < 380;
+      this.lastTap = { id: item.id, at: t };
+      last = t;
+      if (twice && o.quick) { this.lastTap.at = 0; o.quick(item); } else pick(item);
+    });
+    // Keyboard activation arrives as a click without a pointer.
+    el.addEventListener('click', (e) => { if (e.detail === 0 && performance.now() - last > 50) pick(item); });
+    return el;
+  }
+  private lastTap = { id: '', at: 0 };
+
+  private draggable(el: HTMLElement, item: ItemRow, tap: () => void) {
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      const sx = e.clientX, sy = e.clientY;
+      let ghost: HTMLElement | null = null, over: Element | null = null;
+      const move = (m: PointerEvent) => {
+        if (m.pointerId !== e.pointerId) return;
+        if (!ghost) {
+          if (Math.hypot(m.clientX - sx, m.clientY - sy) < 7) return;
+          ghost = h('img', { src: icon(item.base_id), class: 'drag', alt: '' });
+          document.body.append(ghost);
+          el.classList.add('lifted');
+          this.dragging = true;
+        }
+        ghost.style.transform = `translate(${m.clientX - 26}px, ${m.clientY - 26}px)`;
+        const at = document.elementFromPoint(m.clientX, m.clientY)?.closest('.cell[data-loc]:not(.locked)') ?? null;
+        if (at !== over) { over?.classList.remove('over'); at?.classList.add('over'); over = at; }
+      };
+      const up = (u: PointerEvent) => {
+        if (u.pointerId !== e.pointerId) return;
+        removeEventListener('pointermove', move);
+        removeEventListener('pointerup', up);
+        removeEventListener('pointercancel', up);
+        if (!ghost) { if (u.type === 'pointerup') tap(); return; }
+        ghost.remove();
+        el.classList.remove('lifted');
+        over?.classList.remove('over');
+        this.dragging = false;
+        if (this.stale) { this.stale = false; this.render(); }
+        const to = over as HTMLElement | null;
+        if (u.type === 'pointerup' && to && to !== el) void this.move(item, to.dataset.loc as Loc, Number(to.dataset.slot));
+      };
+      addEventListener('pointermove', move);
+      addEventListener('pointerup', up);
+      addEventListener('pointercancel', up);
+    });
+  }
+  private async move(item: ItemRow, to: Loc, slot?: number) {
+    if (await this.act('move', slot === undefined ? { itemId: item.id, to } : { itemId: item.id, to, slot })) audio.click();
+  }
+
+  private grid(c: CharacterView, loc: 'bag' | 'vault', o: Parameters<Windows['cell']>[3] = {}) {
+    const n = loc === 'bag' ? BAG_COLS * Math.min(BAG_MAX_ROWS, c.bag_rows) : VAULT_SLOTS;
+    const at = new Map(c.items.filter((i) => i.location === loc).map((i) => [i.slot, i]));
+    return h('div', { class: 'grid' }, Array.from({ length: n }, (_, s) => this.cell(at.get(s), loc, s, o)));
+  }
+
+  private lines(item: Pick<ItemRow, 'base_id' | 'upgrade'>) {
+    const b = ITEMS[item.base_id], m = upgradeMult(item.upgrade), c = store.character!;
+    if (b.kind === 'jewel') return [h('p', null, JEWEL_USE[b.id as JewelId])];
+    const out: Node[] = [];
+    if (b.atkMin) out.push(h('p', null, `Attack ${Math.round(b.atkMin * m)} to ${Math.round(b.atkMax! * m)}`));
+    if (b.def) out.push(h('p', null, `Defence ${Math.round(b.def * m)}`));
+    if (b.dmgPct) out.push(h('p', null, `Damage +${b.dmgPct + item.upgrade}%, damage taken -${b.absorbPct! + item.upgrade}%`));
+    const low = c.level < b.level && !c.resets;
+    if (b.level > 1) out.push(h('p', { class: low ? 'bad' : 'dim' }, `Requires level ${b.level}`));
+    if (b.cls && b.cls !== c.class) out.push(h('p', { class: 'bad' }, `${CLASSES[b.cls].name} only`));
+    return out;
+  }
+  private detail(item: ItemRow | undefined, empty: string, actions: (i: ItemRow) => Node[] = () => []) {
+    if (!item) return h('div', { class: 'detail empty' }, empty);
+    return h('div', { class: 'detail' }, h('div', { class: `pic${glowClass(item.upgrade)}`, style: `--c:${ITEMS[item.base_id].color}` }, img(item.base_id)),
+      h('div', { class: 'info' }, h('h3', { class: 'tint', style: `--c:${ITEMS[item.base_id].color}` }, itemName(item)), this.lines(item)), h('div', { class: 'acts' }, actions(item)));
+  }
+  private find(c: CharacterView, id: string | null) { return c.items.find((i) => i.id === id); }
+
+  // ================================================================ bag
+
+  private bag(c: CharacterView) {
+    const quick = (i: ItemRow) => { if (!isJewel(i.base_id)) void this.move(i, i.location === 'equip' ? 'bag' : 'equip'); };
+    return [
+      h('div', { class: 'doll' }, EQUIP_SLOTS.map((s, n) => h('div', null, this.cell(c.items.find((i) => i.location === 'equip' && i.slot === n), 'equip', n, { quick, ghost: SLOT_NAME[s] }), h('small', null, SLOT_NAME[s])))),
+      this.grid(c, 'bag', { quick }),
+      this.detail(this.find(c, this.picked), 'Choose an item to see what it does. Drag it, or double-tap to wear it.', (i) =>
+        isJewel(i.base_id) ? [] : [i.location === 'equip' ? this.button('Take off', () => quick(i)) : this.button('Wear', () => quick(i), { gold: true })]),
+      h('div', { class: 'carry' }, h('span', null, img('gold'), `${num(store.me?.gold ?? c.gold)} gold`), c.forge_charms > 0 && h('span', null, img('forge_charm'), `${c.forge_charms} ${c.forge_charms === 1 ? 'charm' : 'charms'}`)),
+    ];
+  }
+
+  // ================================================================ hero
+
+  private hero(c: CharacterView) {
+    const lv = store.me?.lv ?? c.level, pts = store.me?.pts ?? c.stat_points;
+    const spent = Object.values(this.alloc).reduce((a, b) => a + b, 0), left = Math.max(0, pts - spent);
+    const gear: Gear = {};
+    for (const i of c.items) if (i.location === 'equip') gear[EQUIP_SLOTS[i.slot]] = i;
+    const now = derive(c.class, lv, c, gear);
+    const next = derive(c.class, lv, { str: c.str + this.alloc.str, agi: c.agi + this.alloc.agi, vit: c.vit + this.alloc.vit, ene: c.ene + this.alloc.ene }, gear);
+    const row = (label: string, a: number | string, b: number | string) => h('div', null, h('dt', null, label), h('dd', null, a, b !== a && h('ins', null, ` ${b}`)));
+    const atk = (d: typeof now) => `${Math.round(d.atkMin * (1 + d.dmgPct / 100))} to ${Math.round(d.atkMax * (1 + d.dmgPct / 100))}`;
+    const vip = (store.user?.vipUntil ?? 0) - store.serverNow();
+    const step = (k: StatId, n: number) => { this.alloc[k] += Math.min(n, left); this.render(); };
+    return [
+      h('div', { class: 'who' }, h('strong', null, c.name), h('span', null, `${CLASSES[c.class].name}, level ${lv}${c.resets ? `, ascended ${c.resets} ${c.resets === 1 ? 'time' : 'times'}` : ''}`),
+        h('span', { class: 'dim' }, lv >= MAX_LEVEL ? 'Highest level reached' : `${num(store.me?.exp ?? c.exp)} of ${num(expToNext(lv))} experience`),
+        vip > 0 && h('span', { class: 'gold' }, `VIP Seal active for ${vip > 86_400_000 ? `${Math.ceil(vip / 86_400_000)} days` : `${Math.ceil(vip / 3_600_000)} hours`}`)),
+      h('div', { class: 'stats' }, (['str', 'agi', 'vit', 'ene'] as StatId[]).map((k) => h('div', { class: `stat${CLASSES[c.class].primary === k ? ' main' : ''}` },
+        h('div', null, h('b', null, STAT_NAME[k]), h('small', null, STAT_TEXT[k])), h('output', null, c[k] + this.alloc[k]),
+        h('button', { class: 'btn', 'aria-label': `Add 1 ${STAT_NAME[k]}`, 'data-k': `${k}1`, disabled: !left, onclick: () => step(k, 1) }, '+1'),
+        h('button', { class: 'btn', 'aria-label': `Add 10 ${STAT_NAME[k]}`, 'data-k': `${k}10`, disabled: !left, onclick: () => step(k, 10) }, '+10')))),
+      h('div', { class: 'row' }, h('span', null, left ? `${left} ${left === 1 ? 'point' : 'points'} to spend` : spent ? 'All points placed' : 'No points to spend'),
+        spent > 0 && this.button('Undo', () => { this.alloc = { str: 0, agi: 0, vit: 0, ene: 0 }; this.render(); }),
+        spent > 0 && this.button('Spend points', async () => { const a = this.alloc; this.alloc = { str: 0, agi: 0, vit: 0, ene: 0 }; if (await this.act('stats', a)) audio.forgeWin(); }, { gold: true })),
+      h('dl', { class: 'derived' }, row('Attack', atk(now), atk(next)), row('Defence', now.def, next.def), row('Health', now.maxHp, next.maxHp), row('Mana', now.maxMp, next.maxMp),
+        row('Critical chance', `${(now.crit * 100).toFixed(1)}%`, `${(next.crit * 100).toFixed(1)}%`), row('Damage absorbed', `${now.absorbPct}%`, `${next.absorbPct}%`)),
+      this.ascension(c, lv),
+    ];
+  }
+  private ascension(c: CharacterView, lv: number) {
+    const ready = lv >= MAX_LEVEL, town = store.zone === 'haven';
+    const text = `Ascend at level ${MAX_LEVEL}: return to level 1, keep every item, and gain ${ASCEND_BONUS_POINTS} permanent stat points each time.`;
+    return h('div', { class: `ascend${ready ? ' ready' : ''}` }, h('h3', null, 'Ascension'), h('p', null, text),
+      ready && !town && h('p', { class: 'dim' }, 'Return to Haven Citadel to ascend.'),
+      ready && town && (this.confirmAscend
+        ? h('div', { class: 'row' }, h('span', null, `Your stats reset and you start with ${(c.resets + 1) * ASCEND_BONUS_POINTS} points.`), this.button('Stay', () => { this.confirmAscend = false; this.render(); }),
+          this.button('Ascend now', async () => { this.confirmAscend = false; if (await this.act('ascend', {})) { audio.levelUp(); this.hooks.toast('You have ascended.', 'rare'); } }, { gold: true }))
+        : this.button('Ascend', () => { this.confirmAscend = true; this.render(); }, { gold: true, k: 'ascend' })));
+  }
+
+  // ================================================================ forge
+
+  private jewels(c: CharacterView, id: JewelId) { return c.items.filter((i) => i.location === 'bag' && i.base_id === id).reduce((m, i) => Math.max(m, i.quantity), 0); }
+  private cost(c: CharacterView, jewels: Partial<Record<JewelId, number>>, gold: number) {
+    const have = store.me?.gold ?? c.gold;
+    let ok = have >= gold;
+    const rows = (Object.entries(jewels) as [JewelId, number][]).map(([id, n]) => {
+      const mine = this.jewels(c, id);
+      if (mine < n) ok = false;
+      return h('li', { class: mine < n ? 'bad' : '' }, img(id), h('span', null, `${n} ${ITEMS[id].name}${n > 1 ? 's' : ''}`), h('small', null, `You have ${mine}`));
+    });
+    rows.push(h('li', { class: have < gold ? 'bad' : '' }, img('gold'), h('span', null, `${num(gold)} gold`), h('small', null, `You have ${num(have)}`)));
+    return { ok, el: h('ul', { class: 'cost' }, rows) };
+  }
+  private forge(c: CharacterView) {
+    const tabs = this.tabs([['temper', 'Upgrade gear'], ['wings', 'Craft wings']]);
+    if (this.tab === 'wings') {
+      return [tabs, ...RECIPES.map((r) => {
+        const b = ITEMS[r.result], cost = this.cost(c, r.jewels, r.gold);
+        return h('div', { class: 'craft' }, h('div', { class: 'pic big', style: `--c:${b.color}` }, img(b.id)), h('div', { class: 'info' }, h('h3', { class: 'tint', style: `--c:${b.color}` }, b.name), this.lines({ base_id: b.id, upgrade: 0 })), cost.el,
+          this.button('Craft', async () => { this.strike(3); if (await this.act('craft', { recipe: r.id })) { audio.forgeWin(); this.hooks.toast(`${b.name} added to your bag`, 'rare'); } }, { gold: true, off: !cost.ok, k: r.id }));
+      })];
+    }
+    const gear = c.items.filter((i) => i.location !== 'vault' && ITEMS[i.base_id].kind === 'gear').sort((a, b) => (a.location === 'equip' ? 0 : 1) - (b.location === 'equip' ? 0 : 1));
+    const item = this.find(c, this.anvil);
+    const list = h('div', { class: 'grid' }, gear.map((i) => this.cell(i, i.location, i.slot, { pick: (x) => { if (this.hammering) return; this.anvil = x.id; this.picked = x.id; this.forged = null; this.charm = false; this.render(); } })));
+    const verdict = this.forged && !this.hammering && h('p', { class: `verdict ${this.forged.outcome === 'success' ? 'good' : this.forged.outcome === 'protected' ? 'gold' : 'bad'}`, role: 'status' }, {
+      success: `Success. Now +${this.forged.upgrade}.`,
+      protected: 'The upgrade failed. Your charm shattered and the item is unharmed.',
+      downgrade: `The upgrade failed. The item fell to +${this.forged.upgrade}.`,
+      break: 'The upgrade failed and the item was destroyed.',
+    }[this.forged.outcome]);
+    if (!item) return [tabs, verdict || h('p', { class: 'dim' }, 'Choose a piece of gear to lay on the anvil.'), list];
+    const target = item.upgrade + 1, u = UPGRADES[target];
+    const anvil = h('div', { class: `anvil${this.hammering ? ' hot' : ''}` }, h('div', { class: `pic big${glowClass(item.upgrade)}`, style: `--c:${ITEMS[item.base_id].color}` }, img(item.base_id)),
+      h('div', { class: 'info' }, h('h3', { class: 'tint', style: `--c:${ITEMS[item.base_id].color}` }, itemName(item)), this.lines(item)));
+    if (!u) return [tabs, anvil, verdict || '', h('p', null, `+${MAX_UPGRADE} is as far as steel can go.`), list] as Node[];
+    const cost = this.cost(c, u.jewels, u.gold), risky = target >= CHARM_FROM;
+    const loss = !u.drop ? '' : `On failure the item drops to +${Math.max(0, item.upgrade - u.drop)}${u.breakChance ? `, or is destroyed ${pct(u.breakChance)} of the time` : ''}.`;
+    const charm = risky && h('label', { class: 'charm' }, (() => {
+      const box = h('input', { type: 'checkbox', 'data-k': 'charm', checked: this.charm && c.forge_charms > 0, disabled: !c.forge_charms || this.hammering, onchange: () => { this.charm = box.checked; this.render(); } });
+      return box;
+    })(), img('forge_charm'), h('span', null, h('b', null, 'Use a Forge Protection Charm'), h('small', null, c.forge_charms ? `You have ${c.forge_charms}. It is used up only if the upgrade fails.` : 'You have none.')),
+      !c.forge_charms && this.button('Get one', () => this.open('astral', 'goods'), { k: 'getcharm' }));
+    return [tabs, anvil,
+      h('div', { class: 'odds' }, h('span', null, `Upgrade to +${target}`), h('strong', { class: u.chance === 1 ? 'good' : u.chance < 0.5 ? 'bad' : 'gold' }, `${pct(u.chance)} chance`)),
+      risky && h('p', { class: this.charm ? 'dim strike' : 'dim' }, loss), cost.el, charm, verdict,
+      this.button(this.hammering ? 'Hammering' : `Upgrade to +${target}`, () => void this.temper(item), { gold: true, off: !cost.ok || this.hammering, k: 'temper', cls: 'wide' }), list].filter(Boolean) as Node[];
+  }
+  private strike(n: number) { for (let i = 0; i < n; i++) setTimeout(() => audio.hammer(), i * 330); }
+  private async temper(item: ItemRow) {
+    this.hammering = true;
+    this.forged = null;
+    this.strike(3);
+    this.render();
+    // The result is settled on the server at once; the hammering just builds up to it.
+    const [r] = await Promise.all([
+      this.act('upgrade', { itemId: item.id, useCharm: this.charm && item.upgrade + 1 >= CHARM_FROM }, true),
+      new Promise((f) => setTimeout(f, 1050)),
+    ]);
+    this.hammering = false;
+    if (r) this.apply(r);
+    if (r?.forge) {
+      this.forged = r.forge;
+      if (r.forge.outcome === 'success') audio.forgeWin(); else audio.forgeFail();
+      if (r.forge.outcome === 'success' && r.forge.upgrade >= 7) this.hooks.toast(`${itemName({ ...item, upgrade: r.forge.upgrade })} glows`, 'rare');
+    }
+    store.emit('character');
+  }
+
+  // ================================================================ gold shop and vault
+
+  private shop(c: CharacterView) {
+    const gold = store.me?.gold ?? c.gold;
+    const purse = h('div', { class: 'carry' }, h('span', null, img('gold'), `${num(gold)} gold`));
+    const tabs = this.tabs([['buy', 'Buy'], ['sell', 'Sell']]);
+    if (this.tab === 'sell') {
+      const price = (i: ItemRow) => sellPrice(i.base_id, i.upgrade, i.quantity);
+      const sell = async (i: ItemRow) => { const r = await this.act('sell', { itemId: i.id }); if (r) { audio.coin(); this.hooks.toast(`Sold for ${num(r.gold!)} gold`); } };
+      return [tabs, purse, this.grid(c, 'bag'), this.detail(this.find(c, this.picked), 'Choose something from your bag to sell.', (i) => (i.location === 'bag' ? [this.button(`Sell for ${num(price(i))}`, () => void sell(i), { gold: true, k: 'sell' })] : []))];
+    }
+    return [tabs, purse, h('ul', { class: 'goods' }, goldShop(c.class).map((o) => h('li', null,
+      h('div', { class: 'pic', style: `--c:${o.item ? ITEMS[o.item].color : '#8a8078'}` }, img(o.item ?? o.potions!)),
+      h('div', { class: 'info' }, h('h3', null, o.potions ? `${o.name}, ${o.qty}` : o.name), o.item ? this.lines({ base_id: o.item, upgrade: 0 }) : h('p', null, `${o.text} You carry ${o.potions === 'hp' ? store.me?.hpp : store.me?.mpp}.`)),
+      this.button(`${num(o.price)} gold`, async () => { if (await this.act('buy', { sku: o.sku })) { audio.coin(); this.hooks.toast(`${o.name} bought`); } }, { gold: true, off: gold < o.price, k: o.sku }))))];
+  }
+  private vault(c: CharacterView) {
+    const quick = (i: ItemRow) => void this.move(i, i.location === 'vault' ? 'bag' : 'vault');
+    return [h('h3', { class: 'sub' }, 'Vault'), this.grid(c, 'vault', { quick }), h('h3', { class: 'sub' }, 'Bag'), this.grid(c, 'bag', { quick }),
+      this.detail(this.find(c, this.picked), 'Drag items between vault and bag, or double-tap to send them across.', (i) => (i.location === 'equip' ? [] : [this.button(i.location === 'vault' ? 'Take' : 'Store', () => quick(i), { gold: true, k: 'xfer' })]))];
+  }
+
+  // ================================================================ astral shop
+
+  private astral(c: CharacterView) {
+    const u = store.user!;
+    const tabs = this.tabs([['goods', 'Items'], ['shards', 'Get shards']]);
+    const purse = h('div', { class: 'carry' }, h('span', null, img('shard'), `${num(u.shards)} Astral Shards`), this.tab === 'goods' && this.button('Get shards', () => { this.tab = 'shards'; this.render(); }, { k: 'get' }));
+    if (this.tab === 'shards') {
+      return [tabs, purse,
+        store.config.sandbox && h('p', { class: 'sandbox' }, 'Sandbox payments are on. Purchases are simulated and no card is charged.'),
+        u.guest && h('p', { class: 'note' }, 'You are playing as a guest. If this browser loses its cookies, your shards go with them. ', this.button('Create account', () => this.open('account'), { k: 'acct' })),
+        h('ul', { class: 'bundles' }, BUNDLES.map((b, n) => h('li', null, h('div', { class: 'heap' }, Array.from({ length: n + 1 }, () => img('shard'))), h('h3', null, b.name), h('p', null, `${num(b.shards)} shards`),
+          this.button(usd(b.cents), () => void this.checkout(b.id), { gold: true, k: b.id }))))].filter(Boolean) as Node[];
+    }
+    return [tabs, purse, h('ul', { class: 'goods' }, ASTRAL_SHOP.map((s) => h('li', null, h('div', { class: 'pic', style: `--c:${s.color}` }, img(s.sku)),
+      h('div', { class: 'info' }, h('h3', { class: 'tint', style: `--c:${s.color}` }, s.name), h('p', null, s.text), this.astralNote(c, s)), this.astralButton(c, s))))];
+  }
+  private astralNote(c: CharacterView, s: AstralItem) {
+    if (s.kind === 'charm') return c.forge_charms > 0 && h('p', { class: 'dim' }, `You have ${c.forge_charms}.`);
+    if (s.kind === 'bag') return h('p', { class: 'dim' }, `Your bag has ${c.bag_rows} of ${BAG_MAX_ROWS} rows.`);
+    if (s.kind === 'vip' && store.user!.vipUntil > store.serverNow()) return h('p', { class: 'dim' }, 'Active. Buying again adds 7 days.');
+    return null;
+  }
+  private astralButton(c: CharacterView, s: AstralItem) {
+    if (s.unique && store.user!.owned.includes(s.sku)) {
+      const worn = s.kind === 'pet' ? !!c.pet_active : s.kind === 'wings' ? c.wing_skin === s.sku : c.aura_skin === s.sku;
+      const body = s.kind === 'pet' ? { petActive: !worn } : s.kind === 'wings' ? { wingSkin: worn ? null : s.sku } : { auraSkin: worn ? null : s.sku };
+      return this.button(s.kind === 'pet' ? (worn ? 'Dismiss' : 'Summon') : worn ? 'Take off' : 'Wear', () => void this.act('cosmetics', body), { k: s.sku });
+    }
+    if (s.kind === 'bag' && c.bag_rows >= BAG_MAX_ROWS) return this.button('Full size', () => {}, { off: true, k: s.sku });
+    return this.button(`${s.price} shards`, () => void this.purchase(s), { gold: true, k: s.sku });
+  }
+  private async purchase(s: AstralItem) {
+    if (store.user!.shards < s.price) {
+      this.hooks.toast(`You need ${num(s.price - store.user!.shards)} more Astral Shards.`, 'bad');
+      this.tab = 'shards';
+      return this.render();
+    }
+    // Reuse the id after a lost reply, so a retry can never charge twice.
+    const requestId = this.requests.get(s.sku) ?? crypto.randomUUID();
+    this.requests.set(s.sku, requestId);
+    const before = store.user!.shards;
+    const r = await this.act('purchase', { sku: s.sku, requestId });
+    if (!r && store.user!.shards === before && !navigator.onLine) return;
+    this.requests.delete(s.sku);
+    if (r) { audio.ding(); this.hooks.toast(`${s.name} is yours`, 'rare'); }
+  }
+
+  private async checkout(bundleId: string) {
+    if (this.busy) return;
+    this.busy = true;
+    this.render();
+    try {
+      const r = await api.checkout(bundleId);
+      if (r.url) { location.href = r.url; return; }
+      this.sandboxModal(bundleId, r.transactionId);
+    } catch (e) { this.hooks.toast((e as Error).message, 'bad'); } finally { this.busy = false; this.render(); }
+  }
+  private sandboxModal(bundleId: string, txId: string) {
+    const b = BUNDLES.find((x) => x.id === bundleId)!;
+    const pay = h('button', { class: 'btn gold wide', onclick: async () => {
+      pay.disabled = true;
+      pay.textContent = 'Sending test webhook';
+      try {
+        await api.sandboxPay(txId);
+        this.closeModal();
+        await this.settle(txId);
+      } catch (e) { this.hooks.toast((e as Error).message, 'bad'); pay.disabled = false; pay.textContent = 'Simulate successful payment'; }
+    } }, 'Simulate successful payment');
+    this.modal = h('div', { class: 'veil' }, h('section', { class: 'win modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Sandbox checkout' },
+      h('header', null, h('h2', null, 'Sandbox checkout'), h('button', { class: 'x', 'aria-label': 'Close', onclick: () => this.closeModal() }, '✕')),
+      h('div', { class: 'body' }, h('p', { class: 'sandbox' }, 'This is a test payment. No card is needed and no money moves.'),
+        h('div', { class: 'row' }, h('span', null, `${b.name}, ${num(b.shards)} shards`), h('strong', null, usd(b.cents))), pay,
+        h('p', { class: 'dim' }, 'The button sends a signed webhook to this server, the same path a real payment takes.'))));
+    this.root.append(this.modal);
+    pay.focus();
+  }
+  private closeModal() { this.modal?.remove(); this.modal = null; }
+
+  /** Waits for the webhook to credit a checkout, then refreshes the balance. */
+  async settle(txId: string) {
+    for (let i = 0; i < 20; i++) {
+      const s = await api.checkoutStatus(txId).catch(() => null);
+      if (s?.status === 'completed') {
+        const me = await api.me();
+        if (me.user) store.setSession(me);
+        audio.ding();
+        return this.hooks.toast(`${num(s.shards)} Astral Shards added`, 'rare');
+      }
+      if (s?.status === 'failed') return this.hooks.toast('The payment did not go through. You were not charged.', 'bad');
+      await new Promise((f) => setTimeout(f, 1500));
+    }
+    this.hooks.toast('Your payment is still being confirmed. The shards will appear once it clears.', 'bad');
+  }
+
+  // ================================================================ menu and account
+
+  private menu() {
+    const u = store.user!;
+    const keys = isTouch
+      ? [['Left thumb', 'Drag to walk'], ['Tap', 'Walk, attack, pick up, talk'], ['Swords', 'Auto-Hunt on or off'], ['Chest', 'Pick up nearby loot']]
+      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['I C B', 'Bag, hero, Astral shop']];
+    return [
+      h('div', { class: 'who' }, h('strong', null, u.guest ? 'Guest' : u.email), u.guest && h('span', { class: 'dim' }, 'Progress lives in this browser until you create an account.')),
+      u.guest ? this.button('Create account', () => this.open('account'), { gold: true, cls: 'wide' }) : '',
+      this.button(audio.muted ? 'Turn sound on' : 'Turn sound off', () => { audio.toggle(); this.render(); }, { cls: 'wide', k: 'sound' }),
+      this.button('Change character', () => this.hooks.characterSelect(), { cls: 'wide' }),
+      u.guest ? '' : this.button('Sign out', () => this.hooks.signOut(), { cls: 'wide' }),
+      h('dl', { class: 'keys' }, keys.map(([k, t]) => h('div', null, h('dt', null, k), h('dd', null, t)))),
+    ].filter(Boolean) as Node[];
+  }
+  private account() {
+    if (!store.user?.guest) return [h('p', null, `Signed in as ${store.user?.email}. Your characters and shards are safe.`)];
+    return [h('p', null, 'Everything on this guest carries over: characters, items and shards.'), credentials('Create account', async (email, password) => {
+      store.setSession(await api.upgrade(email, password));
+      this.hooks.toast('Account created');
+      this.current = null;
+      this.root.replaceChildren();
+    }, 'new-password')];
+  }
+}
+
+const JEWEL_USE: Record<JewelId, string> = {
+  jewel_ember: 'Brakka uses it to upgrade gear to +6.',
+  jewel_umbral: 'Needed for upgrades from +7, and for wings.',
+  jewel_rift: 'Needed for +10 and +11, and for wings.',
+};
+
+export function credentials(label: string, submit: (email: string, password: string) => Promise<void>, autocomplete: string) {
+  const email = h('input', { type: 'email', autocomplete: 'email', required: true, maxlength: 254, name: 'email' });
+  const pass = h('input', { type: 'password', autocomplete, required: true, minlength: autocomplete === 'new-password' ? 8 : 1, maxlength: 128, name: 'password' });
+  const err = h('p', { class: 'bad', role: 'alert' });
+  const go = h('button', { class: 'btn gold wide', type: 'submit' }, label);
+  return h('form', { class: 'cred', onsubmit: async (e: Event) => {
+    e.preventDefault();
+    err.textContent = '';
+    go.disabled = true;
+    try { await submit(email.value, pass.value); } catch (x) { err.textContent = (x as Error).message; } finally { go.disabled = false; }
+  } }, h('label', null, 'Email', email), h('label', null, 'Password', pass, autocomplete === 'new-password' && h('small', null, 'At least 8 characters')), err, go);
+}

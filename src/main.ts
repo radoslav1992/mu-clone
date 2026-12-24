@@ -1,0 +1,101 @@
+import './style.css';
+import { api } from './api';
+import { Game } from './game';
+import { bindInput } from './input';
+import { isTouch, store } from './state';
+import { h } from './ui/dom';
+import { Hud } from './ui/hud';
+import { ironTexture } from './ui/icons';
+import { Screens } from './ui/screens';
+import { Windows, type WinId } from './ui/windows';
+
+document.documentElement.classList.toggle('touch', isTouch);
+document.documentElement.style.setProperty('--iron-tile', `url(${ironTexture()})`);
+
+const canvas = document.querySelector<HTMLCanvasElement>('#world')!;
+const game = new Game(canvas, document.querySelector<HTMLCanvasElement>('#overlay')!);
+const stick = h('div', { id: 'stick', 'aria-hidden': 'true' }, h('i'));
+const link = h('div', { id: 'link', role: 'status', hidden: true }, 'Connection lost. Reconnecting.');
+
+const hud: Hud = new Hud(game, (w) => windows.open(w));
+const windows = new Windows({
+  toast: (t, tone) => hud.toast(t, tone),
+  characterSelect: () => void toCharacters(),
+  signOut: async () => {
+    await api.logout().catch(() => null);
+    leaveGame();
+    store.user = null;
+    store.characters = [];
+    screens.title();
+  },
+});
+const note = h('div', { class: 'toasts lobby', 'aria-live': 'polite' });
+const screens = new Screens(game, enter, (text, tone = 'good') => {
+  const el = h('div', { class: `toast ${tone}` }, text);
+  note.replaceChildren(el);
+  setTimeout(() => el.remove(), 4500);
+});
+document.querySelector('#app')!.append(hud.root, stick, windows.root, hud.toasts, screens.root, note, link);
+
+let refetch = 0;
+game.hooks = {
+  toast: (t, tone) => hud.toast(t, tone),
+  banner: (t, s) => hud.showBanner(t, s),
+  openNpc: (id) => { if (windows.current !== id) windows.open(id as WinId); },
+  prompt: (i) => hud.setPrompt(i),
+  died: (until) => { hud.died(until); if (until) windows.close(); },
+  inventoryChanged: () => { clearTimeout(refetch); refetch = window.setTimeout(() => void windows.refresh(), 120); },
+  kicked: (why) => { leaveGame(); screens.message('Disconnected', why, 'Choose a hero', () => void toCharacters()); },
+};
+game.net.onStatus = (s) => {
+  link.hidden = s !== 'retrying';
+  if (s === 'lost') {
+    leaveGame();
+    screens.message('Connection lost', 'The server stopped answering. Your progress up to the last few seconds is saved.', 'Reconnect', () => location.reload());
+  }
+};
+bindInput(canvas, game, stick, {
+  bag: () => playing && windows.open('bag'),
+  hero: () => playing && windows.open('hero'),
+  shop: () => playing && windows.open('astral'),
+  escape: () => playing && windows.escape(),
+});
+
+let playing = false;
+async function enter(id: string) {
+  try {
+    store.character = await api.character(id);
+  } catch (e) { return screens.message('Could not enter', (e as Error).message, 'Try again', () => void enter(id)); }
+  playing = true;
+  screens.hide();
+  hud.show(true);
+  store.emit('character', 'user');
+  game.play(id);
+}
+function leaveGame() {
+  playing = false;
+  windows.close();
+  windows.close();
+  hud.show(false);
+  hud.setPrompt(null);
+  link.hidden = true;
+  game.leave();
+}
+async function toCharacters() {
+  if (playing) leaveGame();
+  try {
+    store.setSession(await api.me());
+  } catch (e) { return screens.message('Server unreachable', (e as Error).message, 'Try again', () => void toCharacters()); }
+  if (!store.user) screens.title(); else screens.characters();
+}
+
+const back = new URLSearchParams(location.search).get('checkout');
+if (back) history.replaceState(null, '', location.pathname);
+await toCharacters();
+if (back === 'cancelled') hud.toast('Checkout cancelled. You were not charged.', 'bad');
+else if (back && store.user) {
+  // Back from the payment page: return to the game, then wait for the webhook to land.
+  if (store.characters[0]) await enter(store.characters[0].id);
+  void windows.settle(back);
+}
+if (import.meta.env.DEV) Object.assign(window, { game, store, windows });
