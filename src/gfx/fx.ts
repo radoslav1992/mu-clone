@@ -121,7 +121,7 @@ const KINDS = {
     geo: () => sector(0.9, 3.7, 6.283, 48),
     mat: shader(`float a = fract(vUv.x + k * 1.9);
       float band = smoothstep(0.1, 0.7, vUv.y) * (1.0 - smoothstep(0.88, 1.0, vUv.y));
-      gl_FragColor = vec4(mix(c, vec3(1.0), pow(a, 6.0) * 0.7) * pow(a, 2.2) * band * (1.0 - k * k) * 1.8, 1.0);`),
+      gl_FragColor = vec4(mix(c, vec3(1.0), pow(a, 14.0) * 0.6) * pow(a, 3.4) * band * (0.35 + 0.65 * vUv.y) * (1.0 - k * k) * 0.95, 1.0);`),
   },
   shock: {
     geo: () => sector(0.02, 1, 6.283, 48),
@@ -140,7 +140,7 @@ const KINDS = {
   rune: {
     geo: () => flat(2),
     mat: shader(`vec2 p = vUv - 0.5; float a = k * 1.6; p = mat2(cos(a), -sin(a), sin(a), cos(a)) * p + 0.5;
-      gl_FragColor = vec4(c * texture2D(map, p).a * smoothstep(0.0, 0.15, k) * smoothstep(1.0, 0.6, k) * 1.6, 1.0);`),
+      gl_FragColor = vec4(c * texture2D(map, p).a * step(length(vUv - 0.5), 0.5) * smoothstep(0.0, 0.15, k) * smoothstep(1.0, 0.6, k) * 1.6, 1.0);`),
   },
   beam: {
     geo: () => new THREE.CylinderGeometry(1, 1, 1, 24, 1, true).translate(0, 0.5, 0),
