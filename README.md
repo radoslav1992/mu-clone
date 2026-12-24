@@ -42,13 +42,36 @@ To play from a phone on the same network, open the "Network" address that Vite p
 
 The D1 database `vaelmoor-db` already exists and `migrations/0001_init.sql` has been applied to it. Its ID is in `wrangler.jsonc`. To deploy to a different Cloudflare account, run `npx wrangler d1 create vaelmoor-db`, replace the ID, then run `npm run db:migrate:remote`.
 
+The live Worker is named `mu-clone`; Vaelmoor is only the game's display name. The `name` in `wrangler.jsonc` must stay `mu-clone`, because Wrangler uses it to choose which Worker to deploy to and set secrets on.
+
+### Automatic deploys
+
+Cloudflare Workers Builds is connected to this repository. Every push to `main` builds the site and deploys it to `mu-clone`, so you do not need to run anything locally.
+
+### Set `JWT_SECRET`
+
+Sign-in does not work until `JWT_SECRET` is set. You only need to set it once, because deploys keep it. Changing it later signs everyone out.
+
+Generate a value with `openssl rand -hex 32`. Then, in the Cloudflare dashboard:
+
+1. Go to **Workers & Pages**, **mu-clone**, **Settings**, **Variables and Secrets**, and select **Add**.
+2. Choose the type **Secret**, enter `JWT_SECRET` as the name and paste the value.
+3. Select **Deploy**.
+
+Do not put it in **Build variables and secrets**, which is under the **Build** settings. Those values exist only while the site is being built, so the running Worker cannot read them.
+
+Or from the command line:
+
 ```sh
 npx wrangler login
 openssl rand -hex 32 | npx wrangler secret put JWT_SECRET
-npm run deploy
 ```
 
-Sign-in does not work until `JWT_SECRET` is set. If Wrangler offers to create the Worker when you set the secret, accept.
+If Wrangler offers to create a new Worker, it did not find `mu-clone`. Decline and check that you are logged in to the right account, unless you are setting up a new one.
+
+### Deploy by hand
+
+`npm run deploy` builds your local checkout and deploys it to the same `mu-clone` Worker, replacing what is live. The next push to `main` replaces it again.
 
 ## Payments
 

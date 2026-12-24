@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "vaelmoor",
+  "name": "mu-clone",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-17",
   "upload_source_maps": true,
