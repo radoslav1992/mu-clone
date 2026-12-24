@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { P, sharedTime } from './rig';
+import { gemMesh, relicGeometry } from './relics';
+import { rigMaterial } from './rig';
+import { detail } from './sculpt';
+import { sharedTime, world } from './shading';
 import { tex } from './textures';
 
 export interface Emit {
@@ -100,11 +103,11 @@ function sector(inner: number, outer: number, angle: number, seg = 28) {
   return g;
 }
 
-const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+const VERT = 'varying vec2 vUv; varying float vFace; void main() { vUv = uv; vFace = abs(normalize(normalMatrix * normal).z); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
 const shader = (frag: string) => () => new THREE.ShaderMaterial({
-  uniforms: { k: { value: 0 }, c: { value: new THREE.Color() }, uTime: sharedTime, map: { value: tex.rune() } },
+  uniforms: { k: { value: 0 }, c: { value: new THREE.Color() }, uTime: sharedTime, uNoise: world.uNoise, map: { value: tex.rune() } },
   vertexShader: VERT,
-  fragmentShader: `varying vec2 vUv; uniform float k, uTime; uniform vec3 c; uniform sampler2D map;\nvoid main() { ${frag}\n#include <colorspace_fragment>\n}`,
+  fragmentShader: `varying vec2 vUv; varying float vFace; uniform float k, uTime; uniform vec3 c; uniform sampler2D map, uNoise;\nvoid main() { ${frag}\n#include <colorspace_fragment>\n}`,
   ...additive,
 });
 
@@ -115,41 +118,57 @@ const KINDS = {
     mat: shader(`float head = smoothstep(0.0, 0.45, k) * 1.25;
       float trail = smoothstep(head - 0.75, head, vUv.x) * step(vUv.x, head);
       float band = smoothstep(0.0, 0.55, vUv.y) * (1.0 - smoothstep(0.86, 1.0, vUv.y));
-      gl_FragColor = vec4(mix(c, vec3(1.0), band * trail * 0.55) * trail * band * (1.0 - k) * 1.15, 1.0);`),
+      // Streaks drawn out along the sweep, and a white-hot line where the edge passes.
+      float n = texture2D(uNoise, vec2(vUv.x * 0.35 - k * 0.5, vUv.y * 1.6)).r, edge = smoothstep(0.74, 0.88, vUv.y) * (1.0 - smoothstep(0.90, 0.97, vUv.y));
+      gl_FragColor = vec4((c * band * smoothstep(0.25, 0.75, n) * 1.3 + mix(c, vec3(1.0), 0.6) * edge * trail * 2.6) * trail * (1.0 - k), 1.0);`),
   },
   spin: {
     geo: () => sector(0.9, 3.7, 6.283, 48),
     mat: shader(`float a = fract(vUv.x + k * 1.9);
       float band = smoothstep(0.1, 0.7, vUv.y) * (1.0 - smoothstep(0.88, 1.0, vUv.y));
-      gl_FragColor = vec4(mix(c, vec3(1.0), pow(a, 14.0) * 0.6) * pow(a, 3.4) * band * (0.35 + 0.65 * vUv.y) * (1.0 - k * k) * 0.95, 1.0);`),
+      float n = texture2D(uNoise, vec2(vUv.x * 1.0 + k * 0.9, vUv.y * 1.3)).r, edge = smoothstep(0.76, 0.88, vUv.y) * (1.0 - smoothstep(0.90, 0.98, vUv.y));
+      gl_FragColor = vec4((c * band * smoothstep(0.28, 0.72, n) * 0.9 + mix(c, vec3(1.0), 0.55) * edge * 1.1) * pow(a, 3.4) * smoothstep(1.0, 0.95, a) * (1.0 - k * k) * 0.8, 1.0);`),
   },
   shock: {
     geo: () => sector(0.02, 1, 6.283, 48),
     mat: shader(`float r = vUv.y, e = 0.15 + k * 0.85;
       float ring = smoothstep(e - 0.22, e, r) * (1.0 - smoothstep(e, e + 0.03, r));
-      gl_FragColor = vec4(c * ring * (1.0 - k) * 2.2, 1.0);`),
+      // The front breaks up as it runs out: a bright lip with torn dust behind it.
+      float n = texture2D(uNoise, vec2(vUv.x * 2.0, r * 0.5 - k * 0.4)).r * 0.6 + texture2D(uNoise, vec2(vUv.x * 5.0, r * 1.4 - k)).b * 0.5;
+      float lip = smoothstep(e - 0.05, e, r) * (1.0 - smoothstep(e, e + 0.02, r));
+      gl_FragColor = vec4(c * (ring * smoothstep(0.35 + k * 0.3, 0.85, n) * 1.1 + lip * (0.4 + n) * 1.8) * (1.0 - k) * (1.0 - k), 1.0);`),
   },
   vortex: {
     geo: () => flat(2),
     mat: shader(`vec2 p = vUv * 2.0 - 1.0; float r = length(p), a = atan(p.y, p.x);
       float s = sin(a * 3.0 + 9.0 * log(r + 0.05) + uTime * 11.0);
       float env = smoothstep(1.0, 0.65, r) * smoothstep(0.0, 0.12, k) * smoothstep(1.0, 0.75, k);
-      vec3 col = c * (0.25 + smoothstep(0.1, 1.0, s) * 1.5) + vec3(1.0, 0.8, 1.0) * smoothstep(0.2, 0.0, r);
+      float l = log(r + 0.05), n = texture2D(uNoise, vec2(a * 0.3183 + l * 0.55 + uTime * 0.9, l * 0.42 + uTime * 0.55)).r, m = texture2D(uNoise, vec2(a * 0.6366 + l * 1.3 + uTime * 1.6, l * 1.1 + uTime)).b;
+      float arms = smoothstep(-0.3, 1.0, s) * smoothstep(0.25, 0.8, n * 0.65 + m * 0.5);
+      vec3 col = c * (0.04 + arms * 1.0) + mix(c, vec3(1.0), 0.4) * pow(arms, 5.0) * 1.1 + mix(c, vec3(1.0), 0.5) * smoothstep(0.16, 0.05, r) * 1.6;
       gl_FragColor = vec4(col * env, 1.0);`),
   },
   rune: {
     geo: () => flat(2),
     mat: shader(`vec2 p = vUv - 0.5; float a = k * 1.6; p = mat2(cos(a), -sin(a), sin(a), cos(a)) * p + 0.5;
-      gl_FragColor = vec4(c * texture2D(map, p).a * step(length(vUv - 0.5), 0.5) * smoothstep(0.0, 0.15, k) * smoothstep(1.0, 0.6, k) * 1.6, 1.0);`),
+      gl_FragColor = vec4(c * texture2D(map, p).a * step(length(vUv - 0.5), 0.5) * smoothstep(0.0, 0.15, k) * smoothstep(1.0, 0.5, k) * (0.45 + 0.9 * texture2D(uNoise, vUv * 0.6 + uTime * 0.06).r), 1.0);`),
   },
   beam: {
     geo: () => new THREE.CylinderGeometry(1, 1, 1, 24, 1, true).translate(0, 0.5, 0),
-    mat: shader(`float s = 0.65 + 0.35 * sin(vUv.x * 60.0 + uTime * 5.0 + vUv.y * 5.0);
-      gl_FragColor = vec4(c * pow(1.0 - vUv.y, 1.6) * s * smoothstep(0.0, 0.1, k) * (1.0 - k) * 1.3, 1.0);`),
+    mat: shader(`float s = 0.25 + 1.3 * smoothstep(0.3, 0.8, texture2D(uNoise, vec2(vUv.x * 2.0 + uTime * 0.05, vUv.y * 0.35 - uTime * 0.45)).r);
+      gl_FragColor = vec4(c * pow(1.0 - vUv.y, 1.6) * s * vFace * vFace * smoothstep(0.0, 0.1, k) * (1.0 - k) * 1.3, 1.0);`),
   },
-  orb: { geo: () => new THREE.SphereGeometry(0.5, 10, 8), mat: shader('gl_FragColor = vec4(mix(c, vec3(1.0), 0.45) * 1.3, 1.0);') },
-  arrow: { geo: () => new THREE.CylinderGeometry(0.012, 0.035, 1, 5).rotateX(Math.PI / 2), mat: shader('gl_FragColor = vec4(mix(c, vec3(1.0), 0.5) * 1.4, 1.0);') },
-  bolt: { geo: () => boltGeometry(), mat: shader('float e = 1.0 - abs(vUv.x * 2.0 - 1.0); gl_FragColor = vec4(mix(c, vec3(1.0), pow(e, 2.0)) * pow(e, 1.3) * (1.0 - k) * 2.4, 1.0);') },
+  crack: {
+    geo: () => flat(2),
+    mat: shader(`vec2 p = vUv * 2.0 - 1.0; float r = length(p), a = atan(p.y, p.x), w = texture2D(uNoise, p * 0.35).r - 0.5;
+      float spokes = abs(fract(a * 1.2732 + w * 1.6 + sin(r * 9.0) * 0.07) - 0.5) * r, web = abs(texture2D(uNoise, p * 0.55 + 0.3).g - 0.5);
+      float line = smoothstep(0.030, 0.0, spokes) + smoothstep(0.018, 0.0, web) * 0.6, reach = smoothstep(min(1.0, k * 7.0), min(1.0, k * 7.0) - 0.35, r + w * 0.4);
+      float cool = (1.0 - k) * (1.0 - k);
+      gl_FragColor = vec4((mix(c, vec3(1.0, 0.7, 0.3), cool * 0.4) * line * (0.3 + cool) * 1.5 + c * smoothstep(0.7, 0.0, r) * 0.25) * reach * cool, 1.0);`),
+  },
+  orb: { geo: () => new THREE.SphereGeometry(0.5, 10, 8), mat: shader('gl_FragColor = vec4(mix(c, vec3(1.0), 0.55) * 3.2, 1.0);') },
+  arrow: { geo: () => new THREE.CylinderGeometry(0.012, 0.035, 1, 5).rotateX(Math.PI / 2), mat: shader('gl_FragColor = vec4(mix(c, vec3(1.0), 0.5) * 2.4, 1.0);') },
+  bolt: { geo: () => boltGeometry(), mat: shader('float e = 1.0 - abs(vUv.x * 2.0 - 1.0); gl_FragColor = vec4((c * pow(e, 2.6) * 1.3 + mix(c, vec3(1.0), 0.7) * smoothstep(0.80, 0.94, e) * 4.0) * (1.0 - k), 1.0);') },
 };
 type Kind = keyof typeof KINDS;
 
@@ -167,14 +186,25 @@ function boltGeometry() {
 
 interface Item { kind: Kind; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; t: number; dur: number; tick?: (k: number, m: THREE.Mesh) => void; done?: () => void }
 
-const tmp = new THREE.Vector3();
+const tmp = new THREE.Vector3(), WHITE = new THREE.Color('#fff');
 
 export class Fx {
   group = new THREE.Group();
   private live: Item[] = [];
   private free = new Map<Kind, Item[]>();
   private geos = new Map<Kind, THREE.BufferGeometry>();
-  constructor(public particles: Particles, private camera: THREE.Camera) {}
+  /** Skills light up whatever stands near them. One lamp is enough, and it is always in the scene so nothing recompiles. */
+  lamp = new THREE.PointLight('#ffffff', 0, 13, 1.7);
+  private dim = 1;
+  constructor(public particles: Particles, private camera: THREE.Camera) { if (!detail.low) this.group.add(this.lamp); }
+
+  flash(x: number, y: number, z: number, color: THREE.ColorRepresentation, power: number, dur: number) {
+    if (this.lamp.intensity > power) return;
+    this.lamp.color.set(color).lerp(WHITE, 0.2);
+    this.lamp.position.set(x, y, z);
+    this.lamp.intensity = power;
+    this.dim = power / dur;
+  }
 
   private spawn(kind: Kind, color: THREE.ColorRepresentation, dur: number): Item {
     let it = this.free.get(kind)?.pop();
@@ -200,6 +230,7 @@ export class Fx {
     return it;
   }
   update(dt: number) {
+    this.lamp.intensity = Math.max(0, this.lamp.intensity - this.dim * dt);
     for (let i = this.live.length - 1; i >= 0; i--) {
       const it = this.live[i];
       it.t += dt;
@@ -233,6 +264,12 @@ export class Fx {
   shock(x: number, z: number, r: number, color: THREE.ColorRepresentation, dur = 0.55) {
     const m = this.spawn('shock', color, dur).mesh;
     m.position.set(x, 0.08, z);
+    m.scale.set(r, 1, r);
+  }
+  crack(x: number, z: number, r: number, color: THREE.ColorRepresentation, dur = 2.2) {
+    const m = this.spawn('crack', color, dur).mesh;
+    m.position.set(x, 0.05, z);
+    m.rotation.y = Math.random() * 6;
     m.scale.set(r, 1, r);
   }
   rune(x: number, z: number, r: number, color: THREE.ColorRepresentation, dur: number) {
@@ -290,6 +327,7 @@ export class Fx {
     this.beam(x, z, 0.55, 9, '#fff2c8', 1.4);
     this.rune(x, z, 2.2, '#ffb43c', 1.8);
     this.shock(x, z, 4.5, '#ffcf70', 0.8);
+    this.flash(x, 1.6, z, '#ffc070', 90, 1.6);
     const c = new THREE.Color('#ffc65a');
     for (let i = 0; i < 46; i++) {
       const a = Math.random() * 6.283, r = 0.3 + Math.random();
@@ -303,7 +341,6 @@ export class Fx {
 const shells = {
   bubble: new THREE.SphereGeometry(1, 20, 14),
   sigil: flat(2),
-  jewel: new THREE.OctahedronGeometry(0.17),
   ray: new THREE.CylinderGeometry(0.02, 0.13, 1, 8, 1, true).translate(0, 0.5, 0),
 };
 
@@ -339,7 +376,7 @@ const cached = <T extends THREE.Material>(key: string, make: () => T) => {
 };
 const coin = new THREE.CylinderGeometry(0.09, 0.09, 0.025, 10);
 
-export function dropMesh(kind: 'gold' | 'jewel' | 'gear', color: string) {
+export function dropMesh(kind: 'gold' | 'jewel' | 'gear', color: string, id = '') {
   const g = new THREE.Group();
   if (kind === 'gold') {
     const mat = cached('gold', () => new THREE.MeshStandardMaterial({ color: '#e0a83a', metalness: 0.7, roughness: 0.35, emissive: '#5a3a08' }));
@@ -352,31 +389,28 @@ export function dropMesh(kind: 'gold' | 'jewel' | 'gear', color: string) {
     return g;
   }
   const ray = new THREE.Mesh(shells.ray, cached(`ray${kind}${color}`, () => {
-    const m = shader('gl_FragColor = vec4(c * pow(1.0 - vUv.y, 1.5) * (0.75 + 0.25 * sin(uTime * 4.0)) * 0.9, 1.0);')();
+    const m = shader('gl_FragColor = vec4(c * pow(1.0 - vUv.y, 1.8) * smoothstep(0.0, 0.16, vUv.y) * vFace * vFace * (0.75 + 0.25 * sin(uTime * 4.0)) * 1.1, 1.0);')();
     m.uniforms.c.value.set(color);
     return m;
   }));
   ray.scale.set(1.3, kind === 'jewel' ? 3.6 : 1.3, 1.3);
   g.add(ray);
   if (kind === 'jewel') {
-    const j = new THREE.Mesh(shells.jewel, cached(`jewel${color}`, () => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.1, metalness: 0.2, roughness: 0.15, flatShading: true })));
-    j.position.y = 0.34;
+    const j = gemMesh(id);
+    j.position.y = 0.4;
+    j.scale.setScalar(0.34);
     j.name = 'spin';
     g.add(j);
   } else {
-    const mat = cached(`gear${color}`, () => new THREE.MeshStandardMaterial({ color, metalness: 0.6, roughness: 0.4, emissive: color, emissiveIntensity: 0.18 }));
-    const blade = new THREE.Mesh(P.box, mat);
-    blade.scale.set(0.09, 0.04, 0.8);
-    blade.rotation.y = 0.7;
-    blade.position.y = 0.07;
-    const guard = new THREE.Mesh(P.box, mat);
-    guard.scale.set(0.34, 0.06, 0.07);
-    guard.rotation.y = 0.7;
-    guard.position.set(-0.13, 0.08, -0.16);
-    const shield = new THREE.Mesh(P.dome, mat);
-    shield.scale.set(0.42, 0.18, 0.42);
-    shield.position.set(0.14, 0.03, -0.1);
-    g.add(blade, guard, shield);
+    // The piece itself, dropped where its owner fell.
+    const wings = id.startsWith('wings'), m = new THREE.Mesh(relicGeometry(wings ? 'armor_4' : id), cached('gear', () => rigMaterial().mat));
+    m.castShadow = true;
+    const weapon = id.startsWith('weapon'), helm = id.startsWith('helmet');
+    m.scale.setScalar(weapon ? 1.25 : helm ? 0.62 : 0.95);
+    if (weapon) m.rotation.set(0, Math.random() * 6, id.includes('ranger') ? 0 : Math.PI / 2 - 0.08, 'YXZ'); else m.rotation.set(helm ? 0.35 : -Math.PI / 2 + 0.25, Math.random() * 6, helm ? 0.4 : 0, 'YXZ');
+    if (id.includes('ranger')) m.rotation.x = Math.PI / 2;
+    m.position.y = weapon ? 0.07 : helm ? 0.22 : 0.2;
+    g.add(m);
   }
   return g;
 }

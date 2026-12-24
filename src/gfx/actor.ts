@@ -3,7 +3,9 @@ import { ASTRAL_BY_SKU, MOBS, type ClassId, type MobDef } from '../../shared/dat
 import { F, type Appearance, type HeroSpawn, type MobSpawn, type Spawn } from '../../shared/protocol';
 import { shieldBubble, sigil, type Particles } from './fx';
 import { heroGeometry, mobGeometry } from './models';
-import { B, P, Rig, glowColor, rigMaterial } from './rig';
+import { B, P, Rig, RigBuilder, glowColor, rigMaterial } from './rig';
+import { Clay, tube } from './sculpt';
+import { Skin } from './surfaces';
 import { Wings } from './wings';
 
 export type ActKind = 'swing' | 'shoot' | 'cast' | 'spin' | 'slam' | 'buff' | 'smash';
@@ -194,12 +196,12 @@ export class Actor {
     let hipR = 0, twist = s * 0.12 * w, lean = hunch + 0.15 * w + idle * 0.014;
 
     // Resting arms depend on what they hold.
-    let aRx: number, fRx: number, aLx: number, fLx: number, aRz = -0.14, aLz = 0.14;
-    if (this.cls === 'warlock') { aRx = -0.42; fRx = -1.02; aLx = -0.1; fLx = -0.35; aRz = -0.24; }
+    let aRx: number, fRx: number, aLx: number, fLx: number, aRz = -0.08, aLz = 0.08;
+    if (this.cls === 'warlock') { aRx = -0.42; fRx = -1.02; aLx = -0.1; fLx = -0.35; aRz = -0.16; }
     else if (this.cls === 'ranger') { aRx = 0.08; fRx = -0.4; aLx = -0.42; fLx = -0.72; }
-    else if (this.cls === 'knight') { aRx = -0.12; fRx = -0.98; aLx = 0; fLx = -0.45; aRz = -0.2; aLz = 0.24; }
-    else if (m === 'boss' || m === 'darkknight') { aRx = -0.2; fRx = -0.7; aLx = -0.1; fLx = -0.6; aRz = -0.32; aLz = 0.34; }
-    else { aRx = -0.3; fRx = -0.75; aLx = -0.35; fLx = -0.6; aRz = -0.22; aLz = 0.22; }
+    else if (this.cls === 'knight') { aRx = -0.12; fRx = -0.98; aLx = 0; fLx = -0.45; aRz = -0.12; aLz = 0.13; }
+    else if (m === 'boss' || m === 'darkknight') { aRx = -0.2; fRx = -0.7; aLx = -0.1; fLx = -0.6; aRz = -0.2; aLz = 0.2; }
+    else { aRx = -0.3; fRx = -0.75; aLx = -0.35; fLx = -0.6; aRz = -0.13; aLz = 0.13; }
     const grip = this.cls === 'warlock' ? 0.35 : 1;
     aRx += s * 0.42 * w * grip + idle * 0.03;
     aLx += -s * 0.62 * w - idle * 0.03;
@@ -282,7 +284,11 @@ export class Actor {
     set(B.armR, aRx, 0, aRz); set(B.foreR, fRx);
     set(B.armL, aLx, 0, aLz); set(B.foreL, fLx);
     set(B.main, mainX);
-    set(B.cape, 0.1 + w * 0.55 + Math.sin(this.phase * 1.3) * (0.03 + 0.06 * w), 0, Math.sin(this.phase * 0.8) * 0.03);
+    // Each length of the cape lags the one above it.
+    const sway = 0.03 + 0.05 * w, ph = this.phase * 1.3;
+    set(B.cape, 0.07 + w * 0.36 + Math.sin(ph) * sway, 0, Math.sin(this.phase * 0.8) * 0.03);
+    set(B.cape2, 0.03 + w * 0.26 + Math.sin(ph - 0.9) * sway * 1.3, 0, Math.sin(this.phase * 0.8 - 0.7) * 0.04);
+    set(B.cape3, 0.02 + w * 0.2 + Math.sin(ph - 1.8) * sway * 1.7, 0, Math.sin(this.phase * 0.8 - 1.4) * 0.05);
     set(B.skirt, 0.03 * idle - 0.05 * w, 0, s * 0.03 * w);
   }
 
@@ -350,12 +356,12 @@ export class Actor {
 let impParts: { body: THREE.BufferGeometry; wing: THREE.BufferGeometry; mat: THREE.Material; wingMat: THREE.Material } | null = null;
 function makeImp() {
   if (!impParts) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.34, 0.2, -0.03, 0.42, -0.02, -0.03, 0, 0, 0, 0.42, -0.02, -0.03, 0.26, -0.08, 0, 0, 0, 0, 0.26, -0.08, 0, 0.1, -0.12, 0], 3));
-    g.computeVertexNormals();
+    const e = new THREE.Shape();
+    e.moveTo(0, 0); e.quadraticCurveTo(0.12, 0.24, 0.36, 0.26); e.lineTo(0.46, 0.06); e.quadraticCurveTo(0.36, 0.08, 0.33, -0.05); e.quadraticCurveTo(0.24, 0.03, 0.2, -0.11); e.quadraticCurveTo(0.12, -0.02, 0, -0.08);
+    const g = new THREE.ShapeGeometry(e, 6);
     impParts = {
       body: impBody(), wing: g, mat: rigMaterial().mat,
-      wingMat: new THREE.MeshBasicMaterial({ color: '#a8261c', side: THREE.DoubleSide }),
+      wingMat: new THREE.MeshStandardMaterial({ color: '#8c2016', roughness: 0.55, side: THREE.DoubleSide, emissive: '#5a0c06' }),
     };
   }
   const group = new THREE.Group();
@@ -369,34 +375,15 @@ function makeImp() {
   return group;
 }
 function impBody() {
-  const parts: [THREE.BufferGeometry, string, number, [number, number, number], [number, number, number], [number, number, number]][] = [
-    [P.ball, '#b8301f', 0, [0, 0, 0], [0, 0, 0], [0.26, 0.28, 0.24]], [P.ball, '#c93a26', 0, [0, 0.22, 0.04], [0, 0, 0], [0.27, 0.25, 0.25]],
-    [P.cone, '#e6d6a8', 0, [0.09, 0.37, 0.03], [0, 0, -0.4], [0.06, 0.16, 0.06]], [P.cone, '#e6d6a8', 0, [-0.09, 0.37, 0.03], [0, 0, 0.4], [0.06, 0.16, 0.06]],
-    [P.ball, '#ffe25a', 1.6, [0.06, 0.24, 0.155], [0, 0, 0], [0.065, 0.075, 0.04]], [P.ball, '#ffe25a', 1.6, [-0.06, 0.24, 0.155], [0, 0, 0], [0.065, 0.075, 0.04]],
-    [P.cone, '#8a2116', 0, [0, -0.16, -0.14], [2.4, 0, 0], [0.07, 0.3, 0.07]], [P.gem, '#ffb43c', 0.8, [0, -0.06, 0.15], [0, 0, 0], [0.1, 0.12, 0.08]],
-  ];
-  const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], mat: number[] = [];
-  const m = new THREE.Matrix4(), n3 = new THREE.Matrix3(), k = new THREE.Color();
-  for (const [g, color, glow, at, rot, sc] of parts) {
-    const n = g.index ? g.toNonIndexed() : g;
-    m.compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(...sc));
-    n3.getNormalMatrix(m);
-    k.set(color);
-    for (let i = 0; i < n.attributes.position.count; i++) {
-      v.fromBufferAttribute(n.attributes.position, i).applyMatrix4(m);
-      pos.push(v.x, v.y, v.z);
-      v.fromBufferAttribute(n.attributes.normal, i).applyMatrix3(n3).normalize();
-      nor.push(v.x, v.y, v.z);
-      uv.push(n.attributes.uv?.getX(i) ?? 0, n.attributes.uv?.getY(i) ?? 0);
-      col.push(k.r, k.g, k.b);
-      mat.push(0, glow, 0);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('aMat', new THREE.Float32BufferAttribute(mat, 3));
-  return g;
+  const r = new RigBuilder(), h = '#b8301f', c = new Clay(0.018, { c: h, layer: Skin.scale, k: 0.03 }), bone = { c: '#e6d6a8', layer: Skin.bone };
+  c.ball(0, [0, 0, 0], [0.12, 0.135, 0.11]).ball(0, [0, -0.02, 0.05], [0.085, 0.095, 0.075], { c: '#e07a4a' }).ball(0, [0, 0.2, 0.035], [0.125, 0.11, 0.115]).ball(0, [0, 0.16, 0.12], [0.06, 0.045, 0.05]);
+  c.pair(0, 0, (n, q) => {
+    c.limb(n, [q * 0.1, 0.23, 0.0], [q * 0.22, 0.3, -0.05], 0.035, 0.008).ball(n, [q * 0.05, 0.235, 0.135], [0.03, 0.026, 0.03], { mode: 'cut', k: 0.015 });
+    c.limb(n, [q * 0.1, 0.04, 0.03], [q * 0.15, -0.05, 0.11], 0.032, 0.024).limb(n, [q * 0.06, -0.1, 0.0], [q * 0.08, -0.2, 0.06], 0.045, 0.026);
+  });
+  r.clay(c);
+  r.pair(P.ball, 0, { c: '#ffe25a', glow: 1.5, at: [0.05, 0.235, 0.118], scale: [0.048, 0.044, 0.04] }); r.pair(P.ball, 0, { c: '#1a0a04', at: [0.05, 0.235, 0.1365], scale: [0.013, 0.032, 0.01] });
+  r.pair(tube([[0.055, 0.28, 0.03], [0.1, 0.36, 0.02], [0.085, 0.45, 0.05]], [0.026, 0.018, 0.002], { seg: 6 }), 0, bone); r.pair(P.cone, 0, { ...bone, at: [0.022, 0.142, 0.166], rot: [Math.PI, 0, 0], scale: [0.013, 0.03, 0.013] });
+  r.add(tube([[0, -0.08, -0.08], [0, -0.17, -0.2], [0.04, -0.12, -0.32], [0.02, -0.02, -0.36]], [0.034, 0.02, 0.013, 0.008], { seg: 6 }), 0, { c: h, layer: Skin.scale }); r.add(P.spike, 0, { c: '#6a1810', at: [0.018, 0.02, -0.366], scale: [0.07, 0.09, 0.025] });
+  return r.build();
 }

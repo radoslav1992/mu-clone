@@ -86,6 +86,6 @@ shared/       Rules used by both sides: items, formulas, maps, movement, wire pr
 worker/       index.ts (REST routes), auth, characters, forge, shop, payments
               zone.ts (the authoritative Durable Object), entities.ts
 src/          game.ts (rendering loop, prediction, events), api, input, audio
-  gfx/        Procedural textures, character rigs, wings, scenery, effects
+  gfx/        Surfaces, sculpted models, lighting, scenery, effects, item pictures
   ui/         HUD, windows and menus
 ```

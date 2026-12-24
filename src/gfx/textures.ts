@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { pathDistance, rng, type Zone } from '../../shared/world';
+import { rng } from '../../shared/world';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -32,80 +32,9 @@ function noise(cells: number, seed: number) {
     return (at(xi, yi) * (1 - fx) + at(xi + 1, yi) * fx) * (1 - fy) + (at(xi, yi + 1) * (1 - fx) + at(xi + 1, yi + 1) * fx) * fy;
   };
 }
-function fbm(cells: number, seed: number, octaves = 4) {
+export function fbm(cells: number, seed: number, octaves = 4) {
   const n = Array.from({ length: octaves }, (_, i) => noise(cells * 2 ** i, seed + i * 17));
   return (u: number, v: number) => n.reduce((s, f, i) => s + f(u, v) * 0.5 ** (i + 1), 0) / (1 - 0.5 ** octaves);
-}
-
-/** Multiplies every pixel by a noise field, which turns flat fills into something hand-painted. */
-function weather(ctx: Ctx, size: number, seed: number, amount: number, cells = 6) {
-  const f = fbm(cells, seed, 5);
-  const grain = rng(seed + 99);
-  const img = ctx.getImageData(0, 0, size, size);
-  const d = img.data;
-  for (let y = 0, i = 0; y < size; y++) {
-    for (let x = 0; x < size; x++, i += 4) {
-      const k = 1 + (f(x / size, y / size) - 0.5) * 2 * amount + (grain() - 0.5) * amount * 0.35;
-      d[i] *= k; d[i + 1] *= k; d[i + 2] *= k;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-}
-
-/** Runs a draw call nine times so shapes crossing an edge wrap around. */
-function wrapped(ctx: Ctx, size: number, draw: () => void) {
-  for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
-    ctx.save();
-    ctx.translate(ox, oy);
-    draw();
-    ctx.restore();
-  }
-}
-
-function stones(size: number, rows: number, cols: number, seed: number, mortar: string, hue: (r: () => number) => string, jitter = 0.18, round = 0.3) {
-  const [c, ctx] = canvas(size);
-  ctx.fillStyle = mortar;
-  ctx.fillRect(0, 0, size, size);
-  const r = rng(seed);
-  const h = size / rows, w = size / cols;
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const x = (col + (row % 2) * 0.5) * w, y = row * h;
-      const j = () => (r() - 0.5) * jitter * w;
-      const gap = Math.max(2, size / 150);
-      const pts = [[x + gap + j() * 0.4, y + gap + j() * 0.4], [x + w - gap + j() * 0.4, y + gap + j() * 0.4], [x + w - gap + j() * 0.4, y + h - gap + j() * 0.4], [x + gap + j() * 0.4, y + h - gap + j() * 0.4]];
-      const fill = hue(r);
-      const rad = Math.min(w, h) * round;
-      wrapped(ctx, size, () => {
-        const path = (ox: number, oy: number) => {
-          ctx.beginPath();
-          for (let i = 0; i < 4; i++) {
-            const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % 4];
-            if (i === 0) ctx.moveTo((ax + bx) / 2 + ox, (ay + by) / 2 + oy);
-            const [nx, ny] = pts[(i + 2) % 4];
-            ctx.arcTo(bx + ox, by + oy, (bx + nx) / 2 + ox, (by + ny) / 2 + oy, rad);
-          }
-          ctx.closePath();
-        };
-        path(0, size / 170);
-        ctx.fillStyle = 'rgba(0,0,0,.55)';
-        ctx.fill();
-        path(0, 0);
-        ctx.fillStyle = fill;
-        ctx.fill();
-        ctx.save();
-        ctx.clip();
-        const g = ctx.createLinearGradient(x, y, x + w * 0.4, y + h);
-        g.addColorStop(0, 'rgba(255,245,225,.20)');
-        g.addColorStop(0.35, 'rgba(255,245,225,0)');
-        g.addColorStop(1, 'rgba(0,0,0,.38)');
-        ctx.fillStyle = g;
-        ctx.fillRect(x - w, y - h, w * 3, h * 3);
-        ctx.restore();
-      });
-    }
-  }
-  return [c, ctx] as const;
 }
 
 const hsl = (h: number, s: number, l: number) => `hsl(${h} ${s}% ${l}%)`;
@@ -118,134 +47,6 @@ const once = (key: string, make: () => THREE.Texture) => {
 };
 
 export const tex = {
-  cobble: () => once('cobble', () => {
-    const [c, ctx] = stones(512, 9, 7, 11, '#17140f', (r) => hsl(28 + r() * 14, 9 + r() * 6, 30 + r() * 14), 0.22, 0.34);
-    weather(ctx, 512, 5, 0.42);
-    return toTexture(c);
-  }),
-  flag: () => once('flag', () => {
-    const [c, ctx] = stones(512, 4, 3, 23, '#1a1611', (r) => hsl(32 + r() * 10, 10 + r() * 6, 38 + r() * 10), 0.08, 0.1);
-    weather(ctx, 512, 8, 0.45);
-    return toTexture(c);
-  }),
-  brick: () => once('brick', () => {
-    const [c, ctx] = stones(256, 6, 3, 31, '#14110e', (r) => hsl(24 + r() * 14, 8, 30 + r() * 11), 0.06, 0.1);
-    weather(ctx, 256, 13, 0.5);
-    return toTexture(c);
-  }),
-  roof: () => once('roof', () => {
-    const [c, ctx] = stones(256, 9, 7, 41, '#0c0a0c', (r) => hsl(352 + r() * 14, 20 + r() * 8, 21 + r() * 8), 0.05, 0.45);
-    weather(ctx, 256, 21, 0.4);
-    return toTexture(c);
-  }),
-  ash: () => once('ash', () => {
-    const [c, ctx] = canvas(512);
-    ctx.fillStyle = '#3a3a2e';
-    ctx.fillRect(0, 0, 512, 512);
-    const r = rng(71);
-    weather(ctx, 512, 72, 0.55, 5);
-    for (let i = 0; i < 5200; i++) {
-      const x = r() * 512, y = r() * 512, l = 4 + r() * 9, a = -1.57 + (r() - 0.5) * 1.5;
-      const s = r() < 0.16 ? hsl(28, 24, 34 + r() * 12) : hsl(66 + r() * 34, 12 + r() * 12, 15 + r() * 19);
-      ctx.strokeStyle = s;
-      ctx.globalAlpha = 0.7;
-      ctx.lineWidth = 0.8 + r();
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
-      ctx.stroke();
-    }
-    return toTexture(c);
-  }),
-  dirt: () => once('dirt', () => {
-    const [c, ctx] = canvas(512);
-    ctx.fillStyle = '#5a4b38';
-    ctx.fillRect(0, 0, 512, 512);
-    weather(ctx, 512, 81, 0.5, 7);
-    const r = rng(82);
-    for (let i = 0; i < 520; i++) {
-      const x = r() * 512, y = r() * 512, s = 1 + r() * r() * 7;
-      wrapped(ctx, 512, () => {
-        ctx.fillStyle = 'rgba(0,0,0,.4)';
-        ctx.beginPath(); ctx.ellipse(x + 1, y + 1.6, s, s * 0.75, 0, 0, 7); ctx.fill();
-        ctx.fillStyle = hsl(30, 12, 30 + r() * 4);
-        ctx.beginPath(); ctx.ellipse(x, y, s, s * 0.75, 0, 0, 7); ctx.fill();
-      });
-    }
-    return toTexture(c);
-  }),
-  crimson: () => once('crimson', () => {
-    const [c, ctx] = stones(512, 5, 5, 51, '#5a0f0c', (r) => hsl(350 + r() * 14, 16 + r() * 8, 15 + r() * 7), 0.2, 0.12);
-    weather(ctx, 512, 52, 0.5);
-    return toTexture(c);
-  }),
-  wood: () => once('wood', () => {
-    const [c, ctx] = canvas(256);
-    const r = rng(91);
-    for (let i = 0; i < 8; i++) {
-      ctx.fillStyle = hsl(26 + r() * 8, 26, 19 + r() * 9);
-      ctx.fillRect(i * 32, 0, 32, 256);
-      for (let k = 0; k < 14; k++) {
-        ctx.strokeStyle = `rgba(0,0,0,${0.1 + r() * 0.22})`;
-        ctx.beginPath();
-        const x = i * 32 + r() * 32;
-        ctx.moveTo(x, 0);
-        ctx.bezierCurveTo(x + r() * 6 - 3, 80, x + r() * 6 - 3, 170, x, 256);
-        ctx.stroke();
-      }
-      ctx.fillStyle = 'rgba(0,0,0,.75)';
-      ctx.fillRect(i * 32, 0, 2, 256);
-    }
-    weather(ctx, 256, 92, 0.35);
-    return toTexture(c);
-  }),
-  /** Neutral grime multiplied over vertex colours on every model. */
-  grime: () => once('grime', () => {
-    const [c, ctx] = canvas(256);
-    ctx.fillStyle = '#d2d2d2';
-    ctx.fillRect(0, 0, 256, 256);
-    weather(ctx, 256, 101, 0.42, 5);
-    const r = rng(103);
-    for (let i = 0; i < 90; i++) {
-      ctx.strokeStyle = r() < 0.5 ? 'rgba(255,255,255,.18)' : 'rgba(0,0,0,.2)';
-      ctx.lineWidth = 0.6 + r();
-      const x = r() * 256, y = r() * 256, a = r() * 6.28, l = 6 + r() * 26;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); ctx.stroke();
-    }
-    return toTexture(c);
-  }),
-  bark: () => once('bark', () => {
-    const [c, ctx] = canvas(256);
-    ctx.fillStyle = '#3b332c';
-    ctx.fillRect(0, 0, 256, 256);
-    const r = rng(111);
-    for (let i = 0; i < 260; i++) {
-      const x = r() * 256, y = r() * 256, h = 20 + r() * 60;
-      wrapped(ctx, 256, () => {
-        ctx.strokeStyle = r() < 0.5 ? 'rgba(0,0,0,.35)' : 'rgba(150,135,115,.16)';
-        ctx.lineWidth = 1 + r() * 2.5;
-        ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + r() * 10 - 5, y + h / 2, x, y + h); ctx.stroke();
-      });
-    }
-    return toTexture(c);
-  }),
-  grass: () => once('grass', () => {
-    const [c, ctx] = canvas(128);
-    const r = rng(121);
-    for (let i = 0; i < 34; i++) {
-      const x = 14 + r() * 100, h = 40 + r() * 80, lean = (r() - 0.5) * 46;
-      const g = ctx.createLinearGradient(0, 128, 0, 128 - h);
-      g.addColorStop(0, hsl(60, 14, 12));
-      g.addColorStop(1, hsl(48 + r() * 30, 18 + r() * 12, 32 + r() * 14));
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.moveTo(x - 3, 128);
-      ctx.quadraticCurveTo(x + lean * 0.3, 128 - h * 0.6, x + lean, 128 - h);
-      ctx.quadraticCurveTo(x + lean * 0.3 + 3, 128 - h * 0.55, x + 3, 128);
-      ctx.fill();
-    }
-    return toTexture(c, true, false);
-  }),
   soft: () => once('soft', () => {
     const [c, ctx] = canvas(64);
     const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -291,41 +92,66 @@ export const tex = {
     }
     return toTexture(c, true, false);
   }),
+
+  /** A clump of blades. Roots are dark, tips dry. */
+  grass: () => once('grass', () => {
+    const [c, ctx] = canvas(256);
+    const r = rng(121);
+    for (let i = 0; i < 64; i++) {
+      const x = 26 + r() * 204, tall = 70 + r() * r() * 170, lean = (x - 128) * 0.35 + (r() - 0.5) * 70, w = 2.4 + r() * 2.6;
+      const g = ctx.createLinearGradient(0, 256, 0, 256 - tall);
+      const dry = r();
+      g.addColorStop(0, hsl(62, 18, 9)); g.addColorStop(0.45, hsl(66 - dry * 24, 20 + dry * 8, 19 + r() * 7)); g.addColorStop(1, hsl(56 - dry * 18, 24, 36 + r() * 16));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(x - w, 256);
+      ctx.quadraticCurveTo(x + lean * 0.25 - w * 0.6, 256 - tall * 0.6, x + lean, 256 - tall);
+      ctx.quadraticCurveTo(x + lean * 0.25 + w, 256 - tall * 0.55, x + w, 256);
+      ctx.fill();
+    }
+    return toTexture(c, true, false);
+  }),
+  /** One conifer bough seen from above, stem along the vertical axis. */
+  bough: () => once('bough', () => {
+    const [c, ctx] = canvas(256);
+    const r = rng(141);
+    ctx.lineCap = 'round';
+    const spray = (x0: number, y0: number, a: number, len: number, needle: number) => {
+      const x1 = x0 + Math.cos(a) * len, y1 = y0 + Math.sin(a) * len;
+      ctx.strokeStyle = '#241c14'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      for (let k = 0; k < len / 2.1; k++) {
+        const t = k / (len / 2.1), x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, n = needle * (1 - t * 0.55) * (0.7 + r() * 0.5);
+        for (const s of [-1, 1]) {
+          const b = a + s * (0.75 + r() * 0.35);
+          ctx.strokeStyle = hsl(98 + r() * 46, 14 + r() * 12, 12 + r() * 15 + t * 7); ctx.lineWidth = 1.7;
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(b) * n, y + Math.sin(b) * n); ctx.stroke();
+        }
+      }
+    };
+    for (let i = 0; i < 11; i++) for (const s of [-1, 1]) spray(128, 246 - i * 20, -Math.PI / 2 + s * (0.95 - i * 0.035), (112 - i * 8.6) * (0.85 + r() * 0.25), 17);
+    spray(128, 250, -Math.PI / 2, 236, 20);
+    return toTexture(c, true, false);
+  }),
   banner: () => once('banner', () => {
-    const [c, ctx] = canvas(128, 256);
-    ctx.fillStyle = '#5c1820';
-    ctx.beginPath();
-    ctx.moveTo(6, 0); ctx.lineTo(122, 0); ctx.lineTo(122, 200); ctx.lineTo(64, 252); ctx.lineTo(6, 200); ctx.fill();
-    ctx.strokeStyle = '#a8823e';
-    ctx.lineWidth = 5;
-    ctx.stroke();
-    ctx.fillStyle = '#c79a4a';
-    ctx.beginPath();
-    ctx.moveTo(64, 50); ctx.lineTo(78, 96); ctx.lineTo(70, 100); ctx.lineTo(70, 168); ctx.lineTo(64, 182); ctx.lineTo(58, 168); ctx.lineTo(58, 100); ctx.lineTo(50, 96); ctx.fill();
-    ctx.fillRect(36, 98, 56, 7);
+    const [c, ctx] = canvas(256, 512);
+    const field = ctx.createLinearGradient(0, 0, 0, 512);
+    field.addColorStop(0, '#6d1a20'); field.addColorStop(1, '#3f0d14');
+    ctx.fillStyle = field;
+    ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(246, 0); ctx.lineTo(246, 400); ctx.lineTo(128, 504); ctx.lineTo(10, 400); ctx.fill();
+    const r = rng(151);
+    ctx.save(); ctx.clip();
+    for (let i = 0; i < 9; i++) { const x = r() * 256, g = ctx.createLinearGradient(x - 24, 0, x + 24, 0); g.addColorStop(0, 'transparent'); g.addColorStop(0.5, `rgba(0,0,0,${0.2 + r() * 0.2})`); g.addColorStop(1, 'transparent'); ctx.fillStyle = g; ctx.fillRect(x - 24, 0, 48, 512); }
+    ctx.restore();
+    ctx.lineJoin = 'round';
+    for (const [w, col] of [[13, '#7d5c26'], [7, '#c39a4c']] as const) { ctx.lineWidth = w; ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(24, 6); ctx.lineTo(24, 392); ctx.lineTo(128, 484); ctx.lineTo(232, 392); ctx.lineTo(232, 6); ctx.stroke(); }
+    // The citadel's device: a blade before a gate tower.
+    ctx.fillStyle = '#b98f45';
+    ctx.fillRect(74, 210, 108, 118); for (let i = 0; i < 4; i++) ctx.fillRect(68 + i * 33, 184, 21, 28); ctx.fillRect(68, 206, 120, 12);
+    ctx.fillStyle = '#4a1016'; ctx.beginPath(); ctx.arc(128, 276, 27, Math.PI, 0); ctx.lineTo(155, 328); ctx.lineTo(101, 328); ctx.fill();
+    ctx.fillStyle = '#ead9ac'; ctx.strokeStyle = '#4a1016'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(128, 372); ctx.lineTo(114, 340); ctx.lineTo(117, 142); ctx.lineTo(139, 142); ctx.lineTo(142, 340); ctx.closePath(); ctx.stroke(); ctx.fill();
+    ctx.fillRect(92, 128, 72, 13); ctx.fillRect(121, 84, 14, 44); ctx.beginPath(); ctx.arc(128, 78, 13, 0, 7); ctx.fill();
     return toTexture(c, true, false);
   }),
 };
-
-/** Red: worn path. Green: large-scale brightness. Sampled once per zone over its whole extent. */
-export function groundMask(zone: Zone) {
-  const size = 256;
-  const [c, ctx] = canvas(size);
-  const img = ctx.createImageData(size, size);
-  const n = fbm(7, zone.id.length * 13, 4);
-  const extent = zone.half * 2 + 40;
-  for (let y = 0, i = 0; y < size; y++) {
-    for (let x = 0; x < size; x++, i += 4) {
-      const wx = ((x + 0.5) / size - 0.5) * extent, wz = ((y + 0.5) / size - 0.5) * extent;
-      let p = 1 - Math.min(1, Math.max(0, (pathDistance(zone, wx, wz) - 1.2) / 2.6));
-      if (zone.id === 'haven') p = Math.max(p, 1 - Math.min(1, Math.max(0, (Math.hypot(wx, wz) - 7.5) / 1.2)));
-      for (const camp of zone.camps) p = Math.max(p, 0.75 - Math.min(1, Math.hypot(wx - camp.x, wz - camp.z) / (camp.r * 1.3)));
-      img.data[i] = p * 255;
-      img.data[i + 1] = n(x / size, y / size) * 255;
-      img.data[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  const t = toTexture(c, false, false);
-  return { mask: t, extent };
-}

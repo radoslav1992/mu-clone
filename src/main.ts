@@ -1,19 +1,23 @@
 import './style.css';
+import { ITEMS } from '../shared/data';
 import { api } from './api';
 import { Game } from './game';
+import { dressInterface } from './gfx/relics';
 import { bindInput } from './input';
 import { isTouch, store } from './state';
 import { h } from './ui/dom';
 import { Hud } from './ui/hud';
-import { ironTexture } from './ui/icons';
+import { icon, ironTexture, murkTexture } from './ui/icons';
 import { Screens } from './ui/screens';
 import { Windows, type WinId } from './ui/windows';
 
 document.documentElement.classList.toggle('touch', isTouch);
 document.documentElement.style.setProperty('--iron-tile', `url(${ironTexture()})`);
+document.documentElement.style.setProperty('--murk', `url(${murkTexture()})`);
 
 const canvas = document.querySelector<HTMLCanvasElement>('#world')!;
 const game = new Game(canvas, document.querySelector<HTMLCanvasElement>('#overlay')!);
+dressInterface();
 const stick = h('div', { id: 'stick', 'aria-hidden': 'true' }, h('i'));
 const link = h('div', { id: 'link', role: 'status', hidden: true }, 'Connection lost. Reconnecting.');
 
@@ -98,4 +102,8 @@ else if (back && store.user) {
   if (store.characters[0]) await enter(store.characters[0].id);
   void windows.settle(back);
 }
+// Paint the item pictures while the title is up, a few at a time, so opening the bag is instant.
+const queue = Object.keys(ITEMS);
+const paint = () => { const id = queue.pop(); if (id) { icon(id); setTimeout(paint, 60); } };
+setTimeout(paint, 1500);
 if (import.meta.env.DEV) Object.assign(window, { game, store, windows });
