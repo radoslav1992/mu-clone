@@ -1,0 +1,108 @@
+import type { ClassId, ItemRow } from './data';
+import type { ZoneId } from './world';
+
+export interface Appearance {
+  helmet: [tier: number, upgrade: number] | null;
+  armor: [tier: number, upgrade: number] | null;
+  weapon: [tier: number, upgrade: number] | null;
+  /** Base id of equipped wings, or the sku of a wing skin when one is worn. */
+  wings: string | null;
+  wingUp: number;
+  aura: string | null;
+  pet: boolean;
+}
+
+export interface HeroSpawn {
+  k: 'p';
+  id: number;
+  n: string;
+  c: ClassId;
+  l: number;
+  r: number;
+  a: Appearance;
+  x: number;
+  z: number;
+  h: number;
+  f: number;
+  bot?: 1;
+}
+export interface MobSpawn { k: 'm'; id: number; m: string; l: number; x: number; z: number; h: number; f: number }
+export type Spawn = HeroSpawn | MobSpawn;
+
+/** [id, x, z, hp percent, flags] */
+export type Update = [number, number, number, number, number];
+
+export const F = { MOVING: 1, DEAD: 2, STUN: 4, SLOW: 8, RAGE: 16, SHIELD: 32, HEAL: 64 } as const;
+
+export interface DropView { id: number; k: 'gold' | 'item'; b?: string; up?: number; q: number; x: number; z: number; o: number }
+
+export type GameEvent =
+  | ['atk', src: number, target: number]
+  | ['skill', src: number, skill: string, x: number, z: number, targets: number[]]
+  | ['dmg', target: number, src: number, amount: number, crit: 0 | 1]
+  | ['die', id: number, killer: number]
+  | ['level', id: number, level: number]
+  | ['potion', id: number, kind: 'hp' | 'mp']
+  | ['heal', id: number, amount: number]
+  | ['notice', text: string];
+
+export interface Me {
+  hp: number; mp: number; mhp: number; mmp: number;
+  lv: number; exp: number; gold: number; pts: number;
+  hpp: number; mpp: number;
+  /** Milliseconds left on each skill. Sent only when a skill is cast. */
+  cd: [number, number, number];
+  auto: 0 | 1;
+}
+
+export interface SpireView {
+  phase: 'closed' | 'lobby' | 'wave' | 'victory' | 'failed';
+  wave: number;
+  waves: number;
+  left: number;
+  /** Server time when the current phase ends, 0 if untimed. */
+  until: number;
+}
+
+export type ServerMsg =
+  | { t: 'welcome'; zone: ZoneId; you: number; now: number; ents: Spawn[]; drops: DropView[]; me: Me; spire: SpireView | null }
+  | { t: 's'; c: { u?: Update[]; n?: Spawn[]; g?: number[]; dn?: DropView[]; dg?: [number, number][]; ev?: GameEvent[]; sp?: SpireView }; p?: Personal }
+  | { t: 'zone' }
+  | { t: 'kick'; why: string };
+
+export interface Personal {
+  me?: Partial<Me>;
+  /** Experience gained this tick. */
+  xp?: number;
+  /** Gold picked up this tick. */
+  g?: number;
+  /** Items that reached the bag. The client refetches its inventory. */
+  got?: { b: string; up: number; q: number }[];
+  msg?: string[];
+}
+
+export type ClientMsg =
+  | { t: 'mv'; x: number; z: number }
+  | { t: 'stop' }
+  | { t: 'atk'; id: number }
+  | { t: 'sk'; i: number; id?: number; x?: number; z?: number }
+  | { t: 'pot'; k: 'hp' | 'mp' }
+  | { t: 'loot'; id?: number }
+  | { t: 'auto'; on: boolean }
+  | { t: 'portal'; to: ZoneId }
+  | { t: 'hb' };
+
+// ---------------------------------------------------------------- REST
+
+export interface UserView { id: string; email: string | null; guest: boolean; shards: number; vipUntil: number; owned: string[] }
+export interface CharacterSummary { id: string; name: string; class: ClassId; level: number; resets: number; zone: ZoneId; look: Appearance }
+export interface CharacterView {
+  id: string; name: string; class: ClassId; level: number; exp: number; resets: number;
+  str: number; agi: number; vit: number; ene: number; stat_points: number;
+  gold: number; hp_potions: number; mp_potions: number; forge_charms: number; bag_rows: number;
+  wing_skin: string | null; aura_skin: string | null; pet_active: number; zone: ZoneId;
+  items: ItemRow[];
+}
+export interface ServerConfig { sandbox: boolean; spirePeriodMs: number; spireOpenMs: number; now: number }
+export interface Session { user: UserView; characters: CharacterSummary[]; config: ServerConfig }
+export interface ForgeResult { outcome: 'success' | 'downgrade' | 'break' | 'protected'; upgrade: number }

@@ -1,0 +1,51 @@
+# Notes
+
+Assumptions and decisions made while building Vaelmoor. Setup and deployment are in [README.md](README.md).
+
+## Names and setting
+
+- The game, places, monsters, items and skills all have original names. Nothing is taken from MU Online beyond the genre conventions in the brief.
+
+## Who decides what
+
+- One Durable Object per zone (`haven`, `ashen`, `spire`) owns positions, health, cooldowns, spawns, damage and drops. Clients send intentions ("walk here", "cast skill 2 at that monster") and never results.
+- D1 owns everything of lasting value: gold, shards, items, upgrades, levels. The zone holds unsaved changes and writes them as deltas every 10 seconds, when a player leaves, and before the Worker spends anything.
+- Before a purchase, forge attempt or stat change, the Worker asks the zone to save the character. Afterwards it tells the zone to reload it. The D1 write is one transaction, and `CHECK` constraints and a unique index on bag cells stop overdrafts and duplicated items when requests race.
+- Each session stamps the character with a random value. A second window takes over cleanly, and a stale zone cannot overwrite newer data.
+- The client predicts only its own movement, with the same `step()` function the server uses.
+
+## Hibernation and running cost
+
+- Zones use the WebSocket Hibernation API, but a running simulation needs a timer, and a timer keeps the object awake. Haven therefore stops its simulation after 3 minutes without input and wakes on the next click. The Ashen Plains and the Spire run while anyone is inside, because Auto-Hunt is meant to work while the player is away. Each player who leaves Auto-Hunt on keeps that zone's object active.
+- An empty zone does nothing.
+- Each zone is a single room. There is no sharding, so one busy zone is limited by one Durable Object.
+
+## Game rules I chose
+
+- **Levels:** the maximum is 100, with 5 stat points per level. In simulation, a solo hero on Auto-Hunt who always hunts at a suitable camp gets there in about 8 hours. That run assumes gear is upgraded along the way and potions never run out.
+- **Ascend:** returns the hero to level 1 with base stats and grants 120 bonus points for each reset so far. All gear is kept and can still be worn, whatever its level requirement.
+- **Forge:** +1 to +6 always succeed. The chances for +7 to +11 are 75%, 65%, 55%, 45% and 35%. A failure costs 1 to 4 levels, and at +10 and +11 it can also destroy the item. A Forge Charm is used up only when an attempt fails, and then the item is untouched.
+- **Jewels:** stack in one bag cell for each type.
+- **Drops:** belong for 12 seconds to the player who dealt the most damage, then to anyone, and vanish after 45. Experience is split by damage dealt.
+- **Death:** costs nothing. The hero returns to the zone entrance after 4 seconds, or to Haven from the Spire. Auto-Hunt turns itself off after three deaths in two minutes.
+- **Morgrath:** the zone boss appears 45 seconds after the plains wake and returns 3 minutes after dying.
+- **Crimson Spire:** opens every 10 minutes for 3 minutes. Both numbers are in `wrangler.jsonc`. It has 7 waves matched to the party's average level. Spire monsters have half the health of wild ones and hit 35% harder; with normal health, solo heroes ran out of time however well they played.
+- **Adventurer bots:** 4 join a zone with 1 or 2 real players and 3 join a zone with 3 or 4. They leave when 5 real players are present, and they never enter the Spire. They carry an "Adventurer" label so nobody mistakes them for people. Damage from bots earns no credit, so a player who fights beside one still gets all the experience and loot. A monster killed only by bots drops nothing.
+- **Inventory scroll:** adds one row of 8 slots to one character, up to 4 extra rows.
+- **VIP and cosmetics:** belong to the account. Charms and scrolls belong to the character that bought them.
+
+## Accounts and payments
+
+- Passwords use PBKDF2-SHA-256 with a random salt and 100,000 iterations, the most the Workers runtime allows. Hashing may exceed the CPU limit of the Workers free plan, so use the paid plan for real sign-ups.
+- The session is a signed JWT in an `HttpOnly` cookie.
+- A guest account becomes a full account in place and keeps its heroes and shards.
+- A payment is credited only by a signed webhook, once per transaction, and only if the amount collected covers the bundle price.
+
+## Rendering
+
+- The renderer first lowers its pixel ratio and then turns shadows off if frames run long. Touch devices start with fewer lights, trees and particles.
+- Props use `InstancedMesh`, each character is one skinned mesh, and particles share one pooled buffer.
+
+## Database
+
+- `vaelmoor-db` was created in Eastern Europe (`EEUR`) and holds the schema from `0001_init.sql`. The migration is recorded in `d1_migrations`, so `npm run db:migrate:remote` will not apply it twice.

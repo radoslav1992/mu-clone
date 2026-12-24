@@ -1,0 +1,201 @@
+import { SKILLS } from '../../shared/data';
+import { expToNext } from '../../shared/formulas';
+import { ZONES, spireWindow } from '../../shared/world';
+import type { Game, Interactable } from '../game';
+import { isTouch, store } from '../state';
+import { clock, h, num } from './dom';
+import { icon } from './icons';
+import type { WinId } from './windows';
+
+const img = (id: string, cls = '') => h('img', { src: icon(id), alt: '', draggable: 'false', class: cls });
+
+export class Hud {
+  root: HTMLElement;
+  private hp = orb('hp');
+  private mp = orb('mp');
+  private exp = h('i');
+  private expText = h('span');
+  private level = h('b');
+  private skills: HTMLButtonElement[] = [];
+  private hpPot: HTMLButtonElement;
+  private mpPot: HTMLButtonElement;
+  private auto: HTMLButtonElement;
+  private gold = h('span');
+  private shards = h('span');
+  private zone = h('b');
+  private spire = h('div', { class: 'spire', role: 'status' });
+  private prompt = h('div', { class: 'prompt' });
+  /** Mounted above the windows, so messages stay visible while one is open. */
+  toasts = h('div', { class: 'toasts', 'aria-live': 'polite' });
+  private banner = h('div', { class: 'banner', role: 'status' });
+  private death = h('div', { class: 'death', hidden: true });
+  private heroBtn: HTMLButtonElement;
+  private deathAt = 0;
+  private bannerTimer = 0;
+
+  constructor(private game: Game, open: (w: WinId) => void) {
+    const slot = (cls: string, id: string, label: string, key: string, fn: () => void) => {
+      const b = h('button', { class: `slot ${cls}`, 'aria-label': label, title: isTouch ? null : `${label} (${key})`, onclick: fn }, id && img(id), h('i', { class: 'cd' }), h('span', { class: 'n' }), !isTouch && h('kbd', null, key));
+      // Touch players hold the joystick with one thumb, so buttons must answer to the second finger at once.
+      if (isTouch) {
+        b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.dataset.t = '1'; fn(); });
+        b.addEventListener('click', (e) => { if (b.dataset.t) { e.stopImmediatePropagation(); delete b.dataset.t; } }, true);
+      }
+      return b;
+    };
+    for (let i = 0; i < 3; i++) this.skills.push(slot(`sk sk${i + 1}`, '', `Skill ${i + 1}`, String(i + 1), () => game.cast(i)));
+    this.hpPot = slot('pot php', 'hp', 'Drink health potion', 'Q', () => game.potion('hp'));
+    this.mpPot = slot('pot pmp', 'mp', 'Drink mana potion', 'W', () => game.potion('mp'));
+    this.auto = slot('act auto', 'hunt', 'Auto-Hunt', 'H', () => game.toggleAuto());
+    const loot = slot('act loot', 'loot', 'Pick up loot', 'Space', () => game.loot());
+    const attack = slot('strike', 'attack', 'Attack nearest enemy', '', () => game.attackNearest());
+
+    const nav = (w: WinId, id: string, label: string, key: string) => h('button', { class: 'nav', 'aria-label': label, title: isTouch ? null : `${label} (${key})`, onclick: () => open(w) }, img(id), h('span', null, label));
+    this.heroBtn = nav('hero', 'hero', 'Hero', 'C');
+
+    this.root = h('div', { id: 'hud', hidden: true },
+      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, this.zone, h('div', { class: 'purse' }, img('gold'), this.gold)), this.spire),
+      h('nav', { class: 'top-right', 'aria-label': 'Windows' },
+        h('button', { class: 'nav shards', 'aria-label': 'Astral shop', title: isTouch ? null : 'Astral shop (B)', onclick: () => open('astral') }, img('shard'), this.shards),
+        nav('bag', 'bag', 'Bag', 'I'), this.heroBtn, nav('menu', 'menu', 'Menu', 'Esc')),
+      this.banner, this.prompt,
+      h('div', { class: 'console' },
+        this.hp.el,
+        h('div', { class: 'deck' }, h('div', { class: 'slots' }, this.skills, h('u'), this.hpPot, this.mpPot, h('u'), this.auto, loot, isTouch && attack), h('div', { class: 'exp' }, this.level, h('div', { class: 'track' }, this.exp), this.expText)),
+        this.mp.el),
+      this.death);
+
+    store.on('me', () => this.vitals());
+    store.on('cooldown', () => this.vitals());
+    store.on('zone', () => { this.zone.textContent = ZONES[store.zone].name; this.tickSlow(); this.died(0); });
+    store.on('spire', () => this.tickSlow());
+    store.on('user', () => { this.shards.textContent = num(store.user?.shards ?? 0); });
+    store.on('character', () => this.setSkills());
+    setInterval(() => this.tickSlow(), 500);
+    const loop = () => { this.cooldowns(); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+  }
+
+  show(on: boolean) { this.root.hidden = !on; }
+
+  private setSkills() {
+    const cls = store.character?.class;
+    if (!cls || this.root.dataset.cls === cls) return;
+    this.root.dataset.cls = cls;
+    this.skills.forEach((b, i) => {
+      const s = SKILLS[cls][i];
+      b.querySelector('img')?.remove();
+      b.prepend(img(s.id));
+      b.setAttribute('aria-label', s.name);
+      if (!isTouch) b.title = `${s.name} (${i + 1}): ${s.text} ${s.mana} mana.`;
+    });
+  }
+
+  private vitals() {
+    const m = store.me;
+    if (!m) return;
+    this.hp.set(m.hp, m.mhp);
+    this.mp.set(m.mp, m.mmp);
+    const need = expToNext(m.lv), k = Math.min(1, m.exp / need);
+    this.exp.style.transform = `scaleX(${k})`;
+    this.expText.textContent = `${(k * 100).toFixed(1)}%`;
+    this.level.textContent = `Level ${m.lv}`;
+    this.gold.textContent = num(m.gold);
+    count(this.hpPot, m.hpp);
+    count(this.mpPot, m.mpp);
+    this.auto.classList.toggle('on', !!m.auto);
+    this.auto.setAttribute('aria-pressed', String(!!m.auto));
+    this.heroBtn.classList.toggle('due', m.pts > 0);
+    const cls = store.character?.class;
+    if (cls) this.skills.forEach((b, i) => b.classList.toggle('dry', m.mp < SKILLS[cls][i].mana));
+  }
+
+  private cooldowns() {
+    const cls = store.character?.class;
+    if (this.root.hidden || !cls) return;
+    const now = performance.now();
+    this.skills.forEach((b, i) => {
+      const left = store.ready[i] - now, shown = b.dataset.cd;
+      if (left <= 0) {
+        if (shown) { delete b.dataset.cd; b.style.setProperty('--cd', '0'); b.querySelector('.n')!.textContent = ''; }
+        return;
+      }
+      b.dataset.cd = '1';
+      b.style.setProperty('--cd', (left / SKILLS[cls][i].cooldown).toFixed(3));
+      const t = left > 950 ? String(Math.ceil(left / 1000)) : '', n = b.querySelector('.n')!;
+      if (n.textContent !== t) n.textContent = t;
+    });
+    if (this.deathAt) this.death.querySelector('span')!.textContent = `Rising in ${Math.max(1, Math.ceil((this.deathAt - now) / 1000))}`;
+  }
+
+  private tickSlow() {
+    if (this.root.hidden) return;
+    const now = store.serverNow(), s = store.spire;
+    let text = '';
+    let hot = false;
+    if (store.zone === 'spire' && s) {
+      const t = s.until ? clock(s.until - now) : '';
+      if (s.phase === 'lobby') text = `First wave in ${t}`;
+      else if (s.phase === 'wave') { text = `Wave ${s.wave} of ${s.waves}. ${s.left} left. ${t}`; hot = true; }
+      else if (s.phase === 'victory') text = `Victory. Leaving in ${t}`;
+      else if (s.phase === 'failed') text = `Defeated. Leaving in ${t}`;
+    } else if (store.zone === 'haven') {
+      const { spirePeriodMs, spireOpenMs } = store.config, w = spireWindow(now, spirePeriodMs, spireOpenMs);
+      hot = w.open;
+      text = w.open ? `Crimson Spire open, closes in ${clock(w.closesAt - now)}` : `Crimson Spire opens in ${clock(w.nextAt - now)}`;
+    }
+    this.spire.hidden = !text;
+    if (this.spire.textContent !== text) this.spire.textContent = text;
+    this.spire.classList.toggle('hot', hot);
+  }
+
+  setPrompt(i: Interactable | null) {
+    this.prompt.replaceChildren();
+    if (!i) return;
+    const label = i.kind === 'npc' ? `Talk to ${i.npc.name}` : `Enter ${ZONES[i.portal.to].name}`;
+    this.prompt.append(h('button', { class: 'btn gold', onclick: () => this.game.interact(i) }, label));
+  }
+
+  toast(text: string, tone: 'good' | 'bad' | 'rare' = 'good') {
+    const last = this.toasts.lastElementChild as HTMLElement | null;
+    if (last?.dataset.text === text) last.remove();
+    const el = h('div', { class: `toast ${tone}`, 'data-text': text }, text);
+    this.toasts.append(el);
+    while (this.toasts.childElementCount > 4) this.toasts.firstElementChild!.remove();
+    setTimeout(() => el.classList.add('out'), 3400);
+    setTimeout(() => el.remove(), 3800);
+  }
+  showBanner(title: string, sub?: string) {
+    clearTimeout(this.bannerTimer);
+    this.banner.replaceChildren(h('strong', null, title), sub ? h('span', null, sub) : '');
+    this.banner.classList.remove('on');
+    void this.banner.offsetWidth;
+    this.banner.classList.add('on');
+    this.bannerTimer = window.setTimeout(() => this.banner.classList.remove('on'), 3600);
+  }
+  died(until: number) {
+    this.deathAt = until;
+    this.death.hidden = !until;
+    if (until) this.death.replaceChildren(h('strong', null, 'You have fallen'), h('span'));
+  }
+}
+
+function count(b: HTMLElement, n: number) {
+  const el = b.querySelector('.n')!, t = String(n);
+  if (el.textContent !== t) el.textContent = t;
+  b.classList.toggle('dry', n < 1);
+}
+function orb(kind: 'hp' | 'mp') {
+  const liq = h('i'), text = h('span');
+  const el = h('div', { class: `orb ${kind}`, role: 'meter', 'aria-label': kind === 'hp' ? 'Health' : 'Mana', 'aria-valuemin': '0' }, h('div', { class: 'glass' }, liq), text);
+  return {
+    el,
+    set(v: number, max: number) {
+      liq.style.transform = `translateY(${(1 - Math.max(0, Math.min(1, v / max))) * 100}%)`;
+      text.textContent = num(Math.max(0, Math.ceil(v)));
+      el.setAttribute('aria-valuenow', String(Math.round(v)));
+      el.setAttribute('aria-valuemax', String(max));
+      el.classList.toggle('low', kind === 'hp' && v > 0 && v / max < 0.3);
+    },
+  };
+}

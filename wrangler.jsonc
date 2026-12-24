@@ -1,0 +1,49 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "vaelmoor",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-17",
+  "upload_source_maps": true,
+  "observability": { "enabled": true },
+
+  // The Vite build output, served as Workers Static Assets. Only /api/* reaches the Worker script.
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vaelmoor-db",
+      "database_id": "8d7c5473-0906-41fd-9d52-3c9fa8a48142",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // One authoritative room per zone: haven, ashen, spire.
+  "durable_objects": {
+    "bindings": [{ "name": "ZONE_ROOM", "class_name": "ZoneRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ZoneRoom"] }],
+
+  "vars": {
+    // ------------------------------------------------------------------------------------------
+    // LOCAL SANDBOX PAYMENTS. FOR LOCAL TESTING ONLY.
+    // "true" lets /api/checkout/create hand out a simulated checkout whose completion is signed
+    // and pushed through the real webhook handler, so no live API keys are needed.
+    // `npm run deploy` forces this to "false". The Worker also ignores it on any public hostname,
+    // so a plain `wrangler deploy` cannot give away free currency.
+    // ------------------------------------------------------------------------------------------
+    "DEV_SANDBOX_PAYMENTS": "true",
+
+    // "stripe" or "lemonsqueezy". Keys are secrets: see .dev.vars.example.
+    "PAYMENT_PROVIDER": "stripe",
+
+    // Crimson Spire schedule: opens every PERIOD minutes and accepts entrants for OPEN minutes.
+    "SPIRE_PERIOD_MIN": "10",
+    "SPIRE_OPEN_MIN": "3"
+  }
+}
