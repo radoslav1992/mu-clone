@@ -6,6 +6,7 @@ import { derive, expToNext, upgradeMult, type Gear } from '../../shared/formulas
 import type { CharacterView, ForgeResult } from '../../shared/protocol';
 import { api, HttpError, type CharacterReply } from '../api';
 import { audio } from '../audio';
+import { music } from '../music';
 import { isTouch, store } from '../state';
 import { h, num, pct } from './dom';
 import { icon } from './icons';
@@ -538,6 +539,7 @@ export class Windows {
       h('div', { class: 'who' }, h('strong', null, u.guest ? 'Guest' : u.email), u.guest && h('span', { class: 'dim' }, 'Progress lives in this browser until you create an account.')),
       u.guest ? this.button('Create account', () => this.open('account'), { gold: true, cls: 'wide' }) : '',
       this.button(audio.muted ? 'Turn sound on' : 'Turn sound off', () => { audio.toggle(); this.render(); }, { cls: 'wide', k: 'sound' }),
+      this.button(music.on ? 'Turn music off' : 'Turn music on', () => { music.toggle(); this.render(); }, { cls: 'wide', k: 'music', off: audio.muted }),
       this.button('Change character', () => this.hooks.characterSelect(), { cls: 'wide' }),
       u.guest ? '' : this.button('Sign out', () => this.hooks.signOut(), { cls: 'wide' }),
       h('dl', { class: 'keys' }, keys.map(([k, t]) => h('div', null, h('dt', null, k), h('dd', null, t)))),

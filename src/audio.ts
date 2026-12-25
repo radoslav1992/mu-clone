@@ -1,3 +1,5 @@
+import { music } from './music';
+
 /** Every sound is synthesised on demand with the Web Audio API. Nothing is loaded. */
 class Audio {
   private ctx: AudioContext | null = null;
@@ -9,7 +11,7 @@ class Audio {
   /** Browsers only allow sound after a gesture, so the first tap or key calls this. */
   unlock() {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      if (this.ctx.state !== 'running' && !document.hidden) this.ctx.resume();
       return;
     }
     const ctx = (this.ctx = new AudioContext());
@@ -22,6 +24,9 @@ class Audio {
     this.noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    music.attach(ctx, this.out);
+    // A hidden tab goes quiet, and stops costing battery.
+    document.addEventListener('visibilitychange', () => (document.hidden ? ctx.suspend() : ctx.resume()));
   }
   toggle() {
     this.muted = !this.muted;

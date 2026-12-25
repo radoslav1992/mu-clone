@@ -4,6 +4,7 @@ import { type Appearance, type DropView, type GameEvent, type Personal, type Ser
 import { LOOT_RADIUS, NPC_RANGE, PORTAL_RADIUS, ZONES, spireWindow, step, type Npc, type Portal, type ZoneId } from '../shared/world';
 import { Net } from './api';
 import { audio } from './audio';
+import { music } from './music';
 import { Actor, bossColor } from './gfx/actor';
 import { Fx, Particles, dropMesh } from './gfx/fx';
 import { npcGeometry } from './gfx/models';
@@ -190,6 +191,7 @@ export class Game {
 
   /** Title and character screens: heroes on the plaza at night, seen from the front. */
   showLobby(looks: { cls: ClassId; look: Appearance }[]) {
+    music.play('title');
     if (this.mode !== 'lobby' || !this.scenery) { this.mode = 'lobby'; this.setZone('haven'); }
     this.npcs.forEach((n) => (n.actor.group.visible = false));
     this.overlay.labels = [];
@@ -228,6 +230,7 @@ export class Game {
         const fresh = store.zone !== m.zone || !this.scenery || !store.me;
         store.zone = m.zone;
         this.setZone(m.zone);
+        music.play(m.zone);
         store.skew = m.now - Date.now();
         store.me = m.me;
         store.spire = m.spire;

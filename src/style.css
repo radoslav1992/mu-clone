@@ -75,7 +75,8 @@
     &.due::after { content: ""; position: absolute; right: -3px; top: -3px; width: 10px; height: 10px; border-radius: 50%; background: var(--color-candle); box-shadow: 0 0 6px var(--color-candle); }
   }
 
-  .console { @apply absolute bottom-0 flex -translate-x-1/2 items-end; left: var(--mid); padding-bottom: var(--sb); }
+  /* Slides clear of an open window, but never so far that the health orb leaves the screen. */
+  .console { @apply absolute bottom-0 flex -translate-x-1/2 items-end; left: max(var(--mid), min(50vw, 450px)); padding-bottom: var(--sb); }
   .deck {
     @apply relative pointer-events-auto; padding: 14px 84px 8px; margin: 0 -66px;
     background: radial-gradient(ellipse at 50% 0, rgb(255 226 170 / .13), transparent 65%), linear-gradient(transparent 40%, rgb(0 0 0 / .45)), var(--iron-tile); box-shadow: inset 0 0 26px rgb(0 0 0 / .6), 0 -6px 26px rgb(0 0 0 / .55);

@@ -1,0 +1,459 @@
+import { rng, type ZoneId } from '../shared/world';
+
+/**
+ * The score. Every piece is original, written here as notes and played live by the small
+ * orchestra below: plucked strings are modelled, everything else is built from oscillators.
+ * Nothing is loaded. Lengths are counted in eighth notes throughout.
+ */
+export type Place = 'title' | ZoneId;
+type Voice = 'harp' | 'lute' | 'flute' | 'reed' | 'strings' | 'cello' | 'choir' | 'horn' | 'bell' | 'taiko' | 'tom' | 'frame' | 'tick';
+export interface Note { at: number; len: number; midi: number; vel: number; voice: Voice }
+
+const hz = (m: number) => 440 * 2 ** ((m - 69) / 12);
+const STEP: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const shift = (s: string) => (s === '#' ? 1 : s === 'b' ? -1 : 0);
+
+// ---------------------------------------------------------------- notation
+
+interface Chord { root: number; third: number; fifth: number }
+const chord = (s: string): Chord => { const m = /^([A-G])([#b]?)(m?)$/.exec(s)!, r = (STEP[m[1]] + shift(m[2]) + 12) % 12; return { root: r, third: (r + (m[3] ? 3 : 4)) % 12, fifth: (r + 7) % 12 }; };
+/** Lowest note of a pitch class at or above `floor`. */
+const above = (pc: number, floor: number) => floor + ((((pc - floor) % 12) + 12) % 12);
+
+export interface Line { voice: Voice; bar: number; vel: number; up?: number; tune: string }
+type Put = (voice: Voice, at: number, len: number, midi: number, vel: number) => void;
+export interface Score {
+  bpm: number;
+  /** Eighths in a bar. */
+  bar: number;
+  /** One chord a bar. The accompaniment is worked out from these. */
+  chords: string;
+  lines: Line[];
+  play: (put: Put, bar: number, c: Chord, start: number) => void;
+  wind?: number;
+  /** Evens the pieces out, so walking through a gate never startles anyone. */
+  gain: number;
+}
+
+const HAVEN_A = 'D5:3 E5:1 F5:2 | E5:3 D5:1 C5:2 | D5:2 A4:2 D5:2 | E5:4 C5:2 | F5:3 G5:1 A5:2 | G5:3 E5:1 C5:2 | D5:3 B4:1 D5:2 | D5:6';
+const HAVEN_B = 'A5:3 G5:1 F5:2 | G5:3 F5:1 E5:2 | F5:2 C5:2 F5:2 | G5:3 A5:1 B5:2 | A5:3 F5:1 D5:2 | E5:3 C5:1 A4:2 | C5:2 D5:2 E5:2 | D5:6';
+const HAVEN_C = 'F5:4 D5:2 | C5:4 A4:2 | E5:3 F5:1 G5:2 | F5:2 E5:2 D5:2 | D5:3 F5:1 Bb5:2 | A5:4 F5:2 | G5:3 F5:1 D5:2 | E5:4 C#5:2';
+const SPIRE_A = 'G4:4 Eb4:2 F4:2 | G4:6 C4:2 | Ab4:4 F4:2 G4:2 | G4:8 | C5:4 Ab4:2 Bb4:2 | Db5:4 Bb4:4 | Ab4:2 G4:2 F4:2 Db4:2 | C4:8';
+
+export const SCORES: Record<Place, Score> = {
+  // The gates at night: a slow hymn for horn and voices.
+  title: {
+    bpm: 66, bar: 8, gain: 1.15,
+    chords: 'Dm Bb F C Dm Gm Bb A Dm F C Gm Bb C Dm Dm',
+    lines: [
+      { voice: 'horn', bar: 0, vel: 0.62, tune: 'A4:6 G4:2 | F4:4 D4:4 | C5:4 A4:4 | G4:8 | A4:4 D5:4 | D5:3 C5:1 Bb4:4 | F4:2 G4:2 Bb4:4 | A4:4 C#5:4' },
+      { voice: 'strings', bar: 8, vel: 0.62, tune: 'D5:6 E5:2 | F5:4 C5:4 | E5:3 D5:1 C5:4 | D5:4 Bb4:4 | D5:3 C5:1 Bb4:2 F4:2 | G4:4 C5:4 | A4:4 F4:4 | D4:8' },
+      { voice: 'horn', bar: 8, vel: 0.4, up: -12, tune: 'D5:6 E5:2 | F5:4 C5:4 | E5:3 D5:1 C5:4 | D5:4 Bb4:4 | D5:3 C5:1 Bb4:2 F4:2 | G4:4 C5:4 | A4:4 F4:4 | D4:8' },
+    ],
+    play(put, bar, c, t) {
+      for (const [pc, low] of [[c.root, 50], [c.third, 53], [c.fifth, 57]]) put('choir', t, 8, above(pc, low), bar < 8 ? 0.4 : 0.55);
+      put('cello', t, 8, above(c.root, 36), 0.6);
+      [c.root, c.fifth, c.root, c.third, c.fifth, c.third, c.root, c.fifth].forEach((pc, i) => put('harp', t + i, 2, above(pc, [50, 53, 58, 62, 65, 62, 58, 53][i]), i ? 0.3 : 0.45));
+      if (bar % 4 === 0) put('taiko', t, 4, 36, 0.4);
+      if (bar % 8 === 7) for (const [at, v] of [[4, 0.25], [6, 0.32], [7, 0.4]]) put('taiko', t + at, 2, 36, v);
+    },
+  },
+
+  // Haven: a street tune in three, for harp and flute, with the strings joining in.
+  haven: {
+    bpm: 84, bar: 6, gain: 2,
+    chords: `Dm C Dm Am ${'Dm C Dm Am F C G Dm Dm C F G Dm Am C Dm'} Bb F C Dm Bb F Gm A ${'Dm C Dm Am F C G Dm Dm C F G Dm Am C Dm'}`,
+    lines: [
+      { voice: 'flute', bar: 4, vel: 0.6, tune: `${HAVEN_A} | ${HAVEN_B}` },
+      { voice: 'strings', bar: 20, vel: 0.66, tune: HAVEN_C },
+      { voice: 'lute', bar: 28, vel: 0.62, tune: HAVEN_A },
+      { voice: 'flute', bar: 28, vel: 0.3, up: 12, tune: HAVEN_A },
+      { voice: 'flute', bar: 36, vel: 0.62, tune: HAVEN_B },
+      { voice: 'strings', bar: 36, vel: 0.36, up: -12, tune: HAVEN_B },
+    ],
+    play(put, bar, c, t) {
+      const low = above(c.root, 38);
+      [low, above(c.fifth, low + 1), above(c.root, low + 12), above(c.third, low + 13), above(c.root, low + 12), above(c.fifth, low + 1)].forEach((m, i) => put('harp', t + i, i ? 2 : 6, m, i === 0 ? 0.56 : i === 3 ? 0.42 : 0.32));
+      if (bar >= 12) for (const [pc, f] of [[c.root, 53], [c.third, 55], [c.fifth, 57]]) put('strings', t, 6, above(pc, f), bar < 20 ? 0.2 : 0.27);
+      if (bar >= 20) { put('cello', t, 6, above(c.root, 36), 0.42); put('frame', t, 2, 50, 0.4); put('tick', t + 2, 1, 60, 0.22); put('frame', t + 4, 2, 53, 0.2); }
+    },
+  },
+
+  // The Ashen Plains: a reed over a drone, and a drum somewhere behind the hills.
+  ashen: {
+    bpm: 72, bar: 8, wind: 0.5, gain: 1.5,
+    chords: 'Em Em F Em Em Dm F Em Em Am Em F Em Dm Em Em Em F Em Em',
+    lines: [
+      { voice: 'reed', bar: 0, vel: 0.55, tune: 'E4:4 F4:2 G4:2 | F4:3 E4:1 D4:2 E4:2 | E4:6 _:2 | _:8 | B4:4 A4:2 G4:2 | A4:3 G4:1 F4:2 G4:2 | F4:4 E4:4 | _:8' },
+      { voice: 'reed', bar: 8, vel: 0.62, tune: 'E4:2 G4:2 B4:4 | C5:3 B4:1 A4:2 B4:2 | B4:6 G4:2 | A4:2 G4:2 F4:4 | E4:3 F4:1 G4:2 F4:2 | D4:4 F4:4 | E4:8 | _:8' },
+    ],
+    play(put, bar, c, t) {
+      put('cello', t, 8, 40, 0.5); put('cello', t, 8, 47, 0.3);
+      if (bar >= 4) for (const [pc, f] of [[c.root, 52], [c.fifth, 55]]) put('strings', t, 8, above(pc, f), bar >= 16 ? 0.34 : 0.24);
+      const e = above(c.root, 40);
+      if (bar >= 4 && bar % 4 !== 3) [e, above(c.fifth, e + 1), e + 12, above(c.third, e + 12), e + 12, above(c.fifth, e + 1)].forEach((m, i) => put('lute', t + [0, 1, 2, 3, 5, 6][i], 2, m, i ? 0.26 : 0.42));
+      put('taiko', t, 4, 36, bar % 2 ? 0.28 : 0.46);
+      if (bar % 2) for (const [at, v] of [[3, 0.2], [6, 0.28], [7, 0.2]]) put('frame', t + at, 2, 48, v);
+      if (bar % 8 === 7) for (let i = 0; i < 4; i++) put('taiko', t + 4 + i, 1, 38, 0.2 + i * 0.07);
+    },
+  },
+
+  // Rimewold: bells over long cold chords, and wind on the ice.
+  rime: {
+    bpm: 60, bar: 8, wind: 1, gain: 1.5,
+    chords: 'Bm G D A Bm G Em F#m G A Bm D Em G F# F# Bm G Em F#',
+    lines: [
+      { voice: 'bell', bar: 0, vel: 0.6, tune: 'F#5:3 D5:1 B4:4 | G5:3 F#5:1 D5:4 | A5:4 F#5:4 | E5:6 C#5:2 | D5:3 F#5:1 B5:4 | B5:2 A5:2 G5:4 | G5:2 F#5:2 E5:4 | C#5:8' },
+      { voice: 'bell', bar: 8, vel: 0.62, tune: 'B5:3 A5:1 G5:2 D5:2 | C#6:3 B5:1 A5:2 E5:2 | D6:4 B5:4 | A5:6 F#5:2 | G5:3 F#5:1 E5:2 G5:2 | B5:4 G5:4 | F#5:4 A#5:4 | C#6:4 A#5:4' },
+      { voice: 'flute', bar: 8, vel: 0.36, up: -12, tune: 'B5:3 A5:1 G5:2 D5:2 | C#6:3 B5:1 A5:2 E5:2 | D6:4 B5:4 | A5:6 F#5:2 | G5:3 F#5:1 E5:2 G5:2 | B5:4 G5:4 | F#5:4 A#5:4 | C#6:4 A#5:4' },
+    ],
+    play(put, bar, c, t) {
+      for (const [pc, f] of [[c.root, 59], [c.third, 62], [c.fifth, 66]]) put('strings', t, 8, above(pc, f), 0.26);
+      put('cello', t, 8, above(c.root, 38), 0.42);
+      if (bar >= 8) for (const [pc, f] of [[c.root, 54], [c.fifth, 57], [c.third, 62]]) put('choir', t, 8, above(pc, f), bar >= 16 ? 0.46 : 0.28);
+      [c.root, c.fifth, c.third, c.fifth].forEach((pc, i) => put('harp', t + i * 2, 3, above(pc, [47, 54, 62, 66][i]), i ? 0.26 : 0.36));
+      if (bar >= 16) [c.fifth, c.root, c.third].forEach((pc, i) => put('bell', t + 1 + i * 2, 2, above(pc, 83), 0.2));
+    },
+  },
+
+  // The Crimson Spire: war drums, a grinding ostinato, brass and a choir that wants you dead.
+  spire: {
+    bpm: 132, bar: 8, gain: 0.95,
+    chords: 'Cm Cm Db Cm Cm Cm Db Cm Cm Cm Db Cm Ab Bbm Db Cm Cm Cm Db Cm Ab Bbm Db Cm Ab Ab Bbm Bbm Db Db Cm Cm',
+    lines: [
+      { voice: 'horn', bar: 8, vel: 0.7, tune: SPIRE_A },
+      { voice: 'horn', bar: 16, vel: 0.72, tune: SPIRE_A },
+      { voice: 'strings', bar: 16, vel: 0.6, up: 12, tune: SPIRE_A },
+      { voice: 'bell', bar: 24, vel: 0.5, tune: 'C6:8 | Eb6:8 | Db6:8 | F6:8 | Ab5:8 | Db6:8 | C6:8 | G5:8' },
+    ],
+    play(put, bar, c, t) {
+      const r = above(c.root, 36), quiet = bar >= 24;
+      [0, 0, 3, 0, 1, 0, -2, 0].forEach((s, i) => put('cello', t + i, 1, r + (i % 2 ? 12 : 0) + s, i % 4 ? 0.42 : 0.62));
+      for (const [at, v] of bar % 4 === 3 ? [[0, 0.8], [2, 0.5], [3, 0.55], [4, 0.75], [5, 0.5], [6, 0.65], [7, 0.75]] : [[0, 0.85], [3, 0.5], [4, 0.65], [6, 0.5]]) put('taiko', t + at, 2, 36, quiet ? v * 0.6 : v);
+      if (bar >= 4) for (const [at, v] of [[2, 0.42], [5, 0.3], [6, 0.42], [7, 0.28]]) put('tom', t + at, 1, 45, quiet ? v * 0.5 : v);
+      if (bar >= 4 && !quiet) for (let i = 1; i < 8; i += 2) put('tick', t + i, 1, 60, 0.2);
+      if (bar >= 12) for (const [pc, f] of [[c.root, 48], [c.fifth, 53], [c.third, 58]]) put('choir', t, 8, above(pc, f), bar >= 16 ? 0.62 : 0.45);
+    },
+  },
+};
+
+/** Turns a score into a flat list of notes in playing order. */
+export function compile(s: Score): { notes: Note[]; length: number } {
+  const notes: Note[] = [], bars = s.chords.split(' ');
+  const put: Put = (voice, at, len, midi, vel) => notes.push({ voice, at, len, midi, vel });
+  for (const l of s.lines) {
+    let at = l.bar * s.bar;
+    for (const w of l.tune.split(/[\s|]+/)) {
+      const [n, d] = w.split(':'), m = /^([A-G])([#b]?)(\d)$/.exec(n);
+      if (m) put(l.voice, at, +d, 12 * (+m[3] + 1) + STEP[m[1]] + shift(m[2]) + (l.up ?? 0), l.vel);
+      at += +d;
+    }
+  }
+  bars.forEach((c, i) => s.play(put, i, chord(c), i * s.bar));
+  return { notes: notes.sort((a, b) => a.at - b.at), length: bars.length * s.bar };
+}
+
+// ---------------------------------------------------------------- instruments
+
+const RATE = 32000;
+const made = new Map<string, AudioBuffer>();
+/** Struck and plucked sounds are worked out once every few semitones and then re-pitched. */
+function sample(key: string, seconds: number, fill: (d: Float32Array, r: () => number) => void) {
+  let b = made.get(key);
+  if (!b) {
+    b = new AudioBuffer({ length: Math.floor(RATE * seconds), sampleRate: RATE, numberOfChannels: 1 });
+    const d = b.getChannelData(0);
+    fill(d, rng(key.length * 97 + key.charCodeAt(key.length - 1)));
+    let peak = 0;
+    for (const x of d) peak = Math.max(peak, Math.abs(x));
+    const tail = Math.floor(RATE * 0.12);
+    for (let i = 0; i < d.length; i++) d[i] = (d[i] / peak) * Math.min(1, (d.length - i) / tail);
+    made.set(key, b);
+  }
+  return b;
+}
+/** A plucked string: a burst of noise circulating in a delay line that loses its treble as it goes. */
+const pluck = (midi: number, soft: number, ring: number, at: number) => sample(`pluck${soft}${midi}`, Math.min(3.2, ring), (d, r) => {
+  const f = hz(midi), n = RATE / f, damp = 0.32, len = Math.floor(n - damp), frac = n - damp - len, ap = (1 - frac) / (1 + frac), keep = 10 ** (-3 / (f * ring));
+  const line = new Float32Array(len);
+  let low = 0;
+  for (let i = 0; i < len; i++) line[i] = low += (r() * 2 - 1 - low) * soft;
+  // Where the finger pulls the string decides which overtones it leaves out.
+  const pick = Math.max(1, Math.floor(len * at)), raw = line.slice();
+  for (let i = 0; i < len; i++) line[i] = raw[i] - raw[(i + len - pick) % len] * 0.85;
+  let x1 = 0, y1 = 0, prev = 0;
+  for (let i = 0, p = 0; i < d.length; i++, p = (p + 1) % len) {
+    const x = line[p], s = ((1 - damp) * x + damp * prev) * keep;
+    prev = x;
+    y1 = ap * s + x1 - ap * y1;
+    x1 = s;
+    line[p] = y1;
+    d[i] = x * Math.min(1, i / 40);
+  }
+});
+const bell = (midi: number) => sample(`bell${midi}`, 3.4, (d) => {
+  const f = hz(midi);
+  for (const [k, a, t] of [[1, 1, 1.5], [2.004, 0.42, 0.9], [3.01, 0.2, 0.55], [4.17, 0.16, 0.34], [5.43, 0.1, 0.2], [8.2, 0.05, 0.07]]) if (f * k < RATE * 0.45) for (let i = 0; i < d.length; i++) d[i] += Math.sin((i / RATE) * 6.2832 * f * k) * a * Math.exp(-i / RATE / t) * Math.min(1, i / 60);
+});
+const drum = (key: string, seconds: number, f0: number, f1: number, fall: number, decay: number, slap: number, tone: number) => sample(key, seconds, (d, r) => {
+  let ph = 0, low = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / RATE;
+    ph += (f1 + (f0 - f1) * Math.exp(-t * fall)) / RATE;
+    low += (r() * 2 - 1 - low) * tone;
+    d[i] = (Math.sin(ph * 6.2832) + 0.35 * Math.sin(ph * 10.0)) * Math.exp(-t * decay) + low * slap * Math.exp(-t * 42);
+  }
+});
+
+/** A stone hall, as decaying noise that darkens. */
+export function hall(ctx: BaseAudioContext, seconds: number) {
+  const n = Math.floor(ctx.sampleRate * seconds), b = ctx.createBuffer(2, n, ctx.sampleRate), r = rng(77);
+  for (let c = 0; c < 2; c++) {
+    const d = b.getChannelData(c);
+    let low = 0;
+    for (let i = 0; i < n; i++) { const t = i / n; low += (r() * 2 - 1 - low) * (0.62 - 0.5 * t); d[i] = low * (1 - t) ** 2.6 * Math.min(1, i / (ctx.sampleRate * 0.012)); }
+  }
+  const c = ctx.createConvolver();
+  c.buffer = b;
+  return c;
+}
+
+/** One performance of one piece: its own volume, its own players, a share of the common hall. */
+export class Stage {
+  readonly notes: Note[];
+  /** Seconds in one time through, and in one eighth note. */
+  readonly length: number;
+  readonly eighth: number;
+  private level: number;
+  private bus: GainNode;
+  private send: GainNode;
+  private vowel: GainNode | null = null;
+  private desks = new Map<string, StereoPannerNode>();
+  private waves = new Map<string, PeriodicWave>();
+  private wind: AudioBufferSourceNode | null = null;
+  private r = rng(5);
+
+  constructor(private ctx: BaseAudioContext, out: AudioNode, reverb: AudioNode, place: Place, private lean: boolean) {
+    const s = SCORES[place], { notes, length } = compile(s);
+    this.notes = notes;
+    this.eighth = 30 / s.bpm;
+    this.length = length * this.eighth;
+    this.level = s.gain;
+    this.bus = ctx.createGain();
+    this.bus.connect(out);
+    this.send = ctx.createGain();
+    this.send.connect(reverb);
+    this.bus.gain.value = this.send.gain.value = s.gain;
+    if (s.wind) this.blow(s.wind);
+  }
+  fade(to: number, seconds: number) {
+    for (const g of [this.bus.gain, this.send.gain]) { g.cancelScheduledValues(0); g.setTargetAtTime(to, this.ctx.currentTime, seconds / 3); }
+  }
+  start() { for (const g of [this.bus.gain, this.send.gain]) g.value = 0.0001; this.fade(this.level, 1.2); }
+  close() { this.wind?.stop(); this.bus.disconnect(); this.send.disconnect(); }
+
+  play(n: Note, t0: number) {
+    // Nobody in the band is a machine.
+    const t = Math.max(this.ctx.currentTime, t0 + (this.r() - 0.5) * 0.014), v = n.vel * (0.93 + this.r() * 0.14), d = n.len * this.eighth;
+    switch (n.voice) {
+      case 'harp': return this.strike(t, pluck(Math.round(n.midi / 3) * 3, 0.3, 3.2, 0.42), n.midi - Math.round(n.midi / 3) * 3, v * 0.42, 0.45, (n.midi - 60) / 40);
+      case 'lute': return this.strike(t, pluck(Math.round(n.midi / 3) * 3, 0.62, 2, 0.14), n.midi - Math.round(n.midi / 3) * 3, v * 0.4, 0.3, 0.25);
+      case 'bell': return this.strike(t, bell(Math.round(n.midi / 4) * 4), n.midi - Math.round(n.midi / 4) * 4, v * 0.3, 0.8, (n.midi - 80) / 30);
+      case 'taiko': return this.strike(t, drum('taiko', 1.6, 128, 54, 16, 3.6, 0.9, 0.25), n.midi - 36, v * 0.85, 0.5, -0.1);
+      case 'tom': return this.strike(t, drum('tom', 0.9, 210, 104, 18, 7, 0.7, 0.4), n.midi - 45, v * 0.6, 0.45, 0.35);
+      case 'frame': return this.strike(t, drum('frame', 0.7, 230, 128, 30, 9, 1.1, 0.5), n.midi - 50, v * 0.5, 0.4, -0.3);
+      case 'tick': return this.strike(t, drum('tick', 0.12, 900, 700, 40, 60, 2.2, 0.95), n.midi - 60, v * 0.22, 0.25, 0.45);
+      case 'flute': return this.wood(t, n.midi, d, v * 0.2, [1, 0.34, 0.12, 0.05, 0.02], 0.055, 0.5, 0.15);
+      case 'reed': return this.wood(t, n.midi, d, v * 0.17, [0.75, 0.62, 0.8, 0.34, 0.3, 0.14, 0.1, 0.05], 0.09, 0.32, -0.1);
+      case 'horn': return this.horn(t, n.midi, d, v * 0.23);
+      case 'cello': return this.bow(t, n.midi, d, v * 0.17, Math.min(0.09, d * 0.3), 700, -0.25);
+      case 'strings': return this.bow(t, n.midi, d, v * 0.13, Math.min(0.28, d * 0.3), 1700, 0.1);
+      case 'choir': return this.sing(t, n.midi, d, v * 0.16);
+    }
+  }
+
+  /** Seats a sound in the hall. Neighbours share a desk, so a note costs as few nodes as possible. */
+  private place(g: AudioNode, wet: number, pan: number) {
+    const seat = Math.max(-3, Math.min(3, Math.round(pan * 5))), k = `${wet}|${seat}`;
+    let p = this.desks.get(k);
+    if (!p) {
+      const w = this.ctx.createGain();
+      this.desks.set(k, (p = this.ctx.createStereoPanner()));
+      p.pan.value = seat / 5;
+      w.gain.value = wet;
+      p.connect(this.bus);
+      p.connect(w).connect(this.send);
+    }
+    g.connect(p);
+  }
+  private strike(t: number, b: AudioBuffer, semis: number, vol: number, wet: number, pan: number) {
+    const s = this.ctx.createBufferSource(), g = this.ctx.createGain();
+    s.buffer = b;
+    s.playbackRate.value = 2 ** (semis / 12);
+    g.gain.value = vol;
+    s.connect(g);
+    this.place(g, wet, pan);
+    s.start(t);
+  }
+  /** Swells in, holds, lets go. Returns when it is silent. */
+  private swell(g: GainNode, t: number, d: number, vol: number, attack: number, release: number) {
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + attack);
+    g.gain.setTargetAtTime(vol * 0.82, t + attack, Math.max(0.1, d * 0.5));
+    g.gain.setTargetAtTime(0, t + Math.max(attack, d), release / 4);
+    return t + Math.max(attack, d) + release * 1.6;
+  }
+  private wave(parts: number[]) {
+    const k = parts.join();
+    let w = this.waves.get(k);
+    if (!w) this.waves.set(k, (w = this.ctx.createPeriodicWave(new Float32Array(parts.length + 1), new Float32Array([0, ...parts]))));
+    return w;
+  }
+  private voice(set: PeriodicWave | null, midi: number, cents: number, t: number, end: number, to: AudioNode) {
+    const o = this.ctx.createOscillator();
+    if (set === null) o.type = 'sawtooth'; else o.setPeriodicWave(set);
+    o.frequency.value = hz(midi);
+    o.detune.value = cents;
+    o.connect(to);
+    o.start(t);
+    o.stop(end);
+    return o;
+  }
+  /** Vibrato that arrives once the note has settled. */
+  private vibrato(on: OscillatorNode[], t: number, end: number, rate: number, cents: number, wait: number) {
+    const l = this.ctx.createOscillator(), g = this.ctx.createGain();
+    l.frequency.value = rate;
+    g.gain.setValueAtTime(0, t);
+    g.gain.setValueAtTime(0, t + wait);
+    g.gain.linearRampToValueAtTime(cents, t + wait + 0.35);
+    l.connect(g);
+    for (const o of on) g.connect(o.detune);
+    l.start(t);
+    l.stop(end);
+  }
+  private wood(t: number, midi: number, d: number, vol: number, parts: number[], attack: number, wet: number, pan: number) {
+    const g = this.ctx.createGain(), end = this.swell(g, t, d * 0.94, vol, attack, 0.22), o = this.voice(this.wave(parts), midi, 0, t, end, g);
+    // The note is approached from just below, and carries a little breath.
+    o.frequency.setValueAtTime(hz(midi) * 0.986, t);
+    o.frequency.linearRampToValueAtTime(hz(midi), t + 0.07);
+    if (d > 0.4) this.vibrato([o], t, end, 5.1, 11, 0.28);
+    const s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), b = this.ctx.createGain();
+    s.buffer = noise();
+    s.loop = true;
+    f.type = 'bandpass'; f.frequency.value = Math.min(9000, hz(midi) * 3); f.Q.value = 1.2;
+    b.gain.value = 0.16;
+    s.connect(f).connect(b).connect(g);
+    s.start(t, this.r());
+    s.stop(end);
+    this.place(g, wet, pan);
+  }
+  private horn(t: number, midi: number, d: number, vol: number) {
+    const g = this.ctx.createGain(), f = this.ctx.createBiquadFilter(), end = this.swell(g, t, d * 0.95, vol, 0.09, 0.4), top = hz(midi);
+    f.type = 'lowpass'; f.Q.value = 0.6;
+    f.frequency.setValueAtTime(top * 1.4, t);
+    f.frequency.linearRampToValueAtTime(top * 4.2, t + 0.16);
+    f.frequency.setTargetAtTime(top * 2.6, t + 0.2, 0.5);
+    const w = this.wave([0.9, 0.8, 0.66, 0.5, 0.36, 0.25, 0.17, 0.11, 0.07]), on = [this.voice(w, midi, -4, t, end, f), this.voice(w, midi, 5, t, end, f)];
+    if (d > 0.7) this.vibrato(on, t, end, 4.6, 6, 0.5);
+    f.connect(g);
+    this.place(g, 0.6, -0.15);
+  }
+  private bow(t: number, midi: number, d: number, vol: number, attack: number, bright: number, pan: number) {
+    const g = this.ctx.createGain(), f = this.ctx.createBiquadFilter(), end = this.swell(g, t, d, vol, attack, d < 0.5 ? 0.16 : 0.55);
+    f.type = 'lowpass'; f.frequency.value = Math.min(5200, bright + hz(midi) * 1.4); f.Q.value = 0.5;
+    const on = (this.lean ? [-6, 7] : [-9, 1, 8]).map((c) => this.voice(null, midi, c, t, end, f));
+    if (d > 0.8 && !this.lean) this.vibrato(on, t, end, 5.4, 7, 0.4);
+    f.connect(g);
+    this.place(g, 0.5, pan);
+  }
+  /** Voices share one throat: three resonances that turn a buzz into "ah". */
+  private sing(t: number, midi: number, d: number, vol: number) {
+    if (!this.vowel) {
+      const to = this.ctx.createGain();
+      this.vowel = this.ctx.createGain();
+      for (const [f, q, v] of [[640, 5, 1], [1060, 7, 0.5], [2500, 9, 0.16], [260, 1, 0.42]]) { const b = this.ctx.createBiquadFilter(), g = this.ctx.createGain(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; g.gain.value = v * 2; this.vowel.connect(b).connect(g).connect(to); }
+      this.place(to, 0.9, 0);
+    }
+    const g = this.ctx.createGain(), end = this.swell(g, t, d, vol, Math.min(0.5, d * 0.4), 0.8);
+    const on = (this.lean ? [-7, 8] : [-12, -2, 11]).map((c) => this.voice(null, midi, c, t, end, g));
+    if (!this.lean) this.vibrato(on, t, end, 4.9, 9, 0.3);
+    g.connect(this.vowel);
+  }
+  private blow(k: number) {
+    const s = (this.wind = this.ctx.createBufferSource()), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain(), l = this.ctx.createOscillator(), a = this.ctx.createGain(), b = this.ctx.createGain(), l2 = this.ctx.createOscillator();
+    s.buffer = noise();
+    s.loop = true;
+    f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = 1.6;
+    g.gain.value = 0.028 * k;
+    l.frequency.value = 0.07; a.gain.value = 190; l.connect(a).connect(f.frequency);
+    l2.frequency.value = 0.113; b.gain.value = 0.016 * k; l2.connect(b).connect(g.gain);
+    s.connect(f).connect(g).connect(this.bus);
+    for (const n of [s, l, l2]) n.start();
+    s.onended = () => { l.stop(); l2.stop(); };
+  }
+}
+let hiss: AudioBuffer | null = null;
+function noise() {
+  if (!hiss) { hiss = new AudioBuffer({ length: RATE * 3, sampleRate: RATE, numberOfChannels: 1 }); const d = hiss.getChannelData(0), r = rng(19); for (let i = 0; i < d.length; i++) d[i] = r() * 2 - 1; }
+  return hiss;
+}
+
+// ---------------------------------------------------------------- playing it live
+
+/** Notes are handed to the audio thread this far ahead, so a slow frame never causes a gap. */
+const AHEAD = 1.6;
+class Music {
+  on = localStorage.getItem('vaelmoor.music') !== '0';
+  private ctx: AudioContext | null = null;
+  private out!: GainNode;
+  private reverb!: AudioNode;
+  private want: Place | null = null;
+  private now: { place: Place; stage: Stage; from: number; next: number } | null = null;
+  private lean = matchMedia('(pointer: coarse)').matches;
+
+  /** Called once the browser allows sound. Whatever should be playing starts then. */
+  attach(ctx: AudioContext, to: AudioNode) {
+    this.ctx = ctx;
+    this.out = ctx.createGain();
+    this.out.gain.value = 0.85;
+    this.out.connect(to);
+    this.reverb = hall(ctx, this.lean ? 1.8 : 2.8);
+    const wet = ctx.createGain();
+    wet.gain.value = 0.7;
+    this.reverb.connect(wet).connect(this.out);
+    setInterval(() => this.tick(), 200);
+    this.begin();
+  }
+  play(place: Place) { if (this.want !== place) { this.want = place; this.begin(); } }
+  toggle() {
+    this.on = !this.on;
+    localStorage.setItem('vaelmoor.music', this.on ? '1' : '0');
+    this.begin();
+    return this.on;
+  }
+  private begin() {
+    if (!this.ctx) return;
+    const place = this.on ? this.want : null, old = this.now;
+    if (old?.place === place) return;
+    if (old) { old.stage.fade(0, 1.4); setTimeout(() => old.stage.close(), 5000); }
+    this.now = null;
+    if (!place) return;
+    const stage = new Stage(this.ctx, this.out, this.reverb, place, this.lean);
+    stage.start();
+    this.now = { place, stage, from: this.ctx.currentTime + (old ? 1 : 0.3), next: 0 };
+    this.tick();
+  }
+  private tick() {
+    const p = this.now, ctx = this.ctx;
+    if (!p || !ctx || ctx.state !== 'running') return;
+    for (;;) {
+      if (p.next >= p.stage.notes.length) { p.next = 0; p.from += p.stage.length; }
+      const n = p.stage.notes[p.next], t = p.from + n.at * p.stage.eighth;
+      if (t > ctx.currentTime + AHEAD) return;
+      // After a long stall the band picks up where it should be, instead of rushing through what it missed.
+      if (t > ctx.currentTime - 0.06) p.stage.play(n, t);
+      p.next++;
+    }
+  }
+}
+export const music = new Music();
