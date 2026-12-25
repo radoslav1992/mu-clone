@@ -29,6 +29,12 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ZoneRoom"] }],
 
+  // Settings for branch and pull request builds, which run `wrangler preview`. That command fails
+  // when this block is missing. Previews inherit no bindings, vars or secrets from production, so
+  // while it is empty they serve the client but /api has no database and cannot touch live data.
+  // `wrangler deploy` ignores this block.
+  "previews": {},
+
   "vars": {
     // ------------------------------------------------------------------------------------------
     // LOCAL SANDBOX PAYMENTS. FOR LOCAL TESTING ONLY.
