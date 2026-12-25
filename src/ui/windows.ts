@@ -2,7 +2,7 @@ import {
   ASCEND_BONUS_POINTS, ASTRAL_SHOP, BAG_COLS, BAG_MAX_ROWS, BUNDLES, CHARM_FROM, CLASSES, EQUIP_SLOTS, ITEMS, MAX_LEVEL, MAX_UPGRADE, RECIPES, UPGRADES,
   VAULT_ROWS, goldShop, isJewel, sellPrice, type AstralItem, type EquipSlot, type ItemRow, type JewelId, type StatId, type Stats,
 } from '../../shared/data';
-import { afterMove, colOf, planMove, rowOf, rowsUsed, sizeOf, wearProblem, type Loc, type Rows } from '../../shared/bag';
+import { afterMove, colOf, planMove, planTidy, rowOf, rowsUsed, sizeOf, wearProblem, type Loc, type Rows } from '../../shared/bag';
 import { derive, expToNext, upgradeMult, type Gear } from '../../shared/formulas';
 import type { CharacterView, ForgeResult } from '../../shared/protocol';
 import { api, HttpError, type CharacterReply } from '../api';
@@ -331,6 +331,24 @@ export class Windows {
     if (!(await this.act('move', slot === undefined ? { itemId: it.id, to } : { itemId: it.id, to, slot }))) void this.refresh();
   }
 
+  private async tidy(loc: 'bag' | 'vault') {
+    const c = store.character;
+    if (!c || this.busy) return;
+    const next = planTidy(c.items.filter((i) => i.location === loc));
+    if (!next) return this.hooks.toast(`Your ${loc} is already tidy.`, 'good');
+    c.items = [...c.items.filter((i) => i.location !== loc), ...next];
+    if (!this.find(c, this.picked)) this.picked = null;
+    audio.click();
+    this.render();
+    if (!(await this.act('tidy', { loc }))) void this.refresh();
+  }
+  private tidyButton(loc: 'bag' | 'vault') {
+    const b = this.button('Tidy', () => void this.tidy(loc), { k: `tidy-${loc}`, cls: 'tidy' });
+    b.setAttribute('aria-label', `Tidy the ${loc}`);
+    if (!isTouch) b.title = 'Stacks jewels and packs everything from the top';
+    return b;
+  }
+
   private grid(c: CharacterView, loc: 'bag' | 'vault', o: PieceOptions = {}) {
     const items = c.items.filter((i) => i.location === loc), open = this.rows[loc], rows = Math.max(open, rowsUsed(items));
     return h('div', { class: 'packed' }, h('div', { class: 'pack', 'data-loc': loc, style: `--rows:${rows}` },
@@ -378,7 +396,7 @@ export class Windows {
       this.grid(c, 'bag', { quick }),
       this.detail(this.find(c, this.picked), isTouch ? 'Tap a piece to see what it does, twice to wear it. Hold it to move it.' : 'Drag a piece to move it, or double-click to wear it.', (i) =>
         isJewel(i.base_id) ? [] : [i.location === 'equip' ? this.button('Take off', () => quick(i)) : this.button('Wear', () => quick(i), { gold: true })]),
-      h('div', { class: 'carry' }, h('span', null, img('gold'), `${num(store.me?.gold ?? c.gold)} gold`), c.forge_charms > 0 && h('span', null, img('forge_charm'), `${c.forge_charms} ${c.forge_charms === 1 ? 'charm' : 'charms'}`)),
+      h('div', { class: 'carry' }, h('span', null, img('gold'), num(store.me?.gold ?? c.gold), h('small', null, 'gold')), c.forge_charms > 0 && h('span', null, img('forge_charm'), c.forge_charms, h('small', null, c.forge_charms === 1 ? 'charm' : 'charms')), this.tidyButton('bag')),
     ];
   }
 
@@ -510,7 +528,8 @@ export class Windows {
   }
   private vault(c: CharacterView) {
     const quick = (i: ItemRow) => void this.move(i, i.location === 'vault' ? 'bag' : 'vault');
-    return [h('div', { class: 'halves' }, h('section', { class: 'pane' }, h('h3', null, 'Vault'), this.grid(c, 'vault', { quick })), h('section', { class: 'pane' }, h('h3', null, 'Bag'), this.grid(c, 'bag', { quick }))),
+    return [h('div', { class: 'halves' }, h('section', { class: 'pane' }, h('header', null, h('h3', null, 'Vault'), this.tidyButton('vault')), this.grid(c, 'vault', { quick })),
+      h('section', { class: 'pane' }, h('header', null, h('h3', null, 'Bag'), this.tidyButton('bag')), this.grid(c, 'bag', { quick }))),
       this.detail(this.find(c, this.picked), isTouch ? 'Tap a piece twice to send it across, or hold it to move it.' : 'Drag pieces between vault and bag, or double-click to send them across.', (i) => (i.location === 'equip' ? [] : [this.button(i.location === 'vault' ? 'Take' : 'Store', () => quick(i), { gold: true, k: 'xfer' })]))];
   }
 

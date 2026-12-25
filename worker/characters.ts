@@ -2,7 +2,7 @@ import {
   ASCEND_BONUS_POINTS, BAG_COLS, BAG_EXTRA_ROWS, CLASSES, EQUIP_SLOTS, ITEMS, MAX_CHARACTERS, MAX_LEVEL, MAX_POTIONS, VAULT_ROWS,
   goldShop, sellPrice, type ClassId, type EquipSlot, type ItemRow,
 } from '../shared/data';
-import { findRoom, isSound, pack, planMove, type Loc } from '../shared/bag';
+import { findRoom, isSound, pack, planMove, planTidy, type Loc } from '../shared/bag';
 import type { Gear } from '../shared/formulas';
 import type { Appearance, CharacterSummary, CharacterView, UserView } from '../shared/protocol';
 import { ZONES, isZone, type ZoneId } from '../shared/world';
@@ -141,6 +141,13 @@ const settled = (db: D1Database, characterId: string, loc: Loc, items: ItemRow[]
   assertSql(db, `NOT EXISTS (SELECT 1 FROM inventory_items WHERE character_id = ? AND location = ? AND quantity > 0 AND id || '@' || slot NOT IN (SELECT value FROM json_each(?)))`,
     characterId, loc, JSON.stringify(items.filter((i) => i.location === loc).map((i) => `${i.id}@${i.slot}`)));
 
+/** Moves everything in a container to the slots given, in two steps, because the unique index forbids two pieces sharing one along the way. */
+const relay = (db: D1Database, characterId: string, loc: Loc, layout: Pick<ItemRow, 'id' | 'slot'>[]) => [
+  db.prepare('UPDATE inventory_items SET slot = -2 - slot WHERE character_id = ? AND location = ? AND quantity > 0').bind(characterId, loc),
+  db.prepare('UPDATE inventory_items SET slot = (SELECT j.value FROM json_each(?) j WHERE j.key = inventory_items.id) WHERE character_id = ? AND location = ? AND quantity > 0')
+    .bind(JSON.stringify(Object.fromEntries(layout.map((i) => [i.id, i.slot]))), characterId, loc),
+];
+
 /** Everything a character owns. A layout from before pieces had sizes is packed once, the first time it is read. */
 export async function loadItems(db: D1Database, characterId: string): Promise<ItemRow[]> {
   for (let attempt = 0; ; attempt++) {
@@ -150,13 +157,7 @@ export async function loadItems(db: D1Database, characterId: string): Promise<It
     const messy = (['bag', 'vault'] as const).filter((l) => !isSound(items.filter((i) => i.location === l)));
     if (!messy.length) return items;
     try {
-      await db.batch(messy.flatMap((l) => [
-        settled(db, characterId, l, items),
-        // Two steps, because the unique index forbids two pieces sharing a slot along the way.
-        db.prepare('UPDATE inventory_items SET slot = -2 - slot WHERE character_id = ? AND location = ? AND quantity > 0').bind(characterId, l),
-        db.prepare('UPDATE inventory_items SET slot = (SELECT j.value FROM json_each(?) j WHERE j.key = inventory_items.id) WHERE character_id = ? AND location = ? AND quantity > 0')
-          .bind(JSON.stringify(Object.fromEntries(pack(items.filter((i) => i.location === l)).map((i) => [i.id, i.slot]))), characterId, l),
-      ]));
+      await db.batch(messy.flatMap((l) => [settled(db, characterId, l, items), ...relay(db, characterId, l, pack(items.filter((i) => i.location === l)))]));
     } catch (e) {
       if (!isAssertFailure(e) || attempt > 3) throw e;
     }
@@ -192,6 +193,25 @@ export async function moveItem(env: Env, c: CharacterRow, body: Record<string, u
   }
   await runInventory(db, batch);
   if (to === 'equip' || item.location === 'equip') await syncAfter(env, c);
+}
+
+/** Stacks jewels and packs the bag or vault from the top. */
+export async function tidyItems(env: Env, c: CharacterRow, body: Record<string, unknown>) {
+  const loc = body.loc, db = env.DB;
+  if (loc !== 'bag' && loc !== 'vault') throw new ApiError(400, 'Missing or invalid "loc".');
+  if (loc === 'vault') requireTown(c);
+  const items = await loadItems(db, c.id), old = items.filter((i) => i.location === loc), next = planTidy(old);
+  if (!next) return;
+  const batch = [settled(db, c.id, loc, items)];
+  for (const i of old) {
+    const n = next.find((k) => k.id === i.id);
+    if (n?.quantity === i.quantity) continue;
+    batch.push(assertSql(db, 'EXISTS (SELECT 1 FROM inventory_items WHERE id = ? AND location = ? AND quantity = ?)', i.id, loc, i.quantity),
+      n ? db.prepare('UPDATE inventory_items SET quantity = ? WHERE id = ?').bind(n.quantity, i.id) : db.prepare('DELETE FROM inventory_items WHERE id = ?').bind(i.id));
+  }
+  await runInventory(db, [...batch, ...relay(db, c.id, loc, next)]);
+  // The room this makes may be just what a piece on the ground was waiting for.
+  if (loc === 'bag') await syncAfter(env, c);
 }
 
 async function runInventory(db: D1Database, batch: D1PreparedStatement[]) {

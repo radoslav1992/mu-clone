@@ -236,7 +236,7 @@
   .land { @apply pointer-events-none z-5; margin: 1px 0 0 1px; background: rgb(110 214 130 / .26); box-shadow: inset 0 0 0 2px #8fd694; &.bar { background: repeating-linear-gradient(135deg, rgb(255 80 60 / .42) 0 4px, rgb(255 80 60 / .16) 4px 8px); box-shadow: inset 0 0 0 2px #ff6a55; } }
   .spill { grid-column: 1 / -1; background: repeating-linear-gradient(135deg, rgb(224 166 75 / .2) 0 3px, transparent 3px 7px); }
   .halves { @apply flex min-h-0 gap-5; }
-  .pane { @apply flex flex-col gap-1.5 overflow-y-auto; overscroll-behavior: contain; touch-action: pan-y; }
+  .pane { @apply flex flex-col gap-1.5 overflow-y-auto; overscroll-behavior: contain; touch-action: pan-y; > header { @apply flex shrink-0 items-center justify-between; } }
   .g7 img { filter: drop-shadow(0 0 4px #9fc4ff) brightness(1.15); }
   .g9 img { filter: drop-shadow(0 0 6px #ffb040) brightness(1.25); animation: ember 1.4s ease-in-out infinite alternate; }
   .drag { @apply pointer-events-none fixed left-0 top-0 z-50; filter: drop-shadow(0 6px 8px #000); }
@@ -255,8 +255,8 @@
   .detail { @apply sticky -bottom-3.5 z-10 flex items-start gap-3 p-2; min-height: 92px; background: #151217; box-shadow: 0 0 0 1px #453f42, 0 -8px 14px rgb(0 0 0 / .45); &.empty { @apply items-center; color: #a2968a; } .acts { @apply ml-auto flex flex-col gap-1; } }
   .pic { @apply h-13 w-13 shrink-0; background: radial-gradient(color-mix(in srgb, var(--c) 38%, #1a171c), #100d12); box-shadow: 0 0 0 1px #453f42; img { @apply h-full w-full p-1; } &.big { width: 84px; height: 84px; } }
   .info { @apply min-w-0 flex-1; }
-  .win.bag .carry { @apply mt-auto justify-center py-1.5; background: #0b090c; box-shadow: inset 0 0 0 1px #453f42; color: #f0cf7a; }
-  .carry { @apply flex items-center gap-4 tabular-nums; img { width: 22px; } span { @apply inline-flex items-center gap-1.5; } .btn { @apply ml-auto; } }
+  .win.bag .carry { @apply mt-auto py-0.5 pr-0.5 pl-3; background: #0b090c; box-shadow: inset 0 0 0 1px #453f42; color: #f0cf7a; }
+  .carry { @apply flex items-center gap-4 tabular-nums; img { width: 22px; } small { font-size: inherit; } span { @apply inline-flex items-center gap-1.5; } .btn { @apply ml-auto; } }
   .row { @apply flex flex-wrap items-center gap-2; > span:first-child { @apply mr-auto; } }
   .who { @apply flex flex-col; strong { @apply font-display font-normal; font-size: 22px; line-height: 1.2; } }
   .stats { @apply flex flex-col gap-1; }
@@ -287,10 +287,11 @@
   /* On an upright phone the vault and the bag scroll on their own, one above the other. */
   @media (max-width: 640px) { .halves { @apply flex-1 flex-col gap-2; } .pane { flex: 1 1 0; } .win.vault .detail { bottom: 0; } }
   @media (max-height: 740px) and (max-width: 640px), (max-height: 480px) { .doll { grid-template: "pet helmet wings" 58px "weapon armor aura" 76px / 64px 72px 64px; gap: 14px 16px; .pet, .aura { height: 50px; width: 50px; } } .detail { min-height: 58px; } }
+  @media (max-height: 740px) and (max-width: 640px) { .win.bag > .body { gap: 8px; padding-bottom: 8px; } }
   @media (max-height: 480px) and (min-width: 640px) {
     .win:not(.modal) { left: auto; width: min(460px, 62vw) !important; }
     .win.bag, .win.vault { --sq: clamp(26px, calc((100dvh - 82px) / 8), 40px); width: max-content !important; }
-    .win.bag > .body { @apply grid gap-x-5 gap-y-2; grid-template: "doll pack" auto "detail pack" 1fr "carry pack" auto / 244px auto; .doll { grid-area: doll; } .packed { grid-area: pack; } .detail { grid-area: detail; position: static; .pic { display: none; } } .carry { grid-area: carry; } }
+    .win.bag > .body { @apply grid gap-x-5 gap-y-2; grid-template: "doll pack" auto "detail pack" 1fr "carry pack" auto / 244px auto; .doll { grid-area: doll; } .packed { grid-area: pack; } .detail { grid-area: detail; position: static; .pic { display: none; } } .carry { grid-area: carry; small { @apply sr-only; } } }
     .win.vault > .body { @apply overflow-hidden; .pane { flex: none; } }
   }
 
