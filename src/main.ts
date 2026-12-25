@@ -9,7 +9,7 @@ import { music } from './music';
 import { isTouch, store } from './state';
 import { h } from './ui/dom';
 import { Hud } from './ui/hud';
-import { icon, ironTexture, murkTexture } from './ui/icons';
+import { bagIcon, icon, ironTexture, murkTexture } from './ui/icons';
 import { Screens } from './ui/screens';
 import { Windows, type WinId } from './ui/windows';
 
@@ -65,7 +65,12 @@ bindInput(canvas, game, stick, {
   bag: () => playing && windows.open('bag'),
   hero: () => playing && windows.open('hero'),
   shop: () => playing && windows.open('astral'),
-  escape: () => playing && windows.escape(),
+  map: () => playing && hud.map.toggle(),
+  escape: () => {
+    if (!playing) return;
+    // An open window closes first, then the map. With neither, Escape opens the menu.
+    if (hud.map.open && !windows.showing) hud.map.toggle(false); else windows.escape();
+  },
 });
 
 let playing = false;
@@ -107,6 +112,6 @@ else if (back && store.user) {
 }
 // Paint the item pictures while the title is up, a few at a time, so opening the bag is instant.
 const queue = Object.keys(ITEMS);
-const paint = () => { const id = queue.pop(); if (id) { icon(id); setTimeout(paint, 60); } };
+const paint = () => { const id = queue.pop(); if (id) { icon(id); bagIcon(id); setTimeout(paint, 60); } };
 setTimeout(paint, 1500);
-if (import.meta.env.DEV) Object.assign(window, { game, store, windows, audio, music });
+if (import.meta.env.DEV) Object.assign(window, { game, store, hud, windows, audio, music });

@@ -1,5 +1,5 @@
 import { ASTRAL_BY_SKU, ITEMS } from '../../shared/data';
-import { relicPicture } from '../gfx/relics';
+import { relicInBag, relicPicture } from '../gfx/relics';
 import { fbm } from '../gfx/textures';
 
 const S = 96;
@@ -237,6 +237,16 @@ export function icon(id: string): string {
   else if (ASTRAL_BY_SKU[id]) skin(c, id);
   else shape(c, 'M48 14 78 48 48 82 18 48z', ITEMS[id]?.color ?? '#8a8078');
   cache.set(id, (url = el.toDataURL()));
+  return url;
+}
+
+/** The picture of a piece in the shape it takes in a bag. */
+export function bagIcon(id: string): string {
+  const key = `bag:${id}`, hit = cache.get(key);
+  if (hit) return hit;
+  let url: string;
+  try { url = relicInBag(id).toDataURL(); } catch (e) { console.warn('No picture for', id, e); url = icon(id); }
+  cache.set(key, url);
   return url;
 }
 

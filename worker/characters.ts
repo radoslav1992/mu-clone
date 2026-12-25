@@ -1,7 +1,8 @@
 import {
-  ASCEND_BONUS_POINTS, BAG_COLS, CLASSES, EQUIP_SLOTS, ITEMS, MAX_CHARACTERS, MAX_LEVEL, MAX_POTIONS, VAULT_SLOTS,
-  goldShop, isJewel, sellPrice, type ClassId, type EquipSlot, type ItemRow,
+  ASCEND_BONUS_POINTS, BAG_COLS, BAG_EXTRA_ROWS, CLASSES, EQUIP_SLOTS, ITEMS, MAX_CHARACTERS, MAX_LEVEL, MAX_POTIONS, VAULT_ROWS,
+  goldShop, sellPrice, type ClassId, type EquipSlot, type ItemRow,
 } from '../shared/data';
+import { findRoom, isSound, pack, planMove, type Loc } from '../shared/bag';
 import type { Gear } from '../shared/formulas';
 import type { Appearance, CharacterSummary, CharacterView, UserView } from '../shared/protocol';
 import { ZONES, isZone, type ZoneId } from '../shared/world';
@@ -65,11 +66,9 @@ export function requireTown(c: CharacterRow) {
 
 export async function characterView(env: Env, user: UserRow, id: string): Promise<CharacterView> {
   const c = await loadCharacter(env, user, id);
-  const { results } = await env.DB.prepare(
-    'SELECT id, base_id, location, slot, upgrade, quantity FROM inventory_items WHERE character_id = ? AND quantity > 0 ORDER BY slot',
-  ).bind(id).all<ItemRow>();
+  const items = await loadItems(env.DB, id);
   const { user_id, session_nonce, hp, mp, x, z, ...rest } = c;
-  return { ...rest, items: results };
+  return { ...rest, bag_rows: bagRows(c), items };
 }
 
 export async function userView(env: Env, userId: string): Promise<UserView> {
@@ -134,57 +133,62 @@ export async function createCharacter(env: Env, user: UserRow, nameIn: unknown, 
 
 // ---------------------------------------------------------------- inventory
 
-function capacity(c: CharacterRow, loc: ItemRow['location']) {
-  return loc === 'bag' ? c.bag_rows * BAG_COLS : loc === 'vault' ? VAULT_SLOTS : EQUIP_SLOTS.length;
-}
+/** Usable rows in this hero's bag. */
+export const bagRows = (c: Pick<CharacterRow, 'bag_rows'>) => c.bag_rows + BAG_EXTRA_ROWS;
 
-function checkEquip(c: CharacterRow, item: ItemRow, slot: number) {
-  const b = ITEMS[item.base_id];
-  if (b.kind !== 'gear' || slotOf(b.slot!) !== slot) throw new ApiError(400, `${b.name} does not go in that slot.`);
-  if (b.cls && b.cls !== c.class) throw new ApiError(400, `Only an ${CLASSES[b.cls].name} can use ${b.name}.`.replace('an Sylvan', 'a Sylvan'));
-  // Ascended characters keep the right to wear what they have earned.
-  if (c.level < b.level && c.resets === 0) throw new ApiError(400, `${b.name} requires level ${b.level}.`);
+/** Aborts a batch if anything has arrived in a container, or moved inside it, since it was read. Leaving only makes room. */
+const settled = (db: D1Database, characterId: string, loc: Loc, items: ItemRow[]) =>
+  assertSql(db, `NOT EXISTS (SELECT 1 FROM inventory_items WHERE character_id = ? AND location = ? AND quantity > 0 AND id || '@' || slot NOT IN (SELECT value FROM json_each(?)))`,
+    characterId, loc, JSON.stringify(items.filter((i) => i.location === loc).map((i) => `${i.id}@${i.slot}`)));
+
+/** Everything a character owns. A layout from before pieces had sizes is packed once, the first time it is read. */
+export async function loadItems(db: D1Database, characterId: string): Promise<ItemRow[]> {
+  for (let attempt = 0; ; attempt++) {
+    const { results: items } = await db.prepare(
+      'SELECT id, base_id, location, slot, upgrade, quantity FROM inventory_items WHERE character_id = ? AND quantity > 0 ORDER BY slot',
+    ).bind(characterId).all<ItemRow>();
+    const messy = (['bag', 'vault'] as const).filter((l) => !isSound(items.filter((i) => i.location === l)));
+    if (!messy.length) return items;
+    try {
+      await db.batch(messy.flatMap((l) => [
+        settled(db, characterId, l, items),
+        // Two steps, because the unique index forbids two pieces sharing a slot along the way.
+        db.prepare('UPDATE inventory_items SET slot = -2 - slot WHERE character_id = ? AND location = ? AND quantity > 0').bind(characterId, l),
+        db.prepare('UPDATE inventory_items SET slot = (SELECT j.value FROM json_each(?) j WHERE j.key = inventory_items.id) WHERE character_id = ? AND location = ? AND quantity > 0')
+          .bind(JSON.stringify(Object.fromEntries(pack(items.filter((i) => i.location === l)).map((i) => [i.id, i.slot]))), characterId, l),
+      ]));
+    } catch (e) {
+      if (!isAssertFailure(e) || attempt > 3) throw e;
+    }
+  }
 }
 
 export async function moveItem(env: Env, c: CharacterRow, body: Record<string, unknown>) {
-  const itemId = str(body.itemId, 'itemId');
-  const to = body.to as ItemRow['location'];
+  const itemId = str(body.itemId, 'itemId'), db = env.DB;
+  const to = body.to as Loc;
   if (to !== 'bag' && to !== 'vault' && to !== 'equip') throw new ApiError(400, 'Missing or invalid "to".');
-  const { results } = await env.DB.prepare('SELECT * FROM inventory_items WHERE character_id = ? AND quantity > 0').bind(c.id).all<ItemRow>();
-  const item = results.find((i) => i.id === itemId);
+  const items = await loadItems(db, c.id), item = items.find((i) => i.id === itemId);
   if (!item) throw new ApiError(404, 'That item is no longer there.');
-
-  let slot: number;
-  if (body.slot === undefined) {
-    // No cell given: equip into the matching slot, or take the first free cell (or matching stack).
-    if (to === 'equip') slot = slotOf(ITEMS[item.base_id].slot!);
-    else {
-      const stack = isJewel(item.base_id) && results.find((i) => i.location === to && i.base_id === item.base_id && i.id !== item.id);
-      const used = new Set(results.filter((i) => i.location === to).map((i) => i.slot));
-      slot = stack ? stack.slot : Array.from({ length: capacity(c, to) }, (_, n) => n).find((n) => !used.has(n)) ?? -1;
-      if (slot < 0) throw new ApiError(409, to === 'bag' ? 'Your bag is full.' : 'Your vault is full.');
-    }
-  } else slot = int(body.slot, 'slot', 0, capacity(c, to) - 1);
-
+  const slot = body.slot === undefined ? undefined : int(body.slot, 'slot', 0, BAG_COLS * VAULT_ROWS - 1);
   if (item.location === to && item.slot === slot) return;
   if (to === 'vault' || item.location === 'vault') requireTown(c);
-  if (to === 'equip') checkEquip(c, item, slot);
-  const other = results.find((i) => i.location === to && i.slot === slot);
-  if (other && item.location === 'equip') checkEquip(c, other, item.slot);
 
-  const db = env.DB;
+  const m = planMove(items, item, to, slot, { bag: bagRows(c), vault: VAULT_ROWS }, c);
+  if (typeof m === 'string') throw new ApiError(409, m);
   const at = (i: ItemRow) => assertSql(db, 'EXISTS (SELECT 1 FROM inventory_items WHERE id = ? AND location = ? AND slot = ? AND quantity = ?)', i.id, i.location, i.slot, i.quantity);
   const place = (id: string, loc: string, s: number) => db.prepare('UPDATE inventory_items SET location = ?, slot = ? WHERE id = ?').bind(loc, s, id);
-  const batch = [at(item)];
-  if (other && isJewel(item.base_id) && other.base_id === item.base_id) {
-    batch.push(at(other),
-      db.prepare('UPDATE inventory_items SET quantity = quantity + ? WHERE id = ?').bind(item.quantity, other.id),
+  const batch = [at(item)], other = items.find((i) => i.id === (m.merge ?? m.other?.id));
+  if (other) batch.push(at(other));
+  if (m.merge) {
+    batch.push(
+      db.prepare('UPDATE inventory_items SET quantity = quantity + ? WHERE id = ?').bind(item.quantity, m.merge),
       db.prepare('DELETE FROM inventory_items WHERE id = ?').bind(item.id));
   } else {
-    // Park the item in cell -1 first: the unique index forbids both items sharing a cell mid-swap.
+    for (const l of new Set([to, m.other?.to])) if (l === 'bag' || l === 'vault') batch.push(settled(db, c.id, l, items));
+    // Park the item in slot -1 first: the unique index forbids both items sharing a slot mid-swap.
     batch.push(place(item.id, item.location, -1));
-    if (other) batch.push(at(other), place(other.id, item.location, item.slot));
-    batch.push(place(item.id, to, slot));
+    if (m.other) batch.push(place(m.other.id, m.other.to, m.other.slot));
+    batch.push(place(item.id, to, m.slot));
   }
   await runInventory(db, batch);
   if (to === 'equip' || item.location === 'equip') await syncAfter(env, c);
@@ -214,16 +218,15 @@ export async function sellItem(env: Env, c: CharacterRow, body: Record<string, u
   return { gold };
 }
 
-/** Finds a free bag cell and builds the insert for it. The unique index catches a lost race. */
-export async function bagInsert(db: D1Database, characterId: string, bagRows: number, baseId: string, upgrade: number) {
-  const { results } = await db.prepare(`SELECT slot FROM inventory_items WHERE character_id = ? AND location = 'bag'`).bind(characterId).all<{ slot: number }>();
-  const used = new Set(results.map((r) => r.slot));
-  for (let s = 0; s < bagRows * BAG_COLS; s++) {
-    if (used.has(s)) continue;
-    return db.prepare(`INSERT INTO inventory_items (id, character_id, base_id, location, slot, upgrade, created_at) VALUES (?, ?, ?, 'bag', ?, ?, ?)`)
-      .bind(crypto.randomUUID(), characterId, baseId, s, upgrade, Date.now());
-  }
-  return null;
+/** Finds room in the bag and builds the statements that put a piece there, or null when it is full. They abort if the room was lost. */
+export async function bagInsert(db: D1Database, characterId: string, rows: number, baseId: string, upgrade: number, quantity = 1) {
+  const items = await loadItems(db, characterId), slot = findRoom(items.filter((i) => i.location === 'bag'), baseId, rows);
+  if (slot < 0) return null;
+  return [
+    settled(db, characterId, 'bag', items),
+    db.prepare(`INSERT INTO inventory_items (id, character_id, base_id, location, slot, upgrade, quantity, created_at) VALUES (?, ?, ?, 'bag', ?, ?, ?, ?)`)
+      .bind(crypto.randomUUID(), characterId, baseId, slot, upgrade, quantity, Date.now()),
+  ];
 }
 
 export async function buyWithGold(env: Env, c: CharacterRow, body: Record<string, unknown>) {
@@ -240,16 +243,16 @@ export async function buyWithGold(env: Env, c: CharacterRow, body: Record<string
       db.prepare(`UPDATE characters SET ${col} = ${col} + ? WHERE id = ?`).bind(offer.qty, c.id),
     );
   } else {
-    const ins = await bagInsert(db, c.id, c.bag_rows, offer.item!, 0);
-    if (!ins) throw new ApiError(409, 'Your bag is full.');
-    batch.push(ins);
+    const ins = await bagInsert(db, c.id, bagRows(c), offer.item!, 0);
+    if (!ins) throw new ApiError(409, `There is no room in your bag for ${offer.name}.`);
+    batch.push(...ins);
   }
   try {
     await db.batch(batch);
   } catch (e) {
     if (isCheckFailure(e, 'gold')) throw new ApiError(402, 'Not enough gold.');
-    if (isAssertFailure(e)) throw new ApiError(409, `You cannot carry more than ${MAX_POTIONS}.`);
-    if (isUniqueFailure(e)) throw new ApiError(409, 'Your inventory just changed. Try again.');
+    if (isAssertFailure(e) && offer.potions) throw new ApiError(409, `You cannot carry more than ${MAX_POTIONS}.`);
+    if (isAssertFailure(e) || isUniqueFailure(e)) throw new ApiError(409, 'Your inventory just changed. Try again.');
     throw e;
   }
   await syncAfter(env, c);

@@ -1,0 +1,226 @@
+import { MOBS } from '../../shared/data';
+import { ZONES, type PropKind, type Zone, type ZoneId } from '../../shared/world';
+import type { Game } from '../game';
+import { isTouch, store } from '../state';
+import { h, press } from './dom';
+
+/**
+ * The round map in the corner and the large one behind M. Both are turned an eighth of a circle, like the
+ * camera, so up on the map is up on the screen.
+ */
+const TURN = Math.PI / 4, D = Math.SQRT1_2, MARGIN = 3;
+/** Metres from the middle of the round map to its rim. */
+const REACH = 25;
+const GROUND: Record<ZoneId, { land: string; path: string; speck: string; edge: string }> = {
+  haven: { land: '#3c4a2b', path: '#85796a', speck: '#4c5c36', edge: '#a4957e' },
+  ashen: { land: '#40342d', path: '#77624f', speck: '#51423a', edge: '#8c7763' },
+  rime: { land: '#7e92a3', path: '#a6b4be', speck: '#90a3b2', edge: '#cfdbe3' },
+  spire: { land: '#46292c', path: '#6e4644', speck: '#553236', edge: '#a35a52' },
+};
+const PROP: Partial<Record<PropKind, [fill: string, radius: number]>> = {
+  tree: ['#241d18', 0.9], pine: ['#24402f', 1.15], oak: ['#22361b', 2.1], bush: ['#2b4221', 0.9], rock: ['#6b655f', 1], column: ['#a39b8d', 0.9], grave: ['#8d877c', 0.6],
+  pillar: ['#8c7a72', 1.4], brazier: ['#ff9a3c', 0.7], crystal: ['#6fa5b5', 0.65], well: ['#54707c', 1.7], cart: ['#6e4f35', 1.2], crate: ['#6e4f35', 1], statue: ['#4d86a3', 3.1],
+};
+const MARK = { foe: '#ff5240', hero: '#8dff9a', npc: '#ffd36b', portal: '#8cc0ff', loot: '#fff3a8', me: '#fff8e4' };
+
+/** Paints a zone's lie of the land once, not yet turned, at `px` pixels to the metre. */
+function paint(zone: Zone, px: number) {
+  const c = document.createElement('canvas'), g = c.getContext('2d')!, H = zone.half, col = GROUND[zone.id], round = zone.shape === 'circle';
+  c.width = c.height = Math.round((H + MARGIN) * 2 * px);
+  g.scale(px, px);
+  g.translate(H + MARGIN, H + MARGIN);
+  const disc = (x: number, z: number, r: number) => { g.beginPath(); g.arc(x, z, r, 0, 7); };
+  const area = () => { if (round) disc(0, 0, H); else { g.beginPath(); g.rect(-H, -H, H * 2, H * 2); } };
+  g.save();
+  area();
+  g.fillStyle = col.land;
+  g.fill();
+  g.clip();
+  // Uneven ground, from a fixed sequence so the map looks the same every time.
+  g.fillStyle = col.speck;
+  g.globalAlpha = 0.35;
+  for (let i = 0, a = 1; i < H * 6; i++) { a = (a * 16807) % 2147483647; const b = (a * 16807) % 2147483647; disc((a / 2147483647 - 0.5) * H * 2, (b / 2147483647 - 0.5) * H * 2, 0.8 + (a % 23) / 10); g.fill(); a = b; }
+  g.globalAlpha = 1;
+  g.fillStyle = g.strokeStyle = col.path;
+  g.lineCap = g.lineJoin = 'round';
+  g.lineWidth = 4.2;
+  for (const p of zone.paths) { g.beginPath(); p.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z))); g.stroke(); }
+  if (zone.id === 'haven') { disc(0, 0, 7.8); g.fill(); }
+  g.globalAlpha = 0.4;
+  for (const k of zone.camps) { disc(k.x, k.z, k.r); g.fill(); }
+  g.globalAlpha = 1;
+  for (const p of zone.pools ?? []) { disc(p.x, p.z, p.r); g.fillStyle = '#4f86a5'; g.fill(); g.lineWidth = 0.5; g.strokeStyle = '#cdeefa'; g.stroke(); }
+  g.strokeStyle = 'rgb(12 9 10 / .75)';
+  g.lineWidth = 0.35;
+  for (const k of zone.circles) { const [fill, r] = PROP[k.prop] ?? ['#777', k.r]; disc(k.x, k.z, r * k.s); g.fillStyle = fill; g.fill(); if (r > 1.2) g.stroke(); }
+  for (const b of zone.boxes) {
+    g.save();
+    g.translate(b.x, b.z);
+    g.fillStyle = zone.id === 'rime' ? '#5d4a43' : '#6d3c30';
+    g.fillRect(-b.hw, -b.hd, b.hw * 2, b.hd * 2);
+    // The ridge of the roof and its shaded side.
+    const long = b.hw > b.hd;
+    g.fillStyle = 'rgb(0 0 0 / .28)';
+    g.fillRect(-b.hw, -b.hd, long ? b.hw * 2 : b.hw, long ? b.hd : b.hd * 2);
+    g.lineWidth = 0.5;
+    g.strokeStyle = '#150f0e';
+    g.strokeRect(-b.hw, -b.hd, b.hw * 2, b.hd * 2);
+    g.restore();
+  }
+  g.restore();
+  area();
+  g.lineWidth = 1;
+  g.strokeStyle = col.edge;
+  g.stroke();
+  return c;
+}
+
+/** Sets a canvas to a size in CSS pixels, sharp on dense screens, and returns its pen scaled to match. */
+function pen(c: HTMLCanvasElement, size: number) {
+  const k = Math.min(2, devicePixelRatio || 1), n = Math.round(size * k);
+  if (c.width !== n) c.width = c.height = n;
+  const g = c.getContext('2d')!;
+  g.setTransform(k, 0, 0, k, 0, 0);
+  g.clearRect(0, 0, size, size);
+  return g;
+}
+
+export class MiniMap {
+  private small = h('canvas');
+  private marks = h('canvas');
+  private land = h('canvas');
+  private words = h('canvas');
+  el = press(h('button', { class: 'map', 'aria-label': 'Map', 'aria-pressed': 'false', title: isTouch ? null : 'Map (M)' }, this.small, h('i')), () => this.toggle());
+  /** The whole zone, laid over the game. It takes no clicks, so the fight goes on underneath. */
+  sheet = h('div', { class: 'sheet', hidden: true, 'aria-hidden': 'true' }, this.land, this.marks, this.words);
+  private base: HTMLCanvasElement | null = null;
+  private px = 0;
+  private zone: Zone = ZONES.haven;
+  private at = 0;
+  private laid = '';
+
+  constructor(private game: Game) {
+    store.on('zone', () => {
+      if (this.base && this.zone.id === store.zone) return;
+      this.zone = ZONES[store.zone];
+      this.px = this.zone.half > 40 ? 6 : 10;
+      this.base = paint(this.zone, this.px);
+      this.laid = '';
+    });
+  }
+
+  get open() { return !this.sheet.hidden; }
+  toggle(on = !this.open) {
+    this.sheet.hidden = !on;
+    this.el.setAttribute('aria-pressed', String(on));
+    this.at = 0;
+  }
+
+  /** Called every frame. The map itself is redrawn about twenty times a second. */
+  tick(now: number) {
+    const me = this.game.self;
+    if (!this.base || !me || now - this.at < 48) return;
+    this.at = now;
+    this.corner(me.x, me.z, now);
+    if (this.open) this.whole(now);
+  }
+
+  private corner(mx: number, mz: number, now: number) {
+    const size = this.small.clientWidth;
+    if (!size) return;
+    const g = pen(this.small, size), c = size / 2, k = c / REACH, far = (this.zone.half + MARGIN) * this.px;
+    g.fillStyle = '#0c0a0d';
+    g.fillRect(0, 0, size, size);
+    g.save();
+    g.translate(c, c);
+    g.rotate(TURN);
+    g.scale(k / this.px, k / this.px);
+    g.drawImage(this.base!, -mx * this.px - far, -mz * this.px - far);
+    g.restore();
+    const spot = (x: number, z: number): [number, number] => [c + (x - mx - z + mz) * D * k, c + (x - mx + z - mz) * D * k];
+    // Gates out of sight wait on the rim, so the way home is never a guess.
+    this.marksOn(g, spot, now, Math.max(0.8, size / 150), (x, y) => {
+      const dx = x - c, dy = y - c, d = Math.hypot(dx, dy), rim = c - 9;
+      return d > rim ? [c + (dx / d) * rim, c + (dy / d) * rim] : [x, y];
+    });
+  }
+
+  private whole(now: number) {
+    const size = this.sheet.clientWidth, zone = this.zone, span = (zone.shape === 'circle' ? zone.half : zone.half * Math.SQRT2) + 2, k = size / 2 / span, c = size / 2;
+    if (!size) return;
+    const spot = (x: number, z: number): [number, number] => [c + (x - z) * D * k, c + (x + z) * D * k];
+    const laid = `${zone.id}${size}`;
+    if (this.laid !== laid) {
+      this.laid = laid;
+      const g = pen(this.land, size), far = zone.half + MARGIN;
+      g.save();
+      g.translate(c, c);
+      g.rotate(TURN);
+      g.scale(k, k);
+      g.drawImage(this.base!, -far, -far, far * 2, far * 2);
+      g.restore();
+      this.names(pen(this.words, size), spot, size);
+    }
+    this.marksOn(pen(this.marks, size), spot, now, Math.max(0.9, Math.min(1.3, size / 520)), (x, y) => [x, y]);
+  }
+
+  /** Names of places. On a small screen a name that would cover another tries the next spot, and gives way if none is free. */
+  private names(g: CanvasRenderingContext2D, spot: (x: number, z: number) => [number, number], size: number) {
+    const f = Math.max(10, Math.min(14, size / 48)), taken: [number, number, number, number][] = [];
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    g.strokeStyle = 'rgb(10 7 8 / .9)';
+    g.lineWidth = 3.5;
+    const put = (x: number, z: number, lines: string[], color: string, shifts: number[]) => {
+      const [sx, sy] = spot(x, z), lh = f * 1.2;
+      g.font = `${f}px Tahoma, Verdana, sans-serif`;
+      const w = Math.max(...lines.map((l) => g.measureText(l).width)) + 6, t = lines.length * lh;
+      for (const by of shifts) {
+        const dy = by + (Math.sign(by) * t) / 2, cx = Math.max(w / 2, Math.min(size - w / 2, sx)), cy = Math.max(t / 2, Math.min(size - t / 2, sy + dy));
+        if (taken.some(([a, b, tw, th]) => Math.abs(a - cx) < (tw + w) / 2 && Math.abs(b - cy) < (th + t) / 2)) continue;
+        taken.push([cx, cy, w, t]);
+        lines.forEach((l, i) => { const y = cy - t / 2 + lh * (i + 0.5); g.strokeText(l, cx, y); g.fillStyle = i ? '#d9ccb0' : color; g.fillText(l, cx, y); });
+        return;
+      }
+    };
+    if (this.zone.id !== 'spire') for (const p of this.zone.portals) put(p.x, p.z, [p.name], '#c5dcff', [9, -9]);
+    for (const n of this.zone.npcs) put(n.x, n.z, [n.title], '#ffe09a', [7, -7]);
+    for (const k of this.zone.camps) put(k.x, k.z, [MOBS[k.mob].name, `Level ${MOBS[k.mob].level}`], '#ffb3a2', [0, 4, -4, 14, -14]);
+  }
+
+  private marksOn(g: CanvasRenderingContext2D, spot: (x: number, z: number) => [number, number], now: number, s: number, hold: (x: number, y: number) => [number, number]) {
+    const { game, zone } = this;
+    g.lineWidth = 1.2;
+    g.strokeStyle = 'rgb(8 5 6 / .9)';
+    const dot = ([x, y]: [number, number], r: number, color: string) => { g.beginPath(); g.arc(x, y, r * s, 0, 7); g.fillStyle = color; g.fill(); g.stroke(); };
+    const gem = ([x, y]: [number, number], r: number, color: string) => { r *= s; g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.fillStyle = color; g.fill(); g.stroke(); };
+    if (zone.id !== 'spire') for (const p of zone.portals) {
+      const at = hold(...spot(p.x, p.z));
+      dot(at, 5, p.to === 'spire' ? '#ff8a80' : p.to === 'rime' ? '#d3f5ff' : MARK.portal);
+      dot(at, 2.2, '#1a2440');
+    }
+    for (const n of zone.npcs) gem(spot(n.x, n.z), 5, MARK.npc);
+    for (const d of game.spoils) if (d.k === 'item') gem(spot(d.x, d.z), 3.4, MARK.loot);
+    for (const a of game.actors.values()) {
+      if (a === game.self || a.dying >= 0) continue;
+      if (a.mob) dot(spot(a.x, a.z), a.mob.boss ? 5.5 + Math.sin(now / 260) : 2.9, a.mob.boss ? '#ff2a4a' : MARK.foe);
+      else if (a.hero) dot(spot(a.x, a.z), 3.2, MARK.hero);
+    }
+    const me = game.self!, [x, y] = spot(me.x, me.z);
+    g.save();
+    g.translate(x, y);
+    // A hero who faces straight up the screen is turned 225 degrees from the world's +z.
+    g.rotate(-me.facing - Math.PI * 0.75);
+    g.beginPath();
+    g.moveTo(0, -8 * s);
+    g.lineTo(5.4 * s, 6 * s);
+    g.lineTo(0, 3 * s);
+    g.lineTo(-5.4 * s, 6 * s);
+    g.closePath();
+    g.fillStyle = MARK.me;
+    g.fill();
+    g.stroke();
+    g.restore();
+  }
+}

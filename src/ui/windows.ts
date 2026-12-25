@@ -1,7 +1,8 @@
 import {
   ASCEND_BONUS_POINTS, ASTRAL_SHOP, BAG_COLS, BAG_MAX_ROWS, BUNDLES, CHARM_FROM, CLASSES, EQUIP_SLOTS, ITEMS, MAX_LEVEL, MAX_UPGRADE, RECIPES, UPGRADES,
-  VAULT_SLOTS, goldShop, isJewel, sellPrice, type AstralItem, type EquipSlot, type ItemRow, type JewelId, type StatId, type Stats,
+  VAULT_ROWS, goldShop, isJewel, sellPrice, type AstralItem, type EquipSlot, type ItemRow, type JewelId, type StatId, type Stats,
 } from '../../shared/data';
+import { afterMove, colOf, planMove, rowOf, rowsUsed, sizeOf, wearProblem, type Loc, type Rows } from '../../shared/bag';
 import { derive, expToNext, upgradeMult, type Gear } from '../../shared/formulas';
 import type { CharacterView, ForgeResult } from '../../shared/protocol';
 import { api, HttpError, type CharacterReply } from '../api';
@@ -9,10 +10,10 @@ import { audio } from '../audio';
 import { music } from '../music';
 import { isTouch, store } from '../state';
 import { h, num, pct } from './dom';
-import { icon } from './icons';
+import { bagIcon, icon } from './icons';
 
 export type WinId = 'bag' | 'hero' | 'forge' | 'shop' | 'vault' | 'astral' | 'menu' | 'account';
-type Loc = ItemRow['location'];
+interface PieceOptions { quick?: (i: ItemRow) => void; /** Replaces selecting, and keeps the piece where it is. */ pick?: (i: ItemRow) => void }
 
 const TITLE: Record<WinId, string> = {
   bag: 'Bag', hero: 'Hero', forge: "Brakka's forge", shop: "Mirelle's wares", vault: 'Vault', astral: 'Astral shop', menu: 'Menu', account: 'Create your account',
@@ -93,7 +94,8 @@ export class Windows {
     this.hooks.dock(0);
   }
   /** Esc closes the top layer, or opens the menu when nothing is open. */
-  escape() { if (this.modal || this.current) this.close(); else this.open('menu'); }
+  get showing() { return !!(this.modal || this.current); }
+  escape() { if (this.showing) this.close(); else this.open('menu'); }
 
   /** Reads the character again, ignoring the answer if an action finished in the meantime. */
   async refresh() {
@@ -136,7 +138,7 @@ export class Windows {
     if (this.dragging) { this.stale = true; return; }
     this.tip.hidden = true;
     const old = this.root.querySelector<HTMLElement>('.win > .body');
-    const scroll = old?.scrollTop ?? 0;
+    const lists = () => [...this.root.querySelectorAll('.win > .body, .pane')], scroll = lists().map((l) => l.scrollTop);
     const focus = (document.activeElement as HTMLElement | null)?.dataset?.k;
     // Never wipe a half-typed form.
     if (this.current === 'account' && old && store.user?.guest) return;
@@ -147,7 +149,7 @@ export class Windows {
     if (prev) { win.classList.add('still'); prev.replaceWith(win); } else this.root.prepend(win);
     if (!prev) this.root.append(this.tip);
     this.hooks.dock(innerWidth >= 900 && innerHeight > 480 ? win.offsetWidth + 10 : 0);
-    body.scrollTop = scroll;
+    lists().forEach((l, i) => { l.scrollTop = scroll[i] ?? 0; });
     if (focus) win.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
     else if (prev?.contains(document.activeElement)) win.focus({ preventScroll: true });
   }
@@ -177,17 +179,27 @@ export class Windows {
 
   // ================================================================ item cells
 
-  private cell(item: ItemRow | undefined, loc: Loc, slot: number, o: { quick?: (i: ItemRow) => void; pick?: (i: ItemRow) => void; ghost?: string; locked?: boolean; label?: string } = {}) {
-    if (!item) return h('div', { class: `cell${o.locked ? ' locked' : ''}`, 'data-loc': loc, 'data-slot': slot, title: o.label }, o.ghost && h('img', { class: 'ghost', src: icon(o.ghost), alt: '', draggable: 'false' }));
-    const b = ITEMS[item.base_id];
-    const low = store.character!.level < b.level && !store.character!.resets;
+  private get rows(): Rows { return { bag: store.character!.bag_rows, vault: VAULT_ROWS }; }
+  /** The hero as the item rules see them. A level gained a moment ago counts even if the stored hero is older. */
+  private get wearer() { const c = store.character!; return { class: c.class, resets: c.resets, level: Math.max(c.level, store.me?.lv ?? 0) }; }
+
+  /** One square slot: a place on the body, or a tile in the forge's list. */
+  private cell(item: ItemRow | undefined, loc: Loc, slot: number, o: PieceOptions & { ghost?: string; label?: string } = {}) {
+    const at = { 'data-loc': loc, 'data-slot': slot };
+    if (!item) return h('div', { class: 'cell', ...at, title: o.label }, o.ghost && h('img', { class: 'ghost', src: icon(o.ghost), alt: '', draggable: 'false' }));
+    const el = this.piece(item, 'cell', icon(item.base_id), o);
+    Object.entries(at).forEach(([k, v]) => el.setAttribute(k, String(v)));
+    return el;
+  }
+  private piece(item: ItemRow, cls: string, src: string, o: PieceOptions) {
+    const b = ITEMS[item.base_id], no = b.kind === 'gear' && wearProblem(this.wearer, b.id, EQUIP_SLOTS.indexOf(b.slot!));
     const el = h('button', {
-      class: `cell full${glowClass(item.upgrade)}${this.picked === item.id ? ' on' : ''}${b.kind === 'jewel' ? ' jewel' : ''}${low || (b.cls && b.cls !== store.character!.class) ? ' no' : ''}`,
-      style: `--c:${b.color}`, 'data-loc': loc, 'data-slot': slot, 'data-k': `i-${item.id}`, 'aria-label': itemName(item),
-    }, img(item.base_id), item.upgrade > 0 && h('b', null, `+${item.upgrade}`), item.quantity > 1 && h('em', null, item.quantity));
+      class: `${cls} full${glowClass(item.upgrade)}${this.picked === item.id ? ' on' : ''}${no ? ' no' : ''}`,
+      style: `--c:${b.color}`, 'data-k': `i-${item.id}`, 'aria-label': itemName(item),
+    }, h('img', { src, alt: '', draggable: 'false' }), item.upgrade > 0 && h('b', null, `+${item.upgrade}`), item.quantity > 1 && h('em', null, item.quantity));
     const pick = o.pick ?? ((i: ItemRow) => { this.picked = i.id; this.render(); });
     let last = 0;
-    this.draggable(el, item, () => {
+    this.handle(el, item, !o.pick, () => {
       // Double tap runs the quick action (equip, store, take).
       const t = performance.now(), twice = this.lastTap.id === item.id && t - this.lastTap.at < 380;
       this.lastTap = { id: item.id, at: t };
@@ -212,54 +224,122 @@ export class Windows {
     this.tip.style.top = `${Math.max(4, Math.min(innerHeight - t.height - 4, r.top + r.height / 2 - t.height / 2))}px`;
   }
 
-  private draggable(el: HTMLElement, item: ItemRow, tap: () => void) {
+  /** Tells a tap from a drag. On a touch screen a finger that slides up or down scrolls, and one that rests first or moves sideways picks the piece up. */
+  private handle(el: HTMLElement, item: ItemRow, drag: boolean, tap: () => void) {
+    el.addEventListener('touchmove', (e) => { if (this.dragging) e.preventDefault(); }, { passive: false });
     el.addEventListener('pointerdown', (e) => {
-      if (e.button) return;
-      const sx = e.clientX, sy = e.clientY;
-      let ghost: HTMLElement | null = null, over: Element | null = null;
+      if (e.button || this.dragging) return;
+      const sx = e.clientX, sy = e.clientY, touch = e.pointerType !== 'mouse', box = el.closest('.pane, .body'), scrolls = touch && !!box && box.scrollHeight > box.clientHeight + 2;
+      let x = sx, y = sy, held: ReturnType<Windows['lift']> | null = null;
+      const lift = () => { held = this.lift(el, item, sx, sy, touch); held.to(x, y); };
+      const timer = drag && touch ? window.setTimeout(lift, 170) : 0;
       const move = (m: PointerEvent) => {
         if (m.pointerId !== e.pointerId) return;
-        if (!ghost) {
-          if (Math.hypot(m.clientX - sx, m.clientY - sy) < 7) return;
-          ghost = h('img', { src: icon(item.base_id), class: 'drag', alt: '' });
-          document.body.append(ghost);
-          el.classList.add('lifted');
-          this.tip.hidden = true;
-          this.dragging = true;
-        }
-        ghost.style.transform = `translate(${m.clientX - 26}px, ${m.clientY - 26}px)`;
-        const at = document.elementFromPoint(m.clientX, m.clientY)?.closest('.cell[data-loc]:not(.locked)') ?? null;
-        if (at !== over) { over?.classList.remove('over'); at?.classList.add('over'); over = at; }
+        x = m.clientX;
+        y = m.clientY;
+        if (held) return held.to(x, y);
+        const dx = Math.abs(x - sx), dy = Math.abs(y - sy);
+        if (Math.hypot(dx, dy) < (touch ? 9 : 5)) return;
+        clearTimeout(timer);
+        if (drag && (!scrolls || dx > dy)) lift(); else stop();
       };
-      const up = (u: PointerEvent) => {
-        if (u.pointerId !== e.pointerId) return;
+      const stop = () => {
+        clearTimeout(timer);
         removeEventListener('pointermove', move);
         removeEventListener('pointerup', up);
         removeEventListener('pointercancel', up);
-        if (!ghost) { if (u.type === 'pointerup') tap(); return; }
-        ghost.remove();
-        el.classList.remove('lifted');
-        over?.classList.remove('over');
-        this.dragging = false;
-        if (this.stale) { this.stale = false; this.render(); }
-        const to = over as HTMLElement | null;
-        if (u.type === 'pointerup' && to && to !== el) void this.move(item, to.dataset.loc as Loc, Number(to.dataset.slot));
+      };
+      const up = (u: PointerEvent) => {
+        if (u.pointerId !== e.pointerId) return;
+        stop();
+        const drop = held?.drop();
+        if (u.type !== 'pointerup') return;
+        if (!held || drop === 'home') tap(); else if (drop) void this.move(item, drop.loc, drop.slot);
       };
       addEventListener('pointermove', move);
       addEventListener('pointerup', up);
       addEventListener('pointercancel', up);
     });
   }
+  /** Picks a piece up. It hangs from the pointer at the size it has in the bag, over an outline that shows where it would land and whether it fits. */
+  private lift(el: HTMLElement, item: ItemRow, sx: number, sy: number, touch: boolean) {
+    const [w, t] = sizeOf(item.base_id), sq = (this.root.querySelector('.pack')?.clientWidth ?? 320) / BAG_COLS, r = el.getBoundingClientRect(), flat = el.classList.contains('piece');
+    const gx = flat ? sx - r.left : (w * sq) / 2, gy = flat ? sy - r.top : (t * sq) / 2;
+    const ghost = h('img', { src: bagIcon(item.base_id), class: 'drag', alt: '', style: `width:${w * sq}px;height:${t * sq}px` }), land = h('i');
+    let x = sx, y = sy, key = '', hit: HTMLElement | null = null, aim: { loc: Loc; slot: number } | null = null, raf = 0;
+    document.body.append(ghost);
+    el.classList.add('lifted');
+    this.tip.hidden = true;
+    this.dragging = true;
+    const clear = () => { land.remove(); hit?.classList.remove('over', 'bar'); };
+    const look = () => {
+      // Held a little above a finger, so the finger does not hide it.
+      const left = x - gx, top = y - gy - (touch ? 30 : 0);
+      ghost.style.transform = `translate(${left}px, ${top}px)`;
+      const at = document.elementFromPoint(left + (w * sq) / 2, top + (t * sq) / 2)?.closest<HTMLElement>('[data-loc]') ?? null;
+      const loc = at?.dataset.loc as Loc | undefined;
+      let col = 0, row = 0;
+      if (at && loc !== 'equip') {
+        const p = at.getBoundingClientRect(), snap = (v: number, max: number) => Math.max(0, Math.min(max, Math.round(v / sq)));
+        col = snap(left - p.left, BAG_COLS - w);
+        row = snap(top - p.top, Math.round(p.height / sq) - t);
+      }
+      const slot = loc === 'equip' ? Number(at!.dataset.slot) : row * BAG_COLS + col, now = at ? `${loc}${slot}` : '';
+      if (now === key) return;
+      clear();
+      key = now;
+      hit = at;
+      aim = at ? { loc: loc!, slot } : null;
+      if (!at) return;
+      const bad = typeof planMove(store.character!.items, item, loc!, slot, this.rows, this.wearer) === 'string';
+      if (loc === 'equip') return at.classList.add(bad ? 'bar' : 'over');
+      land.className = bad ? 'land bar' : 'land';
+      land.style.gridArea = `${row + 1} / ${col + 1} / span ${t} / span ${w}`;
+      at.append(land);
+    };
+    // Near the top or bottom edge, a list that has more to show moves along.
+    const roll = () => {
+      raf = requestAnimationFrame(roll);
+      const box = document.elementFromPoint(x, y)?.closest('.pane, .body');
+      if (!box) return;
+      const b = box.getBoundingClientRect(), d = y < b.top + 40 ? -6 : y > b.bottom - 40 ? 6 : 0;
+      if (d) { box.scrollTop += d; look(); }
+    };
+    raf = requestAnimationFrame(roll);
+    return {
+      to: (nx: number, ny: number) => { x = nx; y = ny; look(); },
+      drop: () => {
+        cancelAnimationFrame(raf);
+        clear();
+        ghost.remove();
+        el.classList.remove('lifted');
+        this.dragging = false;
+        if (this.stale) { this.stale = false; this.render(); }
+        return aim && aim.loc === item.location && aim.slot === item.slot ? 'home' as const : aim;
+      },
+    };
+  }
   private async move(item: ItemRow, to: Loc, slot?: number) {
-    if (await this.act('move', slot === undefined ? { itemId: item.id, to } : { itemId: item.id, to, slot })) audio.click();
+    const c = store.character, it = c && this.find(c, item.id);
+    if (!c || !it || this.busy) return;
+    const m = planMove(c.items, it, to, slot, this.rows, this.wearer);
+    if (typeof m === 'string') return this.hooks.toast(m, 'bad');
+    // Shown at once. The server has the last word, and its answer replaces this.
+    c.items = afterMove(c.items, it, to, m);
+    audio.click();
+    this.render();
+    if (!(await this.act('move', slot === undefined ? { itemId: it.id, to } : { itemId: it.id, to, slot }))) void this.refresh();
   }
 
-  private grid(c: CharacterView, loc: 'bag' | 'vault', o: Parameters<Windows['cell']>[3] = {}) {
-    const open = loc === 'bag' ? BAG_COLS * Math.min(BAG_MAX_ROWS, c.bag_rows) : VAULT_SLOTS;
-    // The bag screen shows the rows still to be earned, barred, below the ones in use.
-    const n = loc === 'bag' && this.current === 'bag' ? BAG_COLS * BAG_MAX_ROWS : open;
-    const at = new Map(c.items.filter((i) => i.location === loc).map((i) => [i.slot, i]));
-    return h('div', { class: 'grid' }, Array.from({ length: n }, (_, s) => this.cell(at.get(s), loc, s, s < open ? o : { locked: true })));
+  private grid(c: CharacterView, loc: 'bag' | 'vault', o: PieceOptions = {}) {
+    const items = c.items.filter((i) => i.location === loc), open = this.rows[loc], rows = Math.max(open, rowsUsed(items));
+    return h('div', { class: 'packed' }, h('div', { class: 'pack', 'data-loc': loc, style: `--rows:${rows}` },
+      rows > open && h('i', { class: 'spill', style: `grid-row:${open + 1} / span ${rows - open}` }),
+      items.map((i) => {
+        const el = this.piece(i, 'piece', bagIcon(i.base_id), o), [w, t] = sizeOf(i.base_id);
+        el.style.gridArea = `${rowOf(i.slot) + 1} / ${colOf(i.slot) + 1} / span ${t} / span ${w}`;
+        return el;
+      })), rows > open && h('p', { class: 'dim' }, `Pieces in the shaded rows no longer fit. ${loc === 'bag' ? 'Wear, store or sell them' : 'Take them'} to make room.`));
   }
 
   private lines(item: Pick<ItemRow, 'base_id' | 'upgrade'>) {
@@ -296,7 +376,7 @@ export class Windows {
         return cell;
       }), this.charmSlot('pet', 'Familiar', c.pet_active ? 'imp_pet' : null), this.charmSlot('aura', 'Aura', c.aura_skin)),
       this.grid(c, 'bag', { quick }),
-      this.detail(this.find(c, this.picked), 'Choose an item to see what it does. Drag it, or double-tap to wear it.', (i) =>
+      this.detail(this.find(c, this.picked), isTouch ? 'Tap a piece to see what it does, twice to wear it. Hold it to move it.' : 'Drag a piece to move it, or double-click to wear it.', (i) =>
         isJewel(i.base_id) ? [] : [i.location === 'equip' ? this.button('Take off', () => quick(i)) : this.button('Wear', () => quick(i), { gold: true })]),
       h('div', { class: 'carry' }, h('span', null, img('gold'), `${num(store.me?.gold ?? c.gold)} gold`), c.forge_charms > 0 && h('span', null, img('forge_charm'), `${c.forge_charms} ${c.forge_charms === 1 ? 'charm' : 'charms'}`)),
     ];
@@ -430,8 +510,8 @@ export class Windows {
   }
   private vault(c: CharacterView) {
     const quick = (i: ItemRow) => void this.move(i, i.location === 'vault' ? 'bag' : 'vault');
-    return [h('h3', { class: 'sub' }, 'Vault'), this.grid(c, 'vault', { quick }), h('h3', { class: 'sub' }, 'Bag'), this.grid(c, 'bag', { quick }),
-      this.detail(this.find(c, this.picked), 'Drag items between vault and bag, or double-tap to send them across.', (i) => (i.location === 'equip' ? [] : [this.button(i.location === 'vault' ? 'Take' : 'Store', () => quick(i), { gold: true, k: 'xfer' })]))];
+    return [h('div', { class: 'halves' }, h('section', { class: 'pane' }, h('h3', null, 'Vault'), this.grid(c, 'vault', { quick })), h('section', { class: 'pane' }, h('h3', null, 'Bag'), this.grid(c, 'bag', { quick }))),
+      this.detail(this.find(c, this.picked), isTouch ? 'Tap a piece twice to send it across, or hold it to move it.' : 'Drag pieces between vault and bag, or double-click to send them across.', (i) => (i.location === 'equip' ? [] : [this.button(i.location === 'vault' ? 'Take' : 'Store', () => quick(i), { gold: true, k: 'xfer' })]))];
   }
 
   // ================================================================ astral shop
@@ -534,7 +614,7 @@ export class Windows {
     const u = store.user!;
     const keys = isTouch
       ? [['Left thumb', 'Drag to walk'], ['Tap', 'Walk, attack, pick up, talk'], ['Swords', 'Auto-Hunt on or off'], ['Chest', 'Pick up nearby loot']]
-      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['V or I', 'Bag'], ['C', 'Hero'], ['B', 'Astral shop'], ['Esc', 'Close a window, or open this menu']];
+      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['V or I', 'Bag'], ['C', 'Hero'], ['B', 'Astral shop'], ['M', 'Map of the whole area'], ['Esc', 'Close a window, or open this menu']];
     return [
       h('div', { class: 'who' }, h('strong', null, u.guest ? 'Guest' : u.email), u.guest && h('span', { class: 'dim' }, 'Progress lives in this browser until you create an account.')),
       u.guest ? this.button('Create account', () => this.open('account'), { gold: true, cls: 'wide' }) : '',

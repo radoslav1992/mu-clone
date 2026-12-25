@@ -1,7 +1,7 @@
 import { audio } from './audio';
 import type { Game } from './game';
 
-export interface KeyActions { bag(): void; hero(): void; shop(): void; escape(): void }
+export interface KeyActions { bag(): void; hero(): void; shop(): void; map(): void; escape(): void }
 
 /** Mouse, keyboard and touch. A left-side touch becomes a joystick once it moves; until then it is a tap. */
 export function bindInput(canvas: HTMLCanvasElement, game: Game, stick: HTMLElement, keys: KeyActions) {
@@ -68,7 +68,7 @@ export function bindInput(canvas: HTMLCanvasElement, game: Game, stick: HTMLElem
       Digit1: () => game.cast(0), Digit2: () => game.cast(1), Digit3: () => game.cast(2),
       KeyQ: () => game.potion('hp'), KeyW: () => game.potion('mp'),
       Space: () => game.loot(), KeyH: () => game.toggleAuto(),
-      KeyV: keys.bag, KeyI: keys.bag, KeyC: keys.hero, KeyB: keys.shop,
+      KeyV: keys.bag, KeyI: keys.bag, KeyC: keys.hero, KeyB: keys.shop, KeyM: keys.map,
     };
     if (!act[e.code]) return;
     e.preventDefault();

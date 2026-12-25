@@ -36,6 +36,9 @@ To play from a phone on the same network, open the "Network" address that Vite p
 | Loot | `Space` | The chest button |
 | Auto-Hunt | `H` | The crossed swords button |
 | Bag, Hero, Astral shop | `V` or `I`, `C`, `B` | The buttons at the top right |
+| Map of the whole area | `M`, or click the round map | Tap the round map |
+| Move a piece in the bag or vault | Drag it | Hold it, then drag |
+| Wear, store or take a piece | Double-click it | Tap it twice |
 | Menu, or close a window | `Esc` | The menu button |
 
 Sound and music have separate switches in the menu. Browsers only allow sound after the first click or tap.

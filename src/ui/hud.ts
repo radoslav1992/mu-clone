@@ -5,6 +5,7 @@ import type { Game, Interactable } from '../game';
 import { isTouch, store } from '../state';
 import { clock, h, num, press } from './dom';
 import { icon } from './icons';
+import { MiniMap } from './minimap';
 import type { WinId } from './windows';
 
 const img = (id: string, cls = '') => h('img', { src: icon(id), alt: '', draggable: 'false', class: cls });
@@ -31,6 +32,7 @@ export class Hud {
   private banner = h('div', { class: 'banner', role: 'status' });
   private death = h('div', { class: 'death', hidden: true });
   private heroBtn: HTMLButtonElement;
+  map: MiniMap;
   private deathAt = 0;
   private bannerTimer = 0;
 
@@ -58,10 +60,12 @@ export class Hud {
     this.heroBtn = nav('hero', 'hero', 'Hero', 'C');
     const doors = [this.heroBtn, nav('bag', 'bag', 'Bag', 'V'), nav('menu', 'menu', 'Menu', 'Esc')];
 
+    this.map = new MiniMap(game);
     this.root = h('div', { id: 'hud', hidden: true },
+      this.map.sheet,
       h('div', { class: 'top-left' }, h('div', { class: 'plate' }, h('div', { class: 'place' }, this.zone, this.coords), h('div', { class: 'purse' }, img('gold'), this.gold)), this.spire),
       h('nav', { class: 'top-right', 'aria-label': 'Windows' },
-        press(h('button', { class: 'nav shards', 'aria-label': 'Astral shop', title: isTouch ? null : 'Astral shop (B)' }, img('shard'), this.shards), () => open('astral')), isTouch && doors),
+        press(h('button', { class: 'nav shards', 'aria-label': 'Astral shop', title: isTouch ? null : 'Astral shop (B)' }, img('shard'), this.shards), () => open('astral')), isTouch && doors, this.map.el),
       this.banner, this.prompt,
       h('div', { class: 'console' },
         this.hp.el,
@@ -76,11 +80,11 @@ export class Hud {
     store.on('user', () => { this.shards.textContent = num(store.user?.shards ?? 0); });
     store.on('character', () => this.setSkills());
     setInterval(() => this.tickSlow(), 500);
-    const loop = () => { this.cooldowns(); requestAnimationFrame(loop); };
+    const loop = () => { this.cooldowns(); if (!this.root.hidden) this.map.tick(performance.now()); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
   }
 
-  show(on: boolean) { this.root.hidden = !on; }
+  show(on: boolean) { this.root.hidden = !on; if (!on) this.map.toggle(false); }
 
   private setSkills() {
     const cls = store.character?.class;
