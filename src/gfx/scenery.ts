@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { ZONES, pathDistance, rng, type Circle, type PropKind, type Zone, type ZoneId } from '../../shared/world';
 import type { Particles } from './fx';
-import { flames, ground, lava, mist, sky, water } from './ground';
+import { flames, ground, lava, mist, sky, snowfall, water } from './ground';
 import { Kit, mat4 } from './kit';
 import { heroGeometry } from './models';
-import { barkMaterial, boughMaterial, boulder, brokenColumn, conifer, deadTree, grassClump, grassMaterial, headstone, instanced, rockMaterial, type Spot } from './nature';
+import { barkMaterial, boughMaterial, boulder, broadleaf, brokenColumn, conifer, deadTree, grassClump, grassMaterial, headstone, iceCluster, iceMaterial, instanced, join, leafMaterial, rockMaterial, shrub, type Spot } from './nature';
 import { posed } from './rig';
 import { tube } from './sculpt';
 import { bakeBounce, lit, sharedTime, world, type Fire } from './shading';
@@ -13,8 +13,9 @@ import { fbm, tex } from './textures';
 
 export interface Mood { fog: string; near: number; far: number; hemi: [string, string, number]; key: [string, number]; fire: string; mist: [string, number]; sky: [string, string, string]; env: [sky: string, ground: string, moon: string, fire: string] }
 export const MOODS: Record<ZoneId, Mood> = {
-  haven: { fog: '#0b0e18', near: 24, far: 64, hemi: ['#6b90b4', '#33291f', 0.62], key: ['#a6c8e6', 1.9], fire: '#ff8a32', mist: ['#1a2030', 0.2], sky: ['#141a2c', '#05070f', '#c9d8ff'], env: ['#2c3a64', '#2a1c14', '#a8c0ff', '#ff8a3a'] },
+  haven: { fog: '#101722', near: 26, far: 68, hemi: ['#8fb0c8', '#46472e', 1.05], key: ['#d2e4ee', 3.3], fire: '#ff8a32', mist: ['#1c2834', 0.22], sky: ['#141a2c', '#05070f', '#c9d8ff'], env: ['#2c3a64', '#2a1c14', '#a8c0ff', '#ff8a3a'] },
   ashen: { fog: '#10171a', near: 21, far: 56, hemi: ['#7f9bb0', '#2f2a1e', 0.95], key: ['#b4cbe6', 3.5], fire: '#ff8226', mist: ['#26333a', 0.46], sky: ['#1a2328', '#070a0d', '#c4d6e6'], env: ['#33464e', '#1e1a12', '#bcd4ec', '#c8783a'] },
+  rime: { fog: '#38495e', near: 20, far: 58, hemi: ['#86a8d0', '#5c7088', 0.95], key: ['#cddcff', 2.6], fire: '#ff8a32', mist: ['#4c6078', 0.42], sky: ['#33445a', '#0c1422', '#eaf2ff'], env: ['#5a7896', '#76899e', '#e4efff', '#ffb070'] },
   spire: { fog: '#1a0607', near: 24, far: 68, hemi: ['#a0626c', '#5a1a10', 0.8], key: ['#ffc0b0', 2.6], fire: '#ff4a26', mist: ['#2c0a0a', 0.3], sky: ['#2a080a', '#0c0204', '#ff9a84'], env: ['#4a161a', '#5a1608', '#ff9a88', '#ff4a1a'] },
 };
 
@@ -60,7 +61,9 @@ function house(k: Kit, w: number, d: number, h: number, seed: number) {
   for (let x = -W / 2 + 0.4; x < W / 2; x += 0.8) k.box('wood', '#6d5a4a', 0.14, 0.16, 0.5, { x, y: lower - 0.18, z: d / 2 + 0.02 });
   for (const f of [-0.5, -0.17, 0.17, 0.5]) { for (const z of [-1, 1]) k.box('wood', beam, 0.2, wall - lower, 0.18, { x: f * W, y: lower, z: (z * D) / 2 }); for (const x of [-1, 1]) k.box('wood', beam, 0.18, wall - lower, 0.2, { x: (x * W) / 2, y: lower, z: f * D }); }
   const span = wall - lower - 0.2;
-  for (const s of [-1, 1]) { k.box('wood', beam, 0.15, Math.hypot(span, W * 0.3), 0.13, { x: s * W * 0.335 - s * W * 0.145, y: lower + 0.12, z: D / 2, rz: s * Math.atan2(W * 0.3, span) }); k.box('wood', beam, 0.13, Math.hypot(span, D * 0.3), 0.15, { x: W / 2, y: lower + 0.12, z: s * D * 0.19, rx: -s * Math.atan2(D * 0.3, span) }); }
+  // Braces lean inside their panel: both ends stop at the beams.
+  const brace = (across: number) => { const len = Math.hypot(span, across) - 0.12; return { len, y: lower + 0.1 + (span - len) / 2, a: Math.atan2(across, span) }; }, bx = brace(W * 0.3), bz = brace(D * 0.3);
+  for (const s of [-1, 1]) { k.box('wood', beam, 0.15, bx.len, 0.13, { x: s * W * 0.335, y: bx.y, z: D / 2, rz: s * bx.a }); k.box('wood', beam, 0.13, bz.len, 0.15, { x: W / 2, y: bz.y, z: s * D * 0.335, rx: -s * bz.a }); }
   k.at({ y: lower + 0.34, z: D / 2 + 0.05 }, () => windowPane(k, r() < 0.85, Math.min(0.95, W * 0.2), 0.9));
   k.at({ x: W / 2 + 0.05, y: lower + 0.34, ry: Math.PI / 2 }, () => windowPane(k, r() < 0.7, Math.min(0.95, D * 0.2), 0.9));
   for (const s of [-1, 1]) k.at({ x: s * w * 0.32, y: 0.75, z: d / 2 + 0.03 }, () => windowPane(k, r() < 0.6, 0.62, 0.72));
@@ -100,6 +103,18 @@ const PROP_KIT: Partial<Record<PropKind, (k: Kit, c: Circle) => void>> = {
     for (let i = 0; i < 9; i++) k.add('glow', new THREE.IcosahedronGeometry(0.14, 0), i % 3 ? '#ff4a10' : '#ff8a30', { x: Math.cos(i * 2.4) * 0.12 * Math.sqrt(i), z: Math.sin(i * 2.4) * 0.12 * Math.sqrt(i), y: 1.32, rx: i, ry: i * 2 }, { shade: 0.25 });
   },
   crate(k) { crate(k, 1.05, {}); crate(k, 0.74, { x: 0.12, y: 1.05, z: -0.1, ry: 0.5 }); barrel(k, { x: 1.02, z: 0.3 }, 1.1); sack(k, 0.35, 0.95, 0.9); sack(k, -0.35, 0.9, 0.75); },
+  // A hay cart with one bale rolled off the back.
+  cart(k) {
+    const straw = '#e8c472', hay = (p: { x: number; y: number; z: number; rx?: number; ry?: number }, s = 1) => k.at({ ...p, sx: s, sy: s, sz: s }, () => { k.add('cloth', new THREE.CylinderGeometry(0.52, 0.52, 0.95, 16).rotateZ(Math.PI / 2), straw); });
+    k.box('wood', '#a58c74', 1.5, 0.1, 2.5, { y: 0.72 }); for (const x of [-0.72, 0.72]) for (const y of [0.92, 1.16]) k.box('wood', '#8f7862', 0.07, 0.17, 2.5, { x, y });
+    for (const x of [-0.72, 0.72]) for (const z of [-1.15, 0, 1.15]) k.box('wood', '#7a6654', 0.1, 0.62, 0.1, { x, y: 0.76, z });
+    for (const x of [-0.42, 0.42]) k.box('wood', '#8f7862', 0.09, 0.09, 1.9, { x, y: 0.5, z: 1.9, rx: 0.2 });
+    for (const x of [-0.92, 0.92]) k.at({ x, y: 0.62, z: -0.25 }, () => {
+      k.add('wood', new THREE.TorusGeometry(0.56, 0.055, 6, 22).rotateY(Math.PI / 2), '#8f7862'); k.add('iron', new THREE.TorusGeometry(0.61, 0.02, 4, 22).rotateY(Math.PI / 2), '#8a8078'); k.add('wood', new THREE.CylinderGeometry(0.11, 0.11, 0.24, 10).rotateZ(Math.PI / 2), '#7a6654');
+      for (let i = 0; i < 5; i++) k.add('wood', new THREE.BoxGeometry(0.05, 1.08, 0.06), '#9c836c', { rx: (i / 5) * Math.PI });
+    });
+    hay({ x: 0, y: 1.3, z: -0.55 }); hay({ x: 0.05, y: 1.3, z: 0.5, ry: 0.1 }); hay({ x: -0.05, y: 2.1, z: -0.05, ry: 0.4 }, 0.9); hay({ x: 0.35, y: 0.5, z: -2.0, ry: 0.7 });
+  },
   well(k) {
     for (let i = 0; i < 14; i++) for (const [y, o] of [[0, 0], [0.32, 0.5], [0.64, 0]]) { const a = ((i + o) / 14) * 6.283; k.box('brick', i % 3 ? '#e2d8cc' : '#c9bfb4', 0.66, 0.31, 0.34, { x: Math.cos(a) * 1.38, z: Math.sin(a) * 1.38, y, ry: Math.PI / 2 - a }); }
     for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.283; k.box('flag', '#ece2d4', 0.95, 0.14, 0.5, { x: Math.cos(a) * 1.38, z: Math.sin(a) * 1.38, y: 0.95, ry: Math.PI / 2 - a }); }
@@ -235,7 +250,7 @@ function gate(k: Kit, group: THREE.Group, fires: Fire[], x: number, z: number, r
   fires.push({ x: x + Math.sin(ry) * 1.6, y: 2, z: z + Math.cos(ry) * 1.6, size: 0, power: 0.85, color });
 }
 export const setGateOpen = (color: string, open: boolean) => { const m = gates.get(color); if (m) m.uniforms.open.value = open ? 1 : 0; };
-export const SPIRE_GATE = '#ff2f3f', PLAINS_GATE = '#4a92ff';
+export const SPIRE_GATE = '#ff2f3f', PLAINS_GATE = '#4a92ff', RIME_GATE = '#9fe8ff';
 
 /** An iron lantern on a bracket, and the light it gives. */
 function lantern(k: Kit, fires: Fire[], x: number, y: number, z: number) {
@@ -250,9 +265,11 @@ export class Scenery {
   fires: Fire[] = [];
   private emberAt = 0;
   private fog: THREE.Mesh;
+  private flakes: THREE.Points | null = null;
 
   constructor(public zoneId: ZoneId, private low: boolean) {
     const zone = ZONES[zoneId], mood = MOODS[zoneId], kit = new Kit();
+    world.uSnow.value = zoneId === 'rime' ? 1 : 0;
     this.group.add(ground(zone), sky(...mood.sky));
     for (const c of zone.circles) {
       const build = PROP_KIT[c.prop];
@@ -261,6 +278,7 @@ export class Scenery {
     }
     if (zoneId === 'haven') this.town(kit, zone);
     else if (zoneId === 'ashen') this.plains(kit, zone);
+    else if (zoneId === 'rime') this.rime(kit, zone);
     else this.arena(kit, zone);
     kit.build(this.group);
     const burning = this.fires.filter((f) => f.size > 0);
@@ -317,7 +335,7 @@ export class Scenery {
       });
     }
     // Torches along the inner faces of the tall walls.
-    for (const [x, z, dx, dz] of [[-3.4, -31.9, 0, 1], [7.4, -31.9, 0, 1], [19, -31.9, 0, 1], [-18.5, -31.9, 0, 1], [-31.9, -6.5, 1, 0], [-31.9, 8.4, 1, 0], [-31.9, 17.4, 1, 0]]) {
+    for (const [x, z, dx, dz] of [[-3.4, -31.9, 0, 1], [7.4, -31.9, 0, 1], [19, -31.9, 0, 1], [-18.5, -31.9, 0, 1], [-31.9, -12, 1, 0], [-31.9, 8.4, 1, 0], [-31.9, 17.4, 1, 0]]) {
       k.add('iron', tube([[x - dx * 0.3, 2.3, z - dz * 0.3], [x + dx * 0.25, 2.35, z + dz * 0.25], [x + dx * 0.35, 2.85, z + dz * 0.35]], [0.045, 0.045, 0.05], { seg: 5 }), '#8a7e72');
       k.add('iron', new THREE.CylinderGeometry(0.17, 0.09, 0.26, 8), '#8a7e72', { x: x + dx * 0.35, y: 2.92, z: z + dz * 0.35 }); k.add('glow', new THREE.IcosahedronGeometry(0.11, 0), '#ff5a18', { x: x + dx * 0.35, y: 3.03, z: z + dz * 0.35 });
       this.fires.push({ x: x + dx * 0.35, y: 3.0, z: z + dz * 0.35, size: 0.5, power: 0.75 });
@@ -326,13 +344,66 @@ export class Scenery {
       vPars: 'uniform float uTime;', vBegin: '{ float o = instanceMatrix[3][0] * 0.7 + instanceMatrix[3][2]; float d = 1.0 - uv.y; transformed.z += (sin(uv.x * 9.0 + o) * 0.07 + sin(uTime * 1.6 + o + d * 3.0) * 0.10 * d + 0.05) ; }',
       normal: 'normal = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))) * -1.0; if (dot(normal, vViewPosition) < 0.0) normal = -normal;',
     });
-    const spots: [number, number, number][] = [[-15.5, -31.85, 0], [-5.4, -31.85, 0], [9.4, -31.85, 0], [21.2, -31.85, 0], [-31.85, -9, 1.571], [-31.85, 19.6, 1.571], [-31.85, 6.4, 1.571]];
+    const spots: [number, number, number][] = [[-15.5, -31.85, 0], [-5.4, -31.85, 0], [9.4, -31.85, 0], [21.2, -31.85, 0], [-31.85, -1.4, 1.571], [-31.85, 19.6, 1.571], [-31.85, 6.4, 1.571]];
     const banners = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.75, 3.7, 8, 8), flag, spots.length);
     spots.forEach(([x, z, ry], i) => { banners.setMatrixAt(i, mat4({ x, y: 4.1, z, ry })); k.at({ x, z, ry }, () => { k.add('iron', new THREE.CylinderGeometry(0.045, 0.045, 2.1, 8).rotateZ(Math.PI / 2), '#b89a5a', { y: 5.98, z: 0.06 }); for (const s of [-1, 1]) k.add('iron', new THREE.SphereGeometry(0.09, 8, 6), '#c8aa66', { x: s * 1.07, y: 5.98, z: 0.06 }); }); });
     banners.receiveShadow = true;
     this.group.add(banners);
     gate(k, this.group, this.fires, 2, -30.4, 0, PLAINS_GATE, '#f0e7da', 'flag');
     gate(k, this.group, this.fires, 30.4, 6, -Math.PI / 2, SPIRE_GATE, '#e8d4d0', 'crimson');
+    gate(k, this.group, this.fires, -30.4, -7, Math.PI / 2, RIME_GATE, '#e6ecf0', 'flag');
+    // Old trees along the walls, hedges by the doors, and grass wherever feet do not go.
+    const low = this.low, r = rng(31), of = (p: PropKind): Spot[] => zone.circles.filter((c) => c.prop === p).map((c) => ({ x: c.x, z: c.z, rot: c.rot, s: c.s }));
+    const leaf = leafMaterial(), bark = barkMaterial();
+    for (let v = 0; v < 2; v++) { const t = broadleaf(40 + v * 9, low), at = of('oak').filter((_, i) => i % 2 === v); instanced(this.group, t.leaves, leaf, at, ['#f4ffe0', '#ffeec0'][v], 31 + v, true, 0.3); instanced(this.group, t.trunk, bark, at, '#d8c4ac', 31 + v); }
+    instanced(this.group, shrub(5, low), leaf, of('bush'), '#d8f0c0', 33, true, 0.35);
+    const tufts: Spot[] = [], patch = fbm(9, 41, 3);
+    for (let tries = 0; tufts.length < (low ? 500 : 1700) && tries < 24000; tries++) {
+      const x = (r() * 2 - 1) * 31, z = (r() * 2 - 1) * 31;
+      if (r() > (patch(x / 62 + 0.5, z / 62 + 0.5) - 0.36) * 5 || Math.hypot(x, z) < 8.8 || pathDistance(zone, x, z) < 3 || zone.boxes.some((b) => Math.abs(x - b.x) < b.hw + 1.4 && Math.abs(z - b.z) < b.hd + 1.4)) continue;
+      tufts.push({ x, z, rot: r() * 6, s: 0.4 + r() * 0.45 });
+    }
+    instanced(this.group, grassClump(), grassMaterial(1.45), tufts, '#c8f0a0', 34, false, 0.5);
+  }
+
+  /** Snow country: buried roofs, white firs, blue ice. The snow itself is laid by the materials. */
+  private rime(k: Kit, zone: Zone) {
+    const of = (p: PropKind): Spot[] => zone.circles.filter((c) => c.prop === p).map((c) => ({ x: c.x, z: c.z, rot: c.rot, s: c.s }));
+    const r = rng(17), low = this.low, bark = barkMaterial(), hung: THREE.BufferGeometry[] = [];
+    zone.boxes.forEach((b, i) => {
+      const w = b.hw * 2 - 0.9, d = b.hd * 2 - 0.9, h = b.h + 1.2, wall = h * 0.62, half = (w + 0.34) / 2, eave = h - (h - wall) * ((half + 0.45) / half);
+      k.at({ x: b.x, z: b.z }, () => house(k, w, d, h, 11 + i));
+      // Icicles along both eaves.
+      for (const s of [-1, 1]) for (let z = -d / 2 - 0.4; z < d / 2 + 0.4; z += 0.16 + r() * 0.2) { const l = 0.14 + r() * r() * 0.75; hung.push(new THREE.ConeGeometry(0.035 + l * 0.05, l, 5).rotateX(Math.PI).translate(b.x + s * (half + 0.4), eave - l / 2 + 0.02, b.z + z)); }
+    });
+    const ice = iceMaterial(), icicles = new THREE.Mesh(join(hung), ice);
+    this.group.add(icicles);
+    const rim: Spot[] = [];
+    for (let i = 0; i < (low ? 150 : 280); i++) {
+      const side = Math.floor(r() * 4), along = (r() * 2 - 1) * (zone.half + 12), out = zone.half + 1.5 + r() * 12;
+      const [x, z] = [[along, -out], [-out, along], [along, out + 3], [out + 3, along]][side];
+      if (Math.hypot(x + 66, z + 66) > 8) rim.push({ x, z, rot: r() * 6, s: 1.1 + r() * 0.9 });
+    }
+    const boughs = boughMaterial(), near = conifer(3, low), far = conifer(8, true), pines = of('pine');
+    instanced(this.group, near.boughs, boughs, pines, '#ffffff', 11); instanced(this.group, near.trunk, bark, pines, '#c8b8a8', 11);
+    instanced(this.group, far.boughs, boughs, rim, '#d0dae0', 12, false);
+    for (let v = 0; v < 2; v++) instanced(this.group, deadTree(207 + v * 7, low), bark, of('tree').filter((_, i) => i % 2 === v), '#c8c4c4', v);
+    const rocks = of('rock'), stone = rockMaterial(0.42);
+    for (let v = 0; v < 2; v++) instanced(this.group, boulder(3 + v * 8, low ? 5 : 8), stone, rocks.filter((_, i) => i % 2 === v).map((c) => ({ ...c, y: 0.08 })), '#9ba3ac', 13 + v);
+    const shards = of('crystal');
+    for (let v = 0; v < 2; v++) instanced(this.group, iceCluster(60 + v * 5), ice, shards.filter((_, i) => i % 2 === v), '#ffffff', 18 + v, true, 0.3);
+    for (const c of shards) this.fires.push({ x: c.x, y: 1, z: c.z, size: 0, power: 0.22 * c.s, color: '#5cc8ff' });
+    instanced(this.group, brokenColumn(), surfaceMaterial('flag', { vertexColors: false, tri: 0.3 }), of('column').map((c, i) => ({ ...c, tilt: i % 4 === 0 ? 0.14 : 0 })), '#e4ecf4', 14);
+    // Last summer's grass, standing stiff through the crust.
+    const tufts: Spot[] = [], patch = fbm(9, 53, 3);
+    for (let tries = 0; tufts.length < (low ? 500 : 1600) && tries < 30000; tries++) {
+      const x = (r() * 2 - 1) * 74, z = (r() * 2 - 1) * 74;
+      if (r() > (patch(x / 150 + 0.5, z / 150 + 0.5) - 0.5) * 5 || pathDistance(zone, x, z) < 2.4 || zone.pools!.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + 0.5)) continue;
+      tufts.push({ x, z, rot: r() * 6, s: 0.45 + r() * 0.5 });
+    }
+    instanced(this.group, grassClump(), grassMaterial(2.1), tufts, '#f4d8a4', 16, false, 0.4);
+    gate(k, this.group, this.fires, -64.7, -64.7, Math.PI / 4, RIME_GATE, '#e6ecf0', 'flag');
+    this.group.add((this.flakes = snowfall(low ? 420 : 900)));
   }
 
   private plains(k: Kit, zone: Zone) {
@@ -399,13 +470,16 @@ export class Scenery {
   }
 
   /** Feeds sparks and drifting motes into the shared particle pool around the camera target. */
-  update(dt: number, p: Particles, x: number, z: number, fire: THREE.Color) {
+  update(dt: number, p: Particles, x: number, z: number, fire: THREE.Color, scale: number) {
     this.fog.position.set(x, 0.55, z);
+    if (this.flakes) { const u = (this.flakes.material as THREE.ShaderMaterial).uniforms; u.c.value.set(x, 0, z); u.px.value = scale; }
     this.emberAt += dt * (this.low ? 22 : 44);
     const near = this.fires.filter((f) => f.size > 0 && Math.abs(f.x - x) + Math.abs(f.z - z) < 34);
     while (this.emberAt > 1) {
       this.emberAt--;
       for (const f of near) if (Math.random() < 0.085 * f.size) p.emit({ x: f.x + (Math.random() - 0.5) * 0.4 * f.size, y: f.y + 0.3, z: f.z + (Math.random() - 0.5) * 0.4 * f.size, vy: 1.6 + Math.random() * 1.8, vx: (Math.random() - 0.35) * 1.3, vz: (Math.random() - 0.5) * 1.3, life: 1 + Math.random() * 1.1, size: 0.05 + Math.random() * 0.05, color: SPARK });
+      if (this.zoneId === 'rime') continue;
+      if (this.zoneId === 'haven' && Math.random() < 0.05) p.emit({ x: x + (Math.random() - 0.5) * 30, y: 0.4 + Math.random() * 1.8, z: z + (Math.random() - 0.5) * 30, vx: (Math.random() - 0.5) * 0.7, vy: (Math.random() - 0.4) * 0.35, vz: (Math.random() - 0.5) * 0.7, life: 3.5, size: 0.075, color: FIREFLY });
       if (Math.random() < 0.3) p.emit({ x: x + (Math.random() - 0.5) * 34, y: 0.3 + Math.random() * 5, z: z + (Math.random() - 0.5) * 34, vx: 0.5, vy: this.zoneId === 'spire' ? 0.9 : -0.12, vz: 0.25, life: 4, size: this.zoneId === 'spire' ? 0.075 : 0.05, color: this.zoneId === 'spire' ? fire : MOTE });
     }
   }
@@ -413,4 +487,4 @@ export class Scenery {
     this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose(); });
   }
 }
-const MOTE = new THREE.Color('#4a4a42'), SPARK = new THREE.Color('#ffa040').multiplyScalar(3);
+const FIREFLY = new THREE.Color('#d6f070').multiplyScalar(1.8), MOTE = new THREE.Color('#4a4a42'), SPARK = new THREE.Color('#ffa040').multiplyScalar(3);

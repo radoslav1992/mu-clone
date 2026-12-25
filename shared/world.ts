@@ -1,13 +1,15 @@
 // Zone layouts. Both sides build the same obstacles from the same seed, so the client can predict
 // movement and the server can enforce it.
 
-export type ZoneId = 'haven' | 'ashen' | 'spire';
-export type PropKind = 'tree' | 'pine' | 'rock' | 'column' | 'grave' | 'brazier' | 'statue' | 'house' | 'pillar' | 'crate' | 'forge' | 'stall' | 'vault' | 'gate' | 'well';
+export type ZoneId = 'haven' | 'ashen' | 'rime' | 'spire';
+export type PropKind = 'tree' | 'pine' | 'rock' | 'column' | 'grave' | 'brazier' | 'statue' | 'house' | 'pillar' | 'crate' | 'forge' | 'stall' | 'vault' | 'gate' | 'well' | 'cart' | 'oak' | 'bush' | 'crystal';
 
 export interface Circle { x: number; z: number; r: number; prop: PropKind; rot: number; s: number }
 export interface Box { x: number; z: number; hw: number; hd: number; prop: PropKind; rot: number; h: number }
 export interface Portal { to: ZoneId; x: number; z: number; name: string }
 export interface Npc { id: 'forge' | 'shop' | 'vault'; name: string; title: string; x: number; z: number; rot: number }
+/** A lord that walks the far end of a zone, comes back a few minutes after it falls, and never strays outside `roam`. */
+export interface Lord { mob: string; at: [number, number][]; roam: [min: number, max: number]; wakes: string; falls: string }
 export interface Camp { mob: string; x: number; z: number; r: number; count: number }
 
 export interface Zone {
@@ -27,6 +29,9 @@ export interface Zone {
   camps: Camp[];
   /** Polylines painted as worn ground and kept clear of obstacles. */
   paths: [number, number][][];
+  /** Frozen water, open to walk across and kept clear of trees. */
+  pools?: { x: number; z: number; r: number }[];
+  lord?: Lord;
 }
 
 export function rng(seed: number) {
@@ -57,7 +62,9 @@ function buildHaven(): Zone {
       circle('statue', 0, 0, 3.1),
       ...([[-8, -8], [8, -8], [-8, 8], [8, 8], [-22, 2], [2, -22], [22, -4], [-4, 22]] as const).map(([x, z]) => circle('brazier', x, z, 0.7)),
       circle('well', 20, 20, 1.7),
-      circle('crate', 21, -14, 1.1, 0.4), circle('crate', -13, 20.5, 1.1, 1.1), circle('crate', -24, -11, 1.1, 0.8),
+      circle('crate', 21, -14, 1.1, 0.4), circle('crate', -13, 20.5, 1.1, 1.1), circle('cart', 12.5, 17.5, 1.35, 0.6), circle('cart', -22.5, 3.6, 1.35, 1.9), circle('cart', 22, -7, 1.35, 2.7),
+      ...([[-15.5, -23.5, 1.15], [-3.5, -26.5, 0.9], [9.5, -27.5, 1], [19.5, -27, 1.1], [28, -17, 1.05], [16, -7.5, 0.9], [28, -2.5, 0.85], [26, 14, 1.1], [27.5, 26, 1.2], [14, 27, 1.05], [5, 27.5, 0.95], [-11.5, 27, 1.15], [-19.5, 23, 0.9], [-9.5, 14.5, 0.8], [-25, 8.5, 0.8], [-29, -14, 0.95]] as const).map(([x, z, s], i) => circle('oak', x, z, 0.5 * s, i * 2.4, s)),
+      ...([[-5.5, -24.6], [8.2, -24.4], [18.3, -15.8], [23.4, -10], [12.2, -9.6], [24, 10.5], [17.2, 23], [10.6, 23.6], [-8, 25.4], [-15.6, 18.6], [-12.2, 6.2], [-24.8, -2.4], [-15, -20.2], [-6.2, 16.8]] as const).map(([x, z], i) => circle('bush', x, z, 0.55, i * 1.9, 0.85 + (i % 3) * 0.15)),
     ],
     boxes: [
       box('forge', -20, -14, 4.5, 3.4, 5), box('stall', 14, -20, 3.6, 2, 4),
@@ -67,6 +74,7 @@ function buildHaven(): Zone {
     ],
     portals: [
       { to: 'ashen', x: 2, z: -28, name: 'Ashen Plains' },
+      { to: 'rime', x: -28, z: -7, name: 'Rimewold' },
       { to: 'spire', x: 28, z: 6, name: 'Crimson Spire' },
     ],
     npcs: [
@@ -75,7 +83,7 @@ function buildHaven(): Zone {
       { id: 'vault', name: 'Keeper Oswin', title: 'Vault', x: -15.4, z: 12, rot: 1.57 },
     ],
     camps: [],
-    paths: [[[2, -30], [0, 0], [6, 14]], [[30, 6], [0, 0], [-16, 11]], [[-13, -10], [0, 0], [14, -15]]],
+    paths: [[[2, -30], [0, 0], [6, 14]], [[30, 6], [0, 0], [-16, 11]], [[-13, -10], [0, 0], [14, -15]], [[-30, -7], [-14, -4], [0, 0]]],
   };
 }
 
@@ -92,6 +100,26 @@ function distToPath(x: number, z: number, path: [number, number][]) {
 }
 export const pathDistance = (zone: Zone, x: number, z: number) =>
   zone.paths.reduce((m, p) => Math.min(m, distToPath(x, z, p)), Infinity);
+
+/** Strews obstacles over a zone, leaving the gate, the paths, the camps, the ice and each other alone. */
+function scatterer(zone: Zone, rand: () => number, gx: number, gz: number) {
+  const clear = (x: number, z: number, pad: number) =>
+    Math.hypot(x - gx, z - gz) > 9 + pad &&
+    pathDistance(zone, x, z) > 2.6 + pad &&
+    zone.camps.every((c) => Math.hypot(x - c.x, z - c.z) > c.r + 0.5 + pad) &&
+    (zone.pools ?? []).every((c) => Math.hypot(x - c.x, z - c.z) > c.r + 0.8 + pad) &&
+    zone.boxes.every((b) => Math.abs(x - b.x) > b.hw + 1.6 + pad || Math.abs(z - b.z) > b.hd + 1.6 + pad) &&
+    zone.circles.every((c) => Math.hypot(x - c.x, z - c.z) > c.r + pad + 1.7);
+  return (prop: PropKind, n: number, r: number, sMin: number, sMax: number) => {
+    for (let i = 0, tries = 0; i < n && tries < n * 30; tries++) {
+      const x = (rand() * 2 - 1) * 70, z = (rand() * 2 - 1) * 70;
+      const s = sMin + rand() * (sMax - sMin);
+      if (!clear(x, z, r * s)) continue;
+      zone.circles.push(circle(prop, x, z, r * s, rand() * 6.28, s));
+      i++;
+    }
+  };
+}
 
 function buildAshen(): Zone {
   const zone: Zone = {
@@ -120,22 +148,10 @@ function buildAshen(): Zone {
       [[12, 30], [-14, 28], [-34, 8], [-22, -22]],
       [[36, 29], [44, 18], [34, -14], [8, -32], [-22, -22]],
     ],
+    lord: { mob: 'morgrath', at: [[-46, -46], [-44, -6], [-4, -44]], roam: [-60, 6], wakes: 'Morgrath the Ashen Tyrant walks the far ruins.', falls: 'Morgrath the Ashen Tyrant has fallen.' },
   };
   const rand = rng(97);
-  const clear = (x: number, z: number, pad: number) =>
-    Math.hypot(x - 63, z - 63) > 9 + pad &&
-    pathDistance(zone, x, z) > 2.6 + pad &&
-    zone.camps.every((c) => Math.hypot(x - c.x, z - c.z) > c.r + 0.5 + pad) &&
-    zone.circles.every((c) => Math.hypot(x - c.x, z - c.z) > c.r + pad + 1.7);
-  const scatter = (prop: PropKind, n: number, r: number, sMin: number, sMax: number) => {
-    for (let i = 0, tries = 0; i < n && tries < n * 30; tries++) {
-      const x = (rand() * 2 - 1) * 70, z = (rand() * 2 - 1) * 70;
-      const s = sMin + rand() * (sMax - sMin);
-      if (!clear(x, z, r * s)) continue;
-      zone.circles.push(circle(prop, x, z, r * s, rand() * 6.28, s));
-      i++;
-    }
-  };
+  const scatter = scatterer(zone, rand, 63, 63);
   // Ruins mark the dread camps.
   for (const [cx, cz] of [[-34, 8], [8, -32], [-42, -42]] as const) {
     for (let i = 0; i < 7; i++) {
@@ -159,6 +175,52 @@ function buildAshen(): Zone {
   return zone;
 }
 
+/** Snow country. The gate stands at the far corner, so the way through it leads toward the viewer. */
+function buildRime(): Zone {
+  const zone: Zone = {
+    id: 'rime', name: 'Rimewold', safe: false, shape: 'box', half: 72,
+    spawn: { x: -57, z: -57 }, safeRadius: 9,
+    circles: [],
+    // What is left of a village, snowed in.
+    boxes: [box('house', -44, -66, 4, 3.4, 5), box('house', -66, -43, 3.4, 4, 5.5), box('house', -31, -64, 3.4, 3.2, 4.8), box('house', -65, -28, 3.2, 3.6, 5)],
+    portals: [{ to: 'haven', x: -62.5, z: -62.5, name: 'Haven Citadel' }],
+    npcs: [],
+    camps: [
+      { mob: 'rimeling', x: -38, z: -50, r: 6, count: 6 },
+      { mob: 'rimeling', x: -52, z: -34, r: 6, count: 6 },
+      { mob: 'frostmane', x: -18, z: -44, r: 6.5, count: 5 },
+      { mob: 'frostmane', x: -44, z: -12, r: 6.5, count: 5 },
+      { mob: 'hoargolem', x: 4, z: -52, r: 6.5, count: 5 },
+      { mob: 'hoargolem', x: -56, z: 10, r: 6.5, count: 5 },
+      { mob: 'eldermane', x: 20, z: -28, r: 6.5, count: 5 },
+      { mob: 'eldermane', x: -30, z: 20, r: 6.5, count: 5 },
+      { mob: 'glacier', x: 44, z: -10, r: 6.5, count: 5 },
+      { mob: 'glacier', x: -8, z: 42, r: 6.5, count: 5 },
+      { mob: 'colossus', x: 56, z: 22, r: 6.5, count: 4 },
+      { mob: 'colossus', x: 22, z: 56, r: 6.5, count: 4 },
+    ],
+    paths: [
+      [[-63, -63], [-50, -46], [-32, -34], [-14, -16], [0, 0], [24, 24], [54, 54]],
+      [[-32, -34], [-18, -40], [4, -44], [20, -28], [40, -12], [24, 24]],
+      [[-32, -34], [-42, -14], [-48, 6], [-30, 20], [-10, 38], [24, 24]],
+    ],
+    pools: [{ x: 1, z: 1, r: 12 }, { x: -22, z: -6, r: 7 }, { x: 34, z: 42, r: 8 }, { x: 40, z: -40, r: 9 }],
+    lord: { mob: 'ysmira', at: [[46, 46], [44, 8], [8, 42]], roam: [-6, 60], wakes: 'Ysmira the Pale Queen walks the frozen court.', falls: 'Ysmira the Pale Queen has fallen.' },
+  };
+  const rand = rng(211), scatter = scatterer(zone, rand, -60, -60);
+  // The frozen court: a ring of broken columns where the queen keeps her knights.
+  for (const [cx, cz, r] of [[44, 44, 10], [44, -10, 9.4], [-8, 42, 9.4]] as const) for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.2, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+    if (pathDistance(zone, x, z) > 2.2) zone.circles.push(circle('column', x, z, 0.75, a, 0.6 + rand() * 0.6));
+  }
+  for (const [x, z] of [[-55, -63], [-63, -55], [-46, -45], [-12, -19], [-29, -30], [26, 21], [50, 53]] as const) zone.circles.push(circle('brazier', x, z, 0.7));
+  scatter('crystal', 34, 0.8, 0.8, 1.7);
+  scatter('pine', 190, 0.6, 0.85, 1.7);
+  scatter('rock', 60, 0.9, 0.6, 1.6);
+  scatter('tree', 30, 0.55, 0.8, 1.3);
+  return zone;
+}
+
 function buildSpire(): Zone {
   const circles: Circle[] = [];
   for (let i = 0; i < 6; i++) {
@@ -177,8 +239,8 @@ function buildSpire(): Zone {
   };
 }
 
-export const ZONES: Record<ZoneId, Zone> = { haven: buildHaven(), ashen: buildAshen(), spire: buildSpire() };
-export const isZone = (z: unknown): z is ZoneId => z === 'haven' || z === 'ashen' || z === 'spire';
+export const ZONES: Record<ZoneId, Zone> = { haven: buildHaven(), ashen: buildAshen(), rime: buildRime(), spire: buildSpire() };
+export const isZone = (z: unknown): z is ZoneId => typeof z === 'string' && Object.hasOwn(ZONES, z);
 
 // ---------------------------------------------------------------- collision
 

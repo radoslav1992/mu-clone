@@ -68,7 +68,7 @@ export function bindInput(canvas: HTMLCanvasElement, game: Game, stick: HTMLElem
       Digit1: () => game.cast(0), Digit2: () => game.cast(1), Digit3: () => game.cast(2),
       KeyQ: () => game.potion('hp'), KeyW: () => game.potion('mp'),
       Space: () => game.loot(), KeyH: () => game.toggleAuto(),
-      KeyI: keys.bag, KeyC: keys.hero, KeyB: keys.shop,
+      KeyV: keys.bag, KeyI: keys.bag, KeyC: keys.hero, KeyB: keys.shop,
     };
     if (!act[e.code]) return;
     e.preventDefault();

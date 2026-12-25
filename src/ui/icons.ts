@@ -1,4 +1,4 @@
-import { ASTRAL_BY_SKU } from '../../shared/data';
+import { ASTRAL_BY_SKU, ITEMS } from '../../shared/data';
 import { relicPicture } from '../gfx/relics';
 import { fbm } from '../gfx/textures';
 
@@ -221,17 +221,21 @@ function skin(c: C, sku: string) {
 export function icon(id: string): string {
   let url = cache.get(id);
   if (url) return url;
-  const pic = relicPicture(id);
-  if (pic) {
-    cache.set(id, (url = pic.toDataURL()));
-    return url;
-  }
+  // A picture that cannot be rendered must never stop the window that shows it from opening.
+  try {
+    const pic = relicPicture(id);
+    if (pic) {
+      cache.set(id, (url = pic.toDataURL()));
+      return url;
+    }
+  } catch (e) { console.warn('No picture for', id, e); }
   const el = document.createElement('canvas');
   el.width = el.height = S;
   const c = el.getContext('2d')!;
   if (SKILL[id]) SKILL[id](c);
   else if (MISC[id]) MISC[id](c);
-  else skin(c, id);
+  else if (ASTRAL_BY_SKU[id]) skin(c, id);
+  else shape(c, 'M48 14 78 48 48 82 18 48z', ITEMS[id]?.color ?? '#8a8078');
   cache.set(id, (url = el.toDataURL()));
   return url;
 }

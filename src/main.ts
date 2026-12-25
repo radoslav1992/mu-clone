@@ -1,9 +1,11 @@
 import './style.css';
 import { ITEMS } from '../shared/data';
 import { api } from './api';
+import { audio } from './audio';
 import { Game } from './game';
 import { dressInterface } from './gfx/relics';
 import { bindInput } from './input';
+import { music } from './music';
 import { isTouch, store } from './state';
 import { h } from './ui/dom';
 import { Hud } from './ui/hud';
@@ -25,6 +27,7 @@ const hud: Hud = new Hud(game, (w) => windows.open(w));
 const windows = new Windows({
   toast: (t, tone) => hud.toast(t, tone),
   characterSelect: () => void toCharacters(),
+  dock: (px) => { document.documentElement.style.setProperty('--dock', `${px}px`); game.dock = px; },
   signOut: async () => {
     await api.logout().catch(() => null);
     leaveGame();
@@ -106,4 +109,4 @@ else if (back && store.user) {
 const queue = Object.keys(ITEMS);
 const paint = () => { const id = queue.pop(); if (id) { icon(id); setTimeout(paint, 60); } };
 setTimeout(paint, 1500);
-if (import.meta.env.DEV) Object.assign(window, { game, store, windows });
+if (import.meta.env.DEV) Object.assign(window, { game, store, windows, audio, music });

@@ -6,6 +6,7 @@ import { derive, expToNext, upgradeMult, type Gear } from '../../shared/formulas
 import type { CharacterView, ForgeResult } from '../../shared/protocol';
 import { api, HttpError, type CharacterReply } from '../api';
 import { audio } from '../audio';
+import { music } from '../music';
 import { isTouch, store } from '../state';
 import { h, num, pct } from './dom';
 import { icon } from './icons';
@@ -23,6 +24,11 @@ const STAT_TEXT: Record<StatId, string> = { str: 'Attack for knights', agi: 'Def
 
 const img = (id: string) => h('img', { src: icon(id), alt: '', draggable: 'false' });
 const glowClass = (up: number) => (up >= 9 ? ' g9' : up >= 7 ? ' g7' : '');
+/** Names are coloured by how far the piece has been tempered, so a good drop reads at a glance. */
+const nameColor = (i: Pick<ItemRow, 'base_id' | 'upgrade'>) => {
+  const b = ITEMS[i.base_id];
+  return b.kind === 'jewel' || b.slot === 'wings' ? b.color : i.upgrade >= 9 ? '#ffb43c' : i.upgrade >= 7 ? '#ffe27a' : i.upgrade >= 5 ? '#8fb6ff' : i.upgrade >= 3 ? '#ff9a6a' : '#ece2cc';
+};
 const itemName = (i: Pick<ItemRow, 'base_id' | 'upgrade'>) => `${ITEMS[i.base_id].name}${i.upgrade ? ` +${i.upgrade}` : ''}`;
 const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
@@ -30,6 +36,8 @@ export interface WindowHooks {
   toast(text: string, tone?: 'good' | 'bad' | 'rare'): void;
   characterSelect(): void;
   signOut(): void;
+  /** How many pixels at the right edge the open window covers. */
+  dock(px: number): void;
 }
 
 export class Windows {
@@ -50,6 +58,7 @@ export class Windows {
   private requests = new Map<string, string>();
   private seq = 0;
   private modal: HTMLElement | null = null;
+  private tip = h('div', { class: 'tip', role: 'tooltip', hidden: true });
 
   constructor(private hooks: WindowHooks) {
     store.on('character', () => this.render());
@@ -79,7 +88,9 @@ export class Windows {
   close() {
     if (this.modal) return this.closeModal();
     this.current = null;
+    this.tip.hidden = true;
     this.root.replaceChildren();
+    this.hooks.dock(0);
   }
   /** Esc closes the top layer, or opens the menu when nothing is open. */
   escape() { if (this.modal || this.current) this.close(); else this.open('menu'); }
@@ -123,6 +134,7 @@ export class Windows {
   render() {
     if (!this.current) return;
     if (this.dragging) { this.stale = true; return; }
+    this.tip.hidden = true;
     const old = this.root.querySelector<HTMLElement>('.win > .body');
     const scroll = old?.scrollTop ?? 0;
     const focus = (document.activeElement as HTMLElement | null)?.dataset?.k;
@@ -133,6 +145,8 @@ export class Windows {
       h('header', null, h('h2', null, TITLE[this.current]), h('button', { class: 'x', 'aria-label': 'Close', 'data-k': 'x', onclick: () => this.close() }, '✕')), body);
     const prev = this.root.querySelector('.win');
     if (prev) { win.classList.add('still'); prev.replaceWith(win); } else this.root.prepend(win);
+    if (!prev) this.root.append(this.tip);
+    this.hooks.dock(innerWidth >= 900 && innerHeight > 480 ? win.offsetWidth + 10 : 0);
     body.scrollTop = scroll;
     if (focus) win.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
     else if (prev?.contains(document.activeElement)) win.focus({ preventScroll: true });
@@ -164,12 +178,12 @@ export class Windows {
   // ================================================================ item cells
 
   private cell(item: ItemRow | undefined, loc: Loc, slot: number, o: { quick?: (i: ItemRow) => void; pick?: (i: ItemRow) => void; ghost?: string; locked?: boolean; label?: string } = {}) {
-    if (!item) return h('div', { class: `cell${o.locked ? ' locked' : ''}`, 'data-loc': loc, 'data-slot': slot, title: o.label }, o.ghost && h('span', { class: 'ghost' }, o.ghost));
+    if (!item) return h('div', { class: `cell${o.locked ? ' locked' : ''}`, 'data-loc': loc, 'data-slot': slot, title: o.label }, o.ghost && h('img', { class: 'ghost', src: icon(o.ghost), alt: '', draggable: 'false' }));
     const b = ITEMS[item.base_id];
     const low = store.character!.level < b.level && !store.character!.resets;
     const el = h('button', {
       class: `cell full${glowClass(item.upgrade)}${this.picked === item.id ? ' on' : ''}${b.kind === 'jewel' ? ' jewel' : ''}${low || (b.cls && b.cls !== store.character!.class) ? ' no' : ''}`,
-      style: `--c:${b.color}`, 'data-loc': loc, 'data-slot': slot, 'data-k': `i-${item.id}`, 'aria-label': itemName(item), title: isTouch ? null : itemName(item),
+      style: `--c:${b.color}`, 'data-loc': loc, 'data-slot': slot, 'data-k': `i-${item.id}`, 'aria-label': itemName(item),
     }, img(item.base_id), item.upgrade > 0 && h('b', null, `+${item.upgrade}`), item.quantity > 1 && h('em', null, item.quantity));
     const pick = o.pick ?? ((i: ItemRow) => { this.picked = i.id; this.render(); });
     let last = 0;
@@ -180,11 +194,23 @@ export class Windows {
       last = t;
       if (twice && o.quick) { this.lastTap.at = 0; o.quick(item); } else pick(item);
     });
+    el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && !this.dragging) this.showTip(el, item, o.quick); });
+    el.addEventListener('pointerleave', () => { this.tip.hidden = true; });
     // Keyboard activation arrives as a click without a pointer.
     el.addEventListener('click', (e) => { if (e.detail === 0 && performance.now() - last > 50) pick(item); });
     return el;
   }
   private lastTap = { id: '', at: 0 };
+  /** The dark card that hangs beside an item while the mouse rests on it. */
+  private showTip(el: HTMLElement, item: ItemRow, quick?: unknown) {
+    const b = ITEMS[item.base_id], kind = b.kind === 'jewel' ? 'Jewel' : SLOT_NAME[b.slot!];
+    const hint = b.kind === 'jewel' || !quick ? null : this.current === 'vault' ? (item.location === 'vault' ? 'Double-click to take' : 'Double-click to store') : item.location === 'equip' ? 'Double-click to take off' : 'Double-click to wear';
+    this.tip.replaceChildren(h('strong', { style: `color:${nameColor(item)}` }, itemName(item)), h('span', { class: 'dim' }, kind), h('div', null, this.lines(item)), hint ? h('span', { class: 'dim' }, hint) : '');
+    this.tip.hidden = false;
+    const r = el.getBoundingClientRect(), t = this.tip.getBoundingClientRect();
+    this.tip.style.left = `${r.left - t.width - 10 > 4 ? r.left - t.width - 10 : Math.min(innerWidth - t.width - 4, r.right + 10)}px`;
+    this.tip.style.top = `${Math.max(4, Math.min(innerHeight - t.height - 4, r.top + r.height / 2 - t.height / 2))}px`;
+  }
 
   private draggable(el: HTMLElement, item: ItemRow, tap: () => void) {
     el.addEventListener('pointerdown', (e) => {
@@ -198,6 +224,7 @@ export class Windows {
           ghost = h('img', { src: icon(item.base_id), class: 'drag', alt: '' });
           document.body.append(ghost);
           el.classList.add('lifted');
+          this.tip.hidden = true;
           this.dragging = true;
         }
         ghost.style.transform = `translate(${m.clientX - 26}px, ${m.clientY - 26}px)`;
@@ -228,9 +255,11 @@ export class Windows {
   }
 
   private grid(c: CharacterView, loc: 'bag' | 'vault', o: Parameters<Windows['cell']>[3] = {}) {
-    const n = loc === 'bag' ? BAG_COLS * Math.min(BAG_MAX_ROWS, c.bag_rows) : VAULT_SLOTS;
+    const open = loc === 'bag' ? BAG_COLS * Math.min(BAG_MAX_ROWS, c.bag_rows) : VAULT_SLOTS;
+    // The bag screen shows the rows still to be earned, barred, below the ones in use.
+    const n = loc === 'bag' && this.current === 'bag' ? BAG_COLS * BAG_MAX_ROWS : open;
     const at = new Map(c.items.filter((i) => i.location === loc).map((i) => [i.slot, i]));
-    return h('div', { class: 'grid' }, Array.from({ length: n }, (_, s) => this.cell(at.get(s), loc, s, o)));
+    return h('div', { class: 'grid' }, Array.from({ length: n }, (_, s) => this.cell(at.get(s), loc, s, s < open ? o : { locked: true })));
   }
 
   private lines(item: Pick<ItemRow, 'base_id' | 'upgrade'>) {
@@ -248,7 +277,11 @@ export class Windows {
   private detail(item: ItemRow | undefined, empty: string, actions: (i: ItemRow) => Node[] = () => []) {
     if (!item) return h('div', { class: 'detail empty' }, empty);
     return h('div', { class: 'detail' }, h('div', { class: `pic${glowClass(item.upgrade)}`, style: `--c:${ITEMS[item.base_id].color}` }, img(item.base_id)),
-      h('div', { class: 'info' }, h('h3', { class: 'tint', style: `--c:${ITEMS[item.base_id].color}` }, itemName(item)), this.lines(item)), h('div', { class: 'acts' }, actions(item)));
+      h('div', { class: 'info' }, h('h3', { style: `color:${nameColor(item)}` }, itemName(item)), this.lines(item)), h('div', { class: 'acts' }, actions(item)));
+  }
+  /** Astral pieces sit beside the armour. They are worn from the Astral shop, so the slot leads there. */
+  private charmSlot(at: string, label: string, sku: string | null) {
+    return h('button', { class: `cell at ${at}`, title: `${label} (Astral shop)`, 'aria-label': `${label}, open the Astral shop`, 'data-k': at, onclick: () => this.open('astral', 'goods') }, sku ? img(sku) : h('small', null, label));
   }
   private find(c: CharacterView, id: string | null) { return c.items.find((i) => i.id === id); }
 
@@ -257,7 +290,11 @@ export class Windows {
   private bag(c: CharacterView) {
     const quick = (i: ItemRow) => { if (!isJewel(i.base_id)) void this.move(i, i.location === 'equip' ? 'bag' : 'equip'); };
     return [
-      h('div', { class: 'doll' }, EQUIP_SLOTS.map((s, n) => h('div', null, this.cell(c.items.find((i) => i.location === 'equip' && i.slot === n), 'equip', n, { quick, ghost: SLOT_NAME[s] }), h('small', null, SLOT_NAME[s])))),
+      h('div', { class: 'doll' }, EQUIP_SLOTS.map((s, n) => {
+        const cell = this.cell(c.items.find((i) => i.location === 'equip' && i.slot === n), 'equip', n, { quick, ghost: s === 'weapon' ? `weapon_${c.class}_1` : s === 'wings' ? 'wings_dusk' : `${s}_1`, label: SLOT_NAME[s] });
+        cell.classList.add('at', s);
+        return cell;
+      }), this.charmSlot('pet', 'Familiar', c.pet_active ? 'imp_pet' : null), this.charmSlot('aura', 'Aura', c.aura_skin)),
       this.grid(c, 'bag', { quick }),
       this.detail(this.find(c, this.picked), 'Choose an item to see what it does. Drag it, or double-tap to wear it.', (i) =>
         isJewel(i.base_id) ? [] : [i.location === 'equip' ? this.button('Take off', () => quick(i)) : this.button('Wear', () => quick(i), { gold: true })]),
@@ -497,11 +534,12 @@ export class Windows {
     const u = store.user!;
     const keys = isTouch
       ? [['Left thumb', 'Drag to walk'], ['Tap', 'Walk, attack, pick up, talk'], ['Swords', 'Auto-Hunt on or off'], ['Chest', 'Pick up nearby loot']]
-      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['I C B', 'Bag, hero, Astral shop']];
+      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['V or I', 'Bag'], ['C', 'Hero'], ['B', 'Astral shop'], ['Esc', 'Close a window, or open this menu']];
     return [
       h('div', { class: 'who' }, h('strong', null, u.guest ? 'Guest' : u.email), u.guest && h('span', { class: 'dim' }, 'Progress lives in this browser until you create an account.')),
       u.guest ? this.button('Create account', () => this.open('account'), { gold: true, cls: 'wide' }) : '',
       this.button(audio.muted ? 'Turn sound on' : 'Turn sound off', () => { audio.toggle(); this.render(); }, { cls: 'wide', k: 'sound' }),
+      this.button(music.on ? 'Turn music off' : 'Turn music on', () => { music.toggle(); this.render(); }, { cls: 'wide', k: 'music', off: audio.muted }),
       this.button('Change character', () => this.hooks.characterSelect(), { cls: 'wide' }),
       u.guest ? '' : this.button('Sign out', () => this.hooks.signOut(), { cls: 'wide' }),
       h('dl', { class: 'keys' }, keys.map(([k, t]) => h('div', null, h('dt', null, k), h('dd', null, t)))),

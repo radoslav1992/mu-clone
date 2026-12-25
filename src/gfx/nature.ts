@@ -60,6 +60,52 @@ export function conifer(seed: number, low: boolean) {
   return { boughs: join([...cards, top, top.clone().rotateY(1.57)]), trunk: tube([[0, -0.1, 0], [0.02, 1.2, 0], [0, 5.1, 0]], [0.24, 0.16, 0.03], { seg: 7, steps: 4 }) };
 }
 
+/** Cards of leaves over a rounded mass. Normals point away from its heart, so it shades as one volume. */
+function crown(r: () => number, blobs: [x: number, y: number, z: number, r: number][], per: number, size: number, heart: THREE.Vector3) {
+  const cards: THREE.BufferGeometry[] = [], n = new THREE.Vector3(), q = new THREE.Vector3();
+  for (const [x, y, z, rad] of blobs) for (let i = 0; i < per; i++) {
+    const u = 1 - ((i + 0.5) / per) * 1.55, a = i * 2.4 + r(), w = Math.sqrt(Math.max(0, 1 - u * u)), s = size * (0.8 + r() * 0.45);
+    q.set(x + Math.cos(a) * w * rad, y + u * rad * 0.82, z + Math.sin(a) * w * rad);
+    const g = new THREE.PlaneGeometry(s, s, 1, 1).applyMatrix4(mat4({ x: q.x, y: q.y, z: q.z, ry: Math.PI / 2 - a + (r() - 0.5) * 1.3, rx: -Math.asin(Math.max(-1, Math.min(1, u))) * 0.8 + (r() - 0.5) * 0.7, rz: r() * 6 }));
+    const p = g.attributes.position, nn = g.attributes.normal;
+    for (let v = 0; v < p.count; v++) { n.fromBufferAttribute(p, v).sub(heart).normalize(); n.y += 0.28; n.normalize(); nn.setXYZ(v, n.x, n.y, n.z); }
+    cards.push(g);
+  }
+  return join(cards);
+}
+
+/** An old broad-leafed tree: a short leaning trunk under a wide, lumpy crown. */
+export function broadleaf(seed: number, low: boolean) {
+  const r = rng(seed), wood: THREE.BufferGeometry[] = [], blobs: [number, number, number, number][] = [[0.1, 4.5, 0, 1.1]];
+  const lean = (r() - 0.5) * 0.5, fork: [number, number, number] = [lean, 2.1, (r() - 0.5) * 0.4];
+  wood.push(tube([[0, -0.1, 0], [lean * 0.2, 0.7, 0], [lean * 0.7, 1.5, fork[2] * 0.5], fork], [0.36, 0.25, 0.22, 0.2], { seg: 9, steps: 7 }));
+  for (let i = 0; i < 6; i++) {
+    const a = i * 1.05 + r() * 0.5, c = Math.cos(a), s = Math.sin(a), out = 1.2 + r() * 0.45, y = 3.25 + r() * 0.85;
+    blobs.push([c * out, y, s * out, 0.82 + r() * 0.3]);
+    wood.push(tube([fork, [fork[0] + c * out * 0.5, 2.7, fork[2] + s * out * 0.5], [c * out, y, s * out]], [0.15, 0.1, 0.03], { seg: 5, steps: 4 }));
+    wood.push(tube([[c * 0.12, 0.4, s * 0.12], [c * 0.38, 0.12, s * 0.38], [c * (0.8 + r() * 0.4), -0.06, s * 0.9]], [0.15, 0.11, 0.02], { seg: 5, steps: 4 }));
+  }
+  return { leaves: crown(r, blobs, low ? 9 : 15, 1.05, new THREE.Vector3(0, 3.1, 0)), trunk: join(wood) };
+}
+export const shrub = (seed: number, low: boolean) => crown(rng(seed), [[0, 0.42, 0, 0.5], [0.34, 0.3, 0.2, 0.34], [-0.3, 0.32, -0.16, 0.36]], low ? 7 : 12, 0.55, new THREE.Vector3(0, 0.1, 0));
+
+/** Six-sided shafts of ice, bursting from one root. */
+export function iceCluster(seed: number) {
+  const r = rng(seed), parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 8; i++) {
+    const h = i ? 0.55 + r() * 0.95 : 2.1, w = i ? 0.13 + r() * 0.13 : 0.3, a = i * 2.4 + r(), t = i ? 0.35 + r() * 0.5 : 0.08, tip = h * 0.22;
+    const g = join([new THREE.CylinderGeometry(w, w * 0.82, h, 6, 1, true).translate(0, h / 2, 0), new THREE.ConeGeometry(w, tip, 6, 1, true).translate(0, h + tip / 2, 0)]);
+    g.computeVertexNormals();
+    parts.push(g.applyMatrix4(mat4({ x: Math.cos(a) * (i ? 0.26 : 0), z: Math.sin(a) * (i ? 0.26 : 0), y: -0.1, rz: -Math.cos(a) * t, rx: Math.sin(a) * t, ry: 0 })));
+  }
+  return join(parts);
+}
+export const iceMaterial = () => lit(new THREE.MeshStandardMaterial({ color: '#5b94b4', roughness: 0.14, metalness: 0 }), 'ice', {
+  // Light gathers at the edges and in cloudy veins inside.
+  emissive: `{ float edge = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), vein = texture2D(uNoise, vWorldP.xy * 0.45 + vWorldP.z * 0.3).b;
+    totalEmissiveRadiance += vec3(0.03, 0.15, 0.25) * (0.35 + 1.5 * edge * edge + 0.9 * smoothstep(0.55, 0.85, vein)); }`,
+});
+
 /** A boulder: a sphere split along random planes, then weathered. */
 export function boulder(seed: number, detail: number, tall = 0.72) {
   const g0 = new THREE.IcosahedronGeometry(1, detail);
@@ -120,9 +166,9 @@ export function instanced(group: THREE.Group, geo: THREE.BufferGeometry, mat: TH
 }
 
 /** Leaves and grass: cut-out cards lit from above on both sides, swaying in the wind. */
-function foliage(map: THREE.Texture, key: string, cut: number, sway: string, through: number) {
-  return lit(new THREE.MeshLambertMaterial({ map, alphaTest: cut, side: THREE.DoubleSide }), key, {
-    vPars: 'uniform float uTime;',
+function foliage(map: THREE.Texture, key: string, cut: number, sway: string, through: number, gain = 1) {
+  return lit(new THREE.MeshLambertMaterial({ map, color: new THREE.Color().setScalar(gain), alphaTest: cut, side: THREE.DoubleSide }), key, {
+    vPars: 'uniform float uTime;', fPars: 'uniform vec3 uHero;',
     vBegin: `{
       #ifdef USE_INSTANCING
         vec3 o = instanceMatrix[3].xyz;
@@ -130,13 +176,23 @@ function foliage(map: THREE.Texture, key: string, cut: number, sway: string, thr
         vec3 o = vec3(0.0);
       #endif
       float g = 0.6 + 0.4 * sin(uTime * 0.7 + o.x * 0.13 + o.z * 0.09); ${sway} }`,
-    normal: 'normal = normalize(vNormal);',
+    normal: `normal = normalize(vNormal);
+      #ifdef USE_FOG
+        // A dithered window, so a crown never hides whoever stands behind it.
+        vec3 eye = uHero - cameraPosition; float along = dot(vWorldP - cameraPosition, eye) / dot(eye, eye);
+        if (along < 0.97) {
+          float off = length(vWorldP - cameraPosition - eye * along) / along; vec2 px = mod(floor(gl_FragCoord.xy), 4.0);
+          if (off < 2.1 && fract(px.x * 0.75 + px.y * 0.3125 + 0.03) > smoothstep(0.9, 2.1, off) + 0.06) discard;
+        }
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.365, 0.43), uSnow * ${key === 'grass' ? '0.2' : 'smoothstep(0.40, 0.62, texture2D(uNoise, vWorldP.xz * 0.42 + vWorldP.y * 0.23).r + float(gl_FrontFacing) * 0.12)'});
+      #endif`,
     // A little moonlight passes through thin leaves.
     ao: `reflectedLight.directDiffuse += diffuseColor.rgb * ${through.toFixed(2)};`,
   });
 }
-export const grassMaterial = () => foliage(tex.grass(), 'grass', 0.4, 'float b = uv.y * uv.y; transformed.x += sin(uTime * 2.1 + o.x * 0.8 + o.z * 0.6) * 0.09 * b * g; transformed.z += cos(uTime * 1.7 + o.z * 0.9) * 0.06 * b * g;', 0.05);
+export const grassMaterial = (gain = 1) => foliage(tex.grass(), 'grass', 0.4, 'float b = uv.y * uv.y; transformed.x += sin(uTime * 2.1 + o.x * 0.8 + o.z * 0.6) * 0.09 * b * g; transformed.z += cos(uTime * 1.7 + o.z * 0.9) * 0.06 * b * g;', 0.05, gain);
 export const boughMaterial = () => foliage(tex.bough(), 'bough', 0.42, 'float b = uv.y * 0.6 + position.y * 0.05; transformed.y += sin(uTime * 1.3 + position.x * 2.0 + o.x + position.z) * 0.05 * b * g; transformed.x += sin(uTime * 0.8 + o.z) * 0.012 * position.y * g;', 0.03);
+export const leafMaterial = () => foliage(tex.leaves(), 'leaf', 0.45, 'float b = 0.35 + position.y * 0.14; transformed.x += sin(uTime * 1.1 + position.y * 1.7 + o.x + position.z * 2.0) * 0.045 * b * g; transformed.y += sin(uTime * 1.6 + position.x * 2.3 + o.z) * 0.035 * b * g;', 0.07);
 export const barkMaterial = () => surfaceMaterial('bark', { vertexColors: false, relief: 1.2 });
 export const rockMaterial = (scale: number) => surfaceMaterial('rock', { vertexColors: false, tri: scale, relief: 1.2 });
 

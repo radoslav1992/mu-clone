@@ -11,6 +11,10 @@ export const world = {
   uBounceExt: { value: 100 },
   /** Four channels of tiling noise. */
   uNoise: { value: null as THREE.Texture | null },
+  /** 1 where snow lies on everything that faces the sky. */
+  uSnow: { value: 0 },
+  /** Chest of the hero the camera follows. Leaves thin out in front of it. */
+  uHero: { value: new THREE.Vector3() },
 };
 
 // Fog is the one chunk every material includes, so it also carries the world position to the
@@ -54,7 +58,7 @@ export function lit<T extends THREE.Material>(m: T, key: string, h: Hooks = {}):
       .replace('#include <common>', `#include <common>\n${h.vPars ?? ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${h.vBegin ?? ''}`)
       .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>\n${h.vNormal ?? ''}`);
-    let f = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D uBounce, uNoise;\nuniform float uBounceExt, uTime;\n${h.fPars ?? ''}`);
+    let f = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D uBounce, uNoise;\nuniform float uBounceExt, uTime, uSnow;\n${h.fPars ?? ''}`);
     const put = (chunk: string, code?: string) => { if (code !== undefined) f = f.replace(`#include <${chunk}>`, code); };
     put('map_fragment', h.map);
     put('roughnessmap_fragment', h.rough);

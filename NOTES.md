@@ -29,10 +29,26 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 - **Drops:** belong for 12 seconds to the player who dealt the most damage, then to anyone, and vanish after 45. Experience is split by damage dealt.
 - **Death:** costs nothing. The hero returns to the zone entrance after 4 seconds, or to Haven from the Spire. Auto-Hunt turns itself off after three deaths in two minutes.
 - **Morgrath:** the zone boss appears 45 seconds after the plains wake and returns 3 minutes after dying.
+- **Rimewold:** a snow land for heroes of about level 15 and up. Nothing stops a lower level from entering; the monsters by the gate are the warning. Its six monsters run from level 15 to 80, and Ysmira the Pale Queen, level 92, holds the frozen court on the same timer as Morgrath. The lakes are scenery to walk across and change nothing.
 - **Crimson Spire:** opens every 10 minutes for 3 minutes. Both numbers are in `wrangler.jsonc`. It has 7 waves matched to the party's average level. Spire monsters have half the health of wild ones and hit 35% harder; with normal health, solo heroes ran out of time however well they played.
 - **Adventurer bots:** 4 join a zone with 1 or 2 real players and 3 join a zone with 3 or 4. They leave when 5 real players are present, and they never enter the Spire. They carry an "Adventurer" label so nobody mistakes them for people. Damage from bots earns no credit, so a player who fights beside one still gets all the experience and loot. A monster killed only by bots drops nothing.
 - **Inventory scroll:** adds one row of 8 slots to one character, up to 4 extra rows.
 - **VIP and cosmetics:** belong to the account. Charms and scrolls belong to the character that bought them.
+
+## Closer to the classics
+
+The request was to feel more like MU Online without using its names, art or music, so these are borrowed habits rather than borrowed content.
+
+- **The bag** docks to the right edge with a paper doll above the grid, and opens with `V` as well as `I`. On a phone it also opens with a second finger while the first is still on the joystick; browsers send no click for that second finger, so buttons now react to the touch itself.
+- **The camera** sits closer than before, at the same fixed angle.
+- **Haven** is a green town: turf between the paving, trees, bushes and hay carts. Leaves between the camera and the hero thin out so that a tree never hides them.
+
+## Music
+
+- **Original.** The five pieces (title, Haven, Ashen Plains, Rimewold, Crimson Spire) were written for this game. Nothing is quoted or transcribed from MU Online, whose soundtrack is under copyright.
+- **Written as notes, played live.** `src/music.ts` holds each piece as melody lines and one chord a bar. Harp and lute are modelled strings, drums and bells are computed once, and the rest is oscillators through a shared hall reverb. No audio is downloaded.
+- **When it plays.** It starts with the first click or tap, because browsers block sound before that. It cross-fades between places, loops, and pauses in a hidden tab. The music switch is separate from the sound switch; turning sound off silences both.
+- **Phones** use fewer oscillators for each note and a shorter reverb.
 
 ## Accounts and payments
 

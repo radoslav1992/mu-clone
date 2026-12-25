@@ -8,5 +8,5 @@ export default defineConfig({
     host: true,
     proxy: { '/api': { target: 'http://localhost:8787', changeOrigin: true, ws: true } },
   },
-  build: { target: 'es2022', chunkSizeWarningLimit: 900 },
+  build: { target: 'es2022', chunkSizeWarningLimit: 1000 },
 });

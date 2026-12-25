@@ -254,7 +254,7 @@ export const SPIRE_MOB = { hp: 0.5, atk: 1.35 };
 export interface MobDef {
   id: string;
   name: string;
-  model: 'skeleton' | 'goblin' | 'darkknight' | 'boss';
+  model: 'skeleton' | 'goblin' | 'darkknight' | 'boss' | 'mane' | 'golem' | 'queen';
   level: number;
   scale: number;
   hpMult: number;
@@ -276,5 +276,12 @@ export const MOBS: Record<string, MobDef> = {
   dread: { id: 'dread', name: 'Dread Knight', model: 'darkknight', level: 50, scale: 1.12, hpMult: 1.05, atkMult: 1.05, speed: 3.4, range: 2.3, attackMs: 1500, aggro: 8, skin: 0 },
   champion: { id: 'champion', name: 'Dread Champion', model: 'darkknight', level: 70, scale: 1.3, hpMult: 1.15, atkMult: 1.1, speed: 3.6, range: 2.5, attackMs: 1500, aggro: 8.5, skin: 1 },
   morgrath: { id: 'morgrath', name: 'Morgrath the Ashen Tyrant', model: 'boss', level: 85, scale: 2.1, hpMult: 12, atkMult: 1.45, speed: 3.2, range: 3.6, attackMs: 1900, aggro: 11, skin: 0, boss: true },
+  rimeling: { id: 'rimeling', name: 'Rimeling', model: 'goblin', level: 15, scale: 0.92, hpMult: 0.95, atkMult: 1, speed: 3.6, range: 1.8, attackMs: 1250, aggro: 7, skin: 2 },
+  frostmane: { id: 'frostmane', name: 'Frostmane', model: 'mane', level: 28, scale: 1.12, hpMult: 1.05, atkMult: 1, speed: 3.6, range: 2.1, attackMs: 1400, aggro: 7.5, skin: 0 },
+  hoargolem: { id: 'hoargolem', name: 'Hoar Golem', model: 'golem', level: 42, scale: 1.2, hpMult: 1.2, atkMult: 1.05, speed: 2.8, range: 2.3, attackMs: 1700, aggro: 7.5, skin: 0 },
+  eldermane: { id: 'eldermane', name: 'Elder Frostmane', model: 'mane', level: 55, scale: 1.34, hpMult: 1.1, atkMult: 1.05, speed: 3.8, range: 2.3, attackMs: 1400, aggro: 8.5, skin: 1 },
+  glacier: { id: 'glacier', name: 'Glacier Knight', model: 'darkknight', level: 65, scale: 1.18, hpMult: 1.1, atkMult: 1.1, speed: 3.5, range: 2.4, attackMs: 1500, aggro: 8.5, skin: 2 },
+  colossus: { id: 'colossus', name: 'Hoar Colossus', model: 'golem', level: 80, scale: 1.62, hpMult: 1.3, atkMult: 1.12, speed: 3, range: 2.8, attackMs: 1750, aggro: 8.5, skin: 1 },
+  ysmira: { id: 'ysmira', name: 'Ysmira the Pale Queen', model: 'queen', level: 92, scale: 1.75, hpMult: 12, atkMult: 1.45, speed: 3.4, range: 3.6, attackMs: 1800, aggro: 11, skin: 0, boss: true },
   crimson_warden: { id: 'crimson_warden', name: 'The Crimson Warden', model: 'boss', level: 60, scale: 1.9, hpMult: 7, atkMult: 1.25, speed: 3.3, range: 3.4, attackMs: 1800, aggro: 40, skin: 1, boss: true },
 };
