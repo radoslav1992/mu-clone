@@ -111,6 +111,41 @@ export const tex = {
     }
     return toTexture(c, true, false);
   }),
+  /** Meadow flowers on thin stems. */
+  flowers: () => once('flowers', () => {
+    const [c, ctx] = canvas(256), r = rng(207);
+    for (let i = 0; i < 11; i++) {
+      const x = 30 + r() * 196, tall = 90 + r() * 130, lean = (r() - 0.5) * 60, tip = [x + lean, 256 - tall] as const, hue = [48, 48, 0, 350, 268][i % 5], pale = i % 5 === 0;
+      ctx.strokeStyle = hsl(84, 34, 22 + r() * 12);
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(x, 256); ctx.quadraticCurveTo(x + lean * 0.2, 256 - tall * 0.6, ...tip); ctx.stroke();
+      ctx.fillStyle = hsl(78, 36, 28);
+      ctx.beginPath(); ctx.ellipse(x + lean * 0.3 + 8, 256 - tall * 0.45, 13, 4.5, -0.6, 0, 7); ctx.fill();
+      ctx.fillStyle = pale ? hsl(46, 22, 70) : hsl(hue, 48, hue === 48 ? 48 : 38);
+      for (let p = 0; p < 6; p++) { const a = p * 1.047 + r(); ctx.beginPath(); ctx.ellipse(tip[0] + Math.cos(a) * 8, tip[1] + Math.sin(a) * 6.5, 7.5, 5, a, 0, 7); ctx.fill(); }
+      ctx.fillStyle = pale ? hsl(44, 80, 50) : hsl(30, 50, 24);
+      ctx.beginPath(); ctx.arc(tip[0], tip[1], 4.6, 0, 7); ctx.fill();
+    }
+    return toTexture(c, true, false);
+  }),
+  /** A strip of short grass that repeats sideways. Pale, because each zone tints its own. */
+  lawn: () => once('lawn', () => {
+    const [c, ctx] = canvas(512, 128), r = rng(77);
+    for (let i = 0; i < 120; i++) {
+      const x = r() * 512, tall = 40 + r() * 84, lean = (r() - 0.5) * 58, w = 2.8 + r() * 2.2, l = 56 + r() * 32, h = 58 + r() * 34;
+      for (const o of [-512, 0, 512]) {
+        const g = ctx.createLinearGradient(0, 128, 0, 128 - tall);
+        g.addColorStop(0, hsl(h, 26, l * 0.7)); g.addColorStop(1, hsl(h - 12, 34, l));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(x + o - w, 128);
+        ctx.quadraticCurveTo(x + o + lean * 0.2 - w * 0.7, 128 - tall * 0.6, x + o + lean, 128 - tall);
+        ctx.quadraticCurveTo(x + o + lean * 0.3 + w, 128 - tall * 0.5, x + o + w, 128);
+        ctx.fill();
+      }
+    }
+    return toTexture(c, true, true);
+  }),
   /** One conifer bough seen from above, stem along the vertical axis. */
   bough: () => once('bough', () => {
     const [c, ctx] = canvas(256);

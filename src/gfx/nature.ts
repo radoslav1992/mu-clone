@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { rng } from '../../shared/world';
+import { rng, type ZoneId } from '../../shared/world';
 import { chamferBox, mat4 } from './kit';
 import { tube } from './sculpt';
-import { lit } from './shading';
+import { PEEK, lit } from './shading';
+import { edgeWarp } from './ground';
 import { surfaceMaterial } from './surfaces';
 import { tex } from './textures';
 
@@ -179,11 +180,7 @@ function foliage(map: THREE.Texture, key: string, cut: number, sway: string, thr
     normal: `normal = normalize(vNormal);
       #ifdef USE_FOG
         // A dithered window, so a crown never hides whoever stands behind it.
-        vec3 eye = uHero - cameraPosition; float along = dot(vWorldP - cameraPosition, eye) / dot(eye, eye);
-        if (along < 0.97) {
-          float off = length(vWorldP - cameraPosition - eye * along) / along; vec2 px = mod(floor(gl_FragCoord.xy), 4.0);
-          if (off < 2.1 && fract(px.x * 0.75 + px.y * 0.3125 + 0.03) > smoothstep(0.9, 2.1, off) + 0.06) discard;
-        }
+        ${PEEK}
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.365, 0.43), uSnow * ${key === 'grass' ? '0.2' : 'smoothstep(0.40, 0.62, texture2D(uNoise, vWorldP.xz * 0.42 + vWorldP.y * 0.23).r + float(gl_FrontFacing) * 0.12)'});
       #endif`,
     // A little moonlight passes through thin leaves.
@@ -191,10 +188,66 @@ function foliage(map: THREE.Texture, key: string, cut: number, sway: string, thr
   });
 }
 export const grassMaterial = (gain = 1) => foliage(tex.grass(), 'grass', 0.4, 'float b = uv.y * uv.y; transformed.x += sin(uTime * 2.1 + o.x * 0.8 + o.z * 0.6) * 0.09 * b * g; transformed.z += cos(uTime * 1.7 + o.z * 0.9) * 0.06 * b * g;', 0.05, gain);
+export const flowerMaterial = () => foliage(tex.flowers(), 'grass', 0.4, 'float b = uv.y * uv.y; transformed.x += sin(uTime * 2.1 + o.x * 0.8 + o.z * 0.6) * 0.09 * b * g; transformed.z += cos(uTime * 1.7 + o.z * 0.9) * 0.06 * b * g;', 0.05, 1.25);
 export const boughMaterial = () => foliage(tex.bough(), 'bough', 0.42, 'float b = uv.y * 0.6 + position.y * 0.05; transformed.y += sin(uTime * 1.3 + position.x * 2.0 + o.x + position.z) * 0.05 * b * g; transformed.x += sin(uTime * 0.8 + o.z) * 0.012 * position.y * g;', 0.03);
 export const leafMaterial = () => foliage(tex.leaves(), 'leaf', 0.45, 'float b = 0.35 + position.y * 0.14; transformed.x += sin(uTime * 1.1 + position.y * 1.7 + o.x + position.z * 2.0) * 0.045 * b * g; transformed.y += sin(uTime * 1.6 + position.x * 2.3 + o.z) * 0.035 * b * g;', 0.07);
 export const barkMaterial = () => surfaceMaterial('bark', { vertexColors: false, relief: 1.2 });
 export const rockMaterial = (scale: number) => surfaceMaterial('rock', { vertexColors: false, tri: scale, relief: 1.2 });
+
+interface Lawn { root: string; tip: string; tall: number; /** Share of the open ground it covers. */ cover: number }
+const LAWN: Partial<Record<ZoneId, Lawn>> = {
+  haven: { root: '#3d4d30', tip: '#6c7f52', tall: 0.36, cover: 1 },
+  ashen: { root: '#4c4834', tip: '#8f8462', tall: 0.4, cover: 0.62 },
+};
+/**
+ * A carpet of swaying grass. The same few thousand cards wrap around whoever the camera follows, and each
+ * one looks up what lies beneath it, so paths, floors and doorsteps stay bare and any zone costs the same.
+ */
+export function lawn(id: ZoneId, low: boolean) {
+  const f = LAWN[id];
+  if (!f) return null;
+  const span = 38, side = low ? 72 : 122, n = side * side, r = rng(19), at = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) at.set([((i % side) + r()) / side, (Math.floor(i / side) + r()) / side, 0.785 + (r() - 0.5) * 0.9, r()], i * 4);
+  // In no particular order, so drawing only the first half still covers the whole field.
+  for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)), t = at.slice(i * 4, i * 4 + 4); at.copyWithin(i * 4, j * 4, j * 4 + 4); at.set(t, j * 4); }
+  // The camera never turns, so every card can face it, leaning back a little to show its full height.
+  const card = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+  const g = new THREE.InstancedBufferGeometry();
+  g.setIndex(card.index);
+  g.setAttribute('position', card.attributes.position); g.setAttribute('normal', card.attributes.normal); g.setAttribute('uv', card.attributes.uv);
+  g.setAttribute('aSpot', new THREE.InstancedBufferAttribute(at, 4));
+  g.instanceCount = n;
+  g.userData.full = n;
+  const m = lit(new THREE.MeshLambertMaterial({ map: tex.lawn(), alphaTest: 0.42, side: THREE.DoubleSide }), 'lawn', {
+    uniforms: { uRoot: { value: new THREE.Color(f.root) }, uTip: { value: new THREE.Color(f.tip) }, uLawn: { value: new THREE.Vector4(f.tall, f.cover, edgeWarp(id), low ? 1.05 : 0.86) } },
+    vPars: 'attribute vec4 aSpot; uniform sampler2D uMask, uNoise; uniform float uMaskExt, uTime; uniform vec3 uHero; uniform vec4 uLawn; varying float vShade; varying float vDry;',
+    vBegin: `{
+      // The view reaches further up the screen than down it, so the carpet sits a little beyond the hero.
+      vec2 from = uHero.xz - vec2(${(span / 2 + 3.5).toFixed(1)}), wp = from + mod(aSpot.xy * ${span.toFixed(1)} - from, ${span.toFixed(1)});
+      vec4 gm = texture2D(uMask, wp / uMaskExt + 0.5), mac = texture2D(uNoise, wp * 0.017), mid = texture2D(uNoise, wp * 0.083 + 0.31);
+      float path = texture2D(uMask, (wp + (texture2D(uNoise, wp * 0.11).rg - 0.5) * uLawn.z) / uMaskExt + 0.5).r;
+      vec2 rim = min(wp - from, from + ${span.toFixed(1)} - wp);
+      float grow = smoothstep(0.47, 0.30, path + (mid.r - 0.5) * 0.25) * smoothstep(0.30, 0.62, gm.b) * (1.0 - smoothstep(0.1, 0.4, gm.a)) * smoothstep(0.0, 2.0, min(rim.x, rim.y));
+      grow *= smoothstep(0.0, 0.14, uLawn.y - mac.g * 0.9 + (mid.b - 0.5) * 0.5 + 0.2 * step(1.0, uLawn.y));
+      float s = grow * (0.62 + 0.62 * aSpot.w) * (0.8 + 0.5 * mid.g), c = cos(aSpot.z), d = sin(aSpot.z);
+      vec3 q = position * vec3(uLawn.w, uLawn.x * s, uLawn.w) * step(0.12, grow);
+      q.z = -q.y * 0.42; transformed = vec3(q.x * c + q.z * d, q.y, q.z * c - q.x * d);
+      // Gusts cross the field as broad waves, with a shiver on top.
+      float gust = sin(wp.x * 0.22 + wp.y * 0.16 - uTime * 1.25) * 0.5 + 0.5, sway = position.y * position.y * s;
+      transformed.xz += sway * (vec2(0.13, 0.07) * gust + vec2(sin(uTime * 2.7 + wp.x * 1.9), cos(uTime * 2.3 + wp.y * 1.7)) * 0.028) + wp;
+      vShade = mix(0.72, 1.24, gm.g) * mix(0.80, 1.20, mid.g) * mix(0.86, 1.14, mac.b) * (0.86 + 0.28 * aSpot.w) * mix(0.55, 1.0, gm.b); vDry = smoothstep(0.50, 0.72, mid.b * 0.6 + mac.r * 0.5);
+    }`,
+    fPars: 'uniform vec3 uRoot, uTip; varying float vShade; varying float vDry;',
+    map: `vec4 blade = texture2D(map, vMapUv); diffuseColor *= vec4(blade.rgb * 1.5, blade.a);
+      diffuseColor.rgb *= mix(uRoot, uTip * mix(vec3(1.0), vec3(1.14, 0.96, 0.70), vDry), smoothstep(0.05, 0.9, vMapUv.y)) * vShade;`,
+    normal: 'normal = normalize(viewMatrix[1].xyz);',
+    ao: 'reflectedLight.directDiffuse *= mix(0.74, 1.06, vMapUv.y); reflectedLight.indirectDiffuse *= mix(0.72, 1.05, vMapUv.y);',
+  });
+  const mesh = new THREE.Mesh(g, m);
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+  return mesh;
+}
 
 /** Three crossed cards. Normals point up so clumps blend into the ground. */
 export function grassClump() {

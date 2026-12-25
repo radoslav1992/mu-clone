@@ -11,6 +11,9 @@ export const world = {
   uBounceExt: { value: 100 },
   /** Four channels of tiling noise. */
   uNoise: { value: null as THREE.Texture | null },
+  /** What covers the ground where. See `groundMask`. */
+  uMask: { value: null as THREE.Texture | null },
+  uMaskExt: { value: 100 },
   /** 1 where snow lies on everything that faces the sky. */
   uSnow: { value: 0 },
   /** Chest of the hero the camera follows. Leaves thin out in front of it. */
@@ -83,6 +86,13 @@ export function lit<T extends THREE.Material>(m: T, key: string, h: Hooks = {}):
   m.customProgramCacheKey = () => key;
   return m;
 }
+
+/** Opens a dithered window in whatever stands between the camera and the hero. Needs `uHero`. */
+export const PEEK = `{ vec3 eye = uHero - cameraPosition; float along = dot(vWorldP - cameraPosition, eye) / dot(eye, eye);
+  if (along < 0.97) {
+    float off = length(vWorldP - cameraPosition - eye * along) / along; vec2 px = mod(floor(gl_FragCoord.xy), 4.0);
+    if (off < 2.1 && fract(px.x * 0.75 + px.y * 0.3125 + 0.03) > smoothstep(0.9, 2.1, off) + 0.06) discard;
+  } }`;
 
 /** Tangent frame from screen-space derivatives, for surfaces with plain UVs. */
 export const FRAME = `

@@ -60,11 +60,11 @@ export class Post {
       void main() {
         vec3 c = texture2D(t, vUv).rgb + texture2D(b, vUv).rgb * k;
         vec2 q = (vUv - 0.5) * vec2(mix(1.0, aspect, 0.4), 1.0);
-        c *= 1.0 - smoothstep(0.32, 0.98, length(q)) * 0.55;
+        c *= 1.0 - smoothstep(0.32, 0.98, length(q)) * 0.34;
         c = filmic(c * exposure / 0.6);
         c = pow(c, vec3(1.0 / 2.2));
         // A little contrast first, then cold in the shadows and warm in the light.
-        c = mix(c, c * c * (3.0 - 2.0 * c), 0.55);
+        c = mix(c, c * c * (3.0 - 2.0 * c), 0.42);
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
         c = mix(c * vec3(0.93, 1.01, 1.05) + vec3(0.002, 0.004, 0.010), c * vec3(1.045, 1.0, 0.945), smoothstep(0.08, 0.6, l));
         c = mix(vec3(l), c, 1.12);

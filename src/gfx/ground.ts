@@ -5,7 +5,7 @@ import { surface, type SurfaceId } from './surfaces';
 import { fbm } from './textures';
 
 /** How far each prop's footprint reaches, for the soft dark contact it leaves on the ground. */
-const FOOT: Partial<Record<PropKind, number>> = { tree: 0.42, pine: 0.3, rock: 0.85, column: 0.8, grave: 0.45, brazier: 0.4, statue: 3.1, cart: 1.2, pillar: 1.35, crate: 0.95, well: 1.65, oak: 0.5, bush: 0.5, crystal: 0.6 };
+const FOOT: Partial<Record<PropKind, number>> = { tree: 0.42, pine: 0.3, rock: 0.85, column: 0.8, grave: 0.45, brazier: 0.4, statue: 3.1, cart: 1.2, pillar: 1.35, crate: 0.95, well: 1.65, oak: 0.5, bush: 0.5, lamp: 0.2, crystal: 0.6 };
 
 /** Red: worn path. Green: large-scale tone. Blue: light that reaches the ground past nearby props. Alpha: ice. */
 function groundMask(zone: Zone) {
@@ -21,7 +21,7 @@ function groundMask(zone: Zone) {
     }
   };
   for (const c of zone.circles) { const r = (FOOT[c.prop] ?? c.r) * c.s; splat(c.x, c.z, r + 2.2, (x, z) => Math.hypot(x - c.x, z - c.z) - r, 0.42, 0.72); }
-  for (const b of zone.boxes) splat(b.x, b.z, Math.max(b.hw, b.hd) + 4, (x, z) => Math.hypot(Math.max(0, Math.abs(x - b.x) - b.hw + 0.3), Math.max(0, Math.abs(z - b.z) - b.hd + 0.3)), 0.95, 0.72);
+  for (const b of zone.boxes) if (b.prop !== 'fence') splat(b.x, b.z, Math.max(b.hw, b.hd) + 4, (x, z) => Math.hypot(Math.max(0, Math.abs(x - b.x) - b.hw + 0.3), Math.max(0, Math.abs(z - b.z) - b.hd + 0.3)), 0.95, 0.72);
   const n = fbm(7, zone.id.length * 13, 4);
   for (let y = 0, i = 0; y < size; y++) {
     for (let x = 0; x < size; x++, i++) {
@@ -30,7 +30,7 @@ function groundMask(zone: Zone) {
       if (zone.id === 'haven') {
         p = Math.max(p, 1 - Math.min(1, Math.max(0, (Math.hypot(wx, wz) - 7.2) / 1.4)));
         // Doorsteps are paved too.
-        for (const b of zone.boxes) p = Math.max(p, 0.92 - Math.max(0, Math.hypot(Math.max(0, Math.abs(wx - b.x) - b.hw), Math.max(0, Math.abs(wz - b.z) - b.hd)) - 0.5) / 1.5);
+        for (const b of zone.boxes) if (b.prop !== 'fence') p = Math.max(p, 0.92 - Math.max(0, Math.hypot(Math.max(0, Math.abs(wx - b.x) - b.hw), Math.max(0, Math.abs(wz - b.z) - b.hd)) - 0.5) / 1.5);
         shade[i] *= 1 - 0.6 * Math.exp(-Math.max(0, zone.half + 0.4 - Math.max(Math.abs(wx), Math.abs(wz))) / 1.1);
       }
       for (const camp of zone.camps) p = Math.max(p, 0.8 - Math.min(1, Math.hypot(wx - camp.x, wz - camp.z) / (camp.r * 1.35)));
@@ -47,16 +47,22 @@ function groundMask(zone: Zone) {
 }
 
 const FLOOR: Record<ZoneId, { a: SurfaceId; b: SurfaceId; sa: number; sb: number; wet: number; gain: number; ember: number; warp: number; tone: number }> = {
-  haven: { a: 'turf', b: 'cobble', sa: 0.25, sb: 0.19, wet: 0.1, gain: 0.88, ember: 0, warp: 3.4, tone: 0.8 },
+  haven: { a: 'turf', b: 'cobble', sa: 0.25, sb: 0.19, wet: 0, gain: 1, ember: 0, warp: 3.4, tone: 0.7 },
   ashen: { a: 'ash', b: 'dirt', sa: 0.24, sb: 0.21, wet: 0.05, gain: 1.05, ember: 0, warp: 8, tone: 1 },
-  rime: { a: 'snow', b: 'slush', sa: 0.1, sb: 0.17, wet: 0, gain: 0.62, ember: 0, warp: 6, tone: 0.3 },
+  rime: { a: 'snow', b: 'slush', sa: 0.1, sb: 0.17, wet: 0, gain: 0.74, ember: 0, warp: 6, tone: 0.3 },
   spire: { a: 'crimson', b: 'crimson', sa: 0.165, sb: 0.165, wet: 0.12, gain: 0.8, ember: 1, warp: 1.2, tone: 1 },
 };
 
+/** How far the edge of a path strays, which the grass has to follow. */
+export const edgeWarp = (id: ZoneId) => FLOOR[id].warp;
+
 export function ground(zone: Zone) {
   const f = FLOOR[zone.id], A = surface(f.a), B = surface(f.b), { mask, extent } = groundMask(zone);
+  world.uMask.value?.dispose();
+  world.uMask.value = mask;
+  world.uMaskExt.value = extent;
   const m = lit(new THREE.MeshStandardMaterial(), 'ground', {
-    uniforms: { aA: { value: A.a }, aB: { value: A.b }, bA: { value: B.a }, bB: { value: B.b }, uMask: { value: mask }, uS: { value: new THREE.Vector4(f.sa, f.sb, extent, f.wet) }, uEmber: { value: f.ember }, uGain: { value: f.gain }, uWarp: { value: f.warp }, uTone: { value: f.tone } },
+    uniforms: { aA: { value: A.a }, aB: { value: A.b }, bA: { value: B.a }, bB: { value: B.b }, uS: { value: new THREE.Vector4(f.sa, f.sb, extent, f.wet) }, uEmber: { value: f.ember }, uGain: { value: f.gain }, uWarp: { value: f.warp }, uTone: { value: f.tone } },
     fPars: 'uniform sampler2D aA, aB, bA, bB, uMask;\nuniform vec4 uS;\nuniform float uEmber, uWarp, uGain, uTone;\nvec4 gA, gB, gM; float gWet, gPool, gIce;',
     // The two materials meet stone by stone, wherever one stands taller than the other.
     map: `vec2 wp = vWorldP.xz; gM = texture2D(uMask, wp / uS.z + 0.5);
@@ -140,19 +146,33 @@ export function mist(color: string, density: number) {
 
 /** Falling snow in a box that travels with the hero. Every flake's path is worked out on the GPU. */
 export function snowfall(count: number) {
+  return adrift(count, `float s = fract(position.x * 91.7 + position.z * 37.3);
+        vec3 p = position * box + vec3(uTime * (0.9 + s * 0.8) + sin(uTime * (0.6 + s) + position.z * 40.0) * 0.45, -uTime * (1.15 + s * 1.1), uTime * 0.5 + cos(uTime * (0.5 + s) + position.x * 40.0) * 0.45);`,
+    '0.035 + s * s * 0.055', '14.0', 'float r = length(gl_PointCoord - 0.5); gl_FragColor = vec4(vec3(0.72, 0.80, 0.92), smoothstep(0.5, 0.12, r) * vA);');
+}
+/** Leaves tumbling on a light wind, turning over as they go. */
+export function leaves(count: number) {
+  return adrift(count, `float s = fract(position.x * 91.7 + position.z * 37.3);
+        vec3 p = position * box + vec3(uTime * (1.3 + s * 0.6) + sin(uTime * (0.9 + s) + position.z * 40.0) * 0.8, -uTime * (0.42 + s * 0.4), uTime * -0.7 + cos(uTime * (0.8 + s) + position.x * 40.0) * 0.8);
+        vS = vec2(s, uTime * (1.4 + s * 2.0) + s * 60.0);`,
+    '0.17 + s * 0.07', '28.0', `vec2 q = gl_PointCoord - 0.5; float a = vS.y; q = mat2(cos(a), -sin(a), sin(a), cos(a)) * q; q.y /= 0.22 + 0.62 * abs(cos(a * 1.7));
+      float w = 0.20 * (1.0 - 4.0 * q.x * q.x); if (abs(q.y) > w || vA < 0.1) discard;
+      vec3 c = mix(mix(vec3(0.17, 0.20, 0.05), vec3(0.42, 0.24, 0.06), smoothstep(0.3, 0.7, vS.x)), vec3(0.36, 0.09, 0.04), step(0.82, vS.x));
+      gl_FragColor = vec4(c * (0.7 + 0.5 * abs(cos(a * 1.7))) * (0.75 + 0.25 * step(0.02, abs(q.y))), 1.0);`);
+}
+function adrift(count: number, path: string, size: string, most: string, paint: string) {
   const g = new THREE.BufferGeometry(), at = new Float32Array(count * 3).map(() => Math.random());
   g.setAttribute('position', new THREE.BufferAttribute(at, 3));
   const m = new THREE.ShaderMaterial({
     uniforms: { ...world, c: { value: new THREE.Vector3() }, px: { value: 1 } },
-    vertexShader: `uniform float uTime, px; uniform vec3 c; varying float vA;
+    vertexShader: `uniform float uTime, px; uniform vec3 c; varying float vA; varying vec2 vS;
       void main() {
-        vec3 box = vec3(34.0, 13.0, 34.0); float s = fract(position.x * 91.7 + position.z * 37.3);
-        vec3 p = position * box + vec3(uTime * (0.9 + s * 0.8) + sin(uTime * (0.6 + s) + position.z * 40.0) * 0.45, -uTime * (1.15 + s * 1.1), uTime * 0.5 + cos(uTime * (0.5 + s) + position.x * 40.0) * 0.45);
+        vec3 box = vec3(34.0, 13.0, 34.0); vS = vec2(0.0); ${path}
         vec3 o = c - vec3(17.0, 0.0, 17.0); p = o + mod(p - o, box);
-        vec4 v = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * v; gl_PointSize = clamp((0.035 + s * s * 0.055) * px / -v.z, 1.5, 14.0);
+        vec4 v = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * v; gl_PointSize = clamp((${size}) * px / -v.z, 1.5, ${most});
         vA = (0.45 + 0.5 * s) * smoothstep(0.0, 0.7, p.y) * smoothstep(13.0, 11.0, p.y);
       }`,
-    fragmentShader: `varying float vA; void main() { float r = length(gl_PointCoord - 0.5); gl_FragColor = vec4(vec3(0.72, 0.80, 0.92), smoothstep(0.5, 0.12, r) * vA);
+    fragmentShader: `varying float vA; varying vec2 vS; void main() { ${paint}
 #include <colorspace_fragment>
       }`,
     transparent: true, depthWrite: false,
@@ -161,6 +181,37 @@ export function snowfall(count: number) {
   p.frustumCulled = false;
   p.renderOrder = 5;
   return p;
+}
+
+/** A loose flock crossing high overhead, now and then. Flight and wingbeat are worked out on the GPU. */
+export function birds(count: number, color: string) {
+  const wing = [[0, 0, 0.16], [0, 0, -0.2], [0.46, 0, 0.02], [0.46, 0, 0.02], [0, 0, -0.2], [0.42, 0, -0.14], [0.46, 0, 0.02], [0.42, 0, -0.14], [0.98, 0, -0.12]];
+  const body = [[-0.05, 0, 0], [0.05, 0, 0], [0, 0, 0.34], [-0.05, 0, 0], [0, 0, -0.44], [0.05, 0, 0]], g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([...wing, ...wing.map(([x, y, z]) => [-x, y, z]), ...body].flat(), 3));
+  g.setAttribute('aBird', new THREE.InstancedBufferAttribute(new Float32Array(count * 3).map(() => Math.random()), 3));
+  g.instanceCount = count;
+  const m = new THREE.ShaderMaterial({
+    uniforms: { ...world, c: { value: new THREE.Color(color) } },
+    vertexShader: `attribute vec3 aBird; uniform float uTime; uniform vec3 uHero;
+      void main() {
+        // One crossing takes a while, and the sky is empty in between.
+        float pass = floor(uTime / 26.0), t = fract(uTime / 26.0) * 26.0, turn = fract(sin(pass * 12.9898) * 43758.5453) * 6.283;
+        vec2 ahead = vec2(cos(turn), sin(turn)), side = vec2(-ahead.y, ahead.x);
+        vec2 at = uHero.xz + ahead * ((t - 7.0) * 5.2 - aBird.x * 5.0) + side * ((aBird.y - 0.5) * 7.0 + sin(uTime * 0.5 + aBird.z * 6.0) * 0.8);
+        // They beat their wings in bursts and glide between.
+        float beat = sin(uTime * (8.5 + aBird.z * 2.5) + aBird.x * 30.0) * mix(0.18, 0.75, smoothstep(-0.2, 0.5, sin(uTime * 0.7 + aBird.z * 20.0)));
+        vec3 p = position * 0.62; p.y = abs(p.x) * beat;
+        vec2 w = at - side * p.x + ahead * p.z;
+        gl_Position = projectionMatrix * viewMatrix * vec4(w.x, p.y + 5.2 + aBird.y * 1.8, w.y, 1.0);
+      }`,
+    fragmentShader: `uniform vec3 c; void main() { gl_FragColor = vec4(c, 1.0);
+#include <colorspace_fragment>
+      }`,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(g, m);
+  mesh.frustumCulled = false;
+  return mesh;
 }
 
 /** The molten sea far beneath the Spire. */

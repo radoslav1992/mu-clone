@@ -238,6 +238,16 @@ export async function sellItem(env: Env, c: CharacterRow, body: Record<string, u
   return { gold };
 }
 
+/** Throws a piece on the ground beside the hero, where others can take it after a while. */
+export async function dropItem(env: Env, c: CharacterRow, body: Record<string, unknown>) {
+  const item = await env.DB.prepare(`SELECT id, base_id, upgrade, quantity FROM inventory_items WHERE id = ? AND character_id = ? AND location IN ('bag', 'equip') AND quantity > 0`)
+    .bind(str(body.itemId, 'itemId'), c.id).first<ItemRow>();
+  if (!item) throw new ApiError(404, 'That item is no longer there.');
+  const r = c.session_nonce ? await env.ZONE_ROOM.get(env.ZONE_ROOM.idFromName(c.zone)).discard(c.id, item) : 'away';
+  if (r === 'away') throw new ApiError(409, 'You cannot drop anything right now.');
+  if (r === 'changed') throw new ApiError(409, 'Your inventory just changed. Try again.');
+}
+
 /** Finds room in the bag and builds the statements that put a piece there, or null when it is full. They abort if the room was lost. */
 export async function bagInsert(db: D1Database, characterId: string, rows: number, baseId: string, upgrade: number, quantity = 1) {
   const items = await loadItems(db, characterId), slot = findRoom(items.filter((i) => i.location === 'bag'), baseId, rows);

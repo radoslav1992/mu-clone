@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FRAME, lit, world, type Hooks } from './shading';
+import { FRAME, PEEK, lit, world, type Hooks } from './shading';
 
 /**
  * Every surface in the world is a small GLSL recipe: a height field, then a colour, roughness and
@@ -55,16 +55,16 @@ const BLADES = `
       } return best; }`;
 
 const RECIPES = {
-  // Fist-sized setts, worn round, with dirt and moss in the joints.
-  cobble: { depth: 26, code: `
-    vec4 st(vec2 uv) { vec2 w = vec2(noise(uv * 9.0, vec2(9)), noise(uv * 9.0 + 4.0, vec2(9))) - 0.5; return cells(uv * 19.0 + w * 0.4, vec2(19), 0.52); }
-    float H(vec2 uv) { vec4 c = st(uv); float d = sqrt(smoothstep(0.03, 0.40, c.x)); return d * (0.62 + 0.2 * c.z) + (fbm(uv, 40.0) - 0.5) * 0.2 + 0.06; }
+  // River stones set by hand, no two alike, with trodden sand and moss in the gaps.
+  cobble: { depth: 24, code: `
+    vec4 st(vec2 uv) { vec2 w = vec2(noise(uv * 7.0, vec2(7)), noise(uv * 7.0 + 4.0, vec2(7))) - 0.5; vec4 c = cells(uv * 15.0 + w * 0.8, vec2(15), 0.62); c.x = min(c.x, 0.60 + 0.12 * c.z - c.y) + (fbm(uv, 26.0) - 0.5) * 0.09; return c; }
+    float H(vec2 uv) { vec4 c = st(uv); float d = smoothstep(0.0, 0.30, c.x); return d * (2.0 - d) * (0.50 + 0.24 * c.z) + (fbm(uv, 34.0) - 0.5) * 0.24 + (fbm(uv, 9.0) - 0.5) * 0.18 + 0.08; }
     void L(vec2 uv, float h, out vec3 c, out float r, out float ao) {
-      vec4 s = st(uv); float k = smoothstep(0.035, 0.13, s.x), n = fbm(uv, 11.0);
-      vec3 stone = mix(vec3(0.128, 0.126, 0.128), vec3(0.232, 0.222, 0.210), s.w); stone = mix(stone, vec3(0.190, 0.156, 0.130), step(0.82, s.z) * 0.6);
-      stone *= 0.55 + 0.9 * n; stone *= 0.85 + 0.3 * smoothstep(0.1, 0.4, s.x);
-      vec3 dirt = mix(vec3(0.064, 0.055, 0.046), vec3(0.060, 0.072, 0.036), smoothstep(0.47, 0.62, fbm(uv + 0.3, 5.0)));
-      c = mix(dirt, stone, k); r = mix(0.96, 0.58 + 0.3 * fbm(uv, 24.0) - 0.12 * s.w, k); ao = mix(0.34, 1.0, smoothstep(0.0, 0.2, s.x)); }` },
+      vec4 s = st(uv); float k = smoothstep(-0.01, 0.05, s.x), n = fbm(uv, 10.0), g = fbm(uv, 38.0);
+      vec3 stone = mix(vec3(0.135, 0.133, 0.127), vec3(0.222, 0.214, 0.198), s.w); stone = mix(stone, vec3(0.215, 0.176, 0.138), step(0.80, s.z) * 0.6); stone = mix(stone, vec3(0.140, 0.150, 0.160), step(s.z, 0.17) * 0.8);
+      stone *= (0.62 + 0.76 * n) * (0.78 + 0.44 * g); stone *= 0.80 + 0.26 * smoothstep(0.03, 0.26, s.x);
+      vec3 dirt = mix(vec3(0.098, 0.084, 0.064), vec3(0.072, 0.084, 0.042), smoothstep(0.46, 0.60, fbm(uv + 0.3, 5.0))) * (0.6 + 0.8 * g);
+      c = mix(dirt, stone, k); r = mix(0.97, 0.70 + 0.22 * g, k); ao = mix(0.58, 1.0, smoothstep(-0.04, 0.16, s.x)); }` },
   // Broad paving slabs with chipped corners and hairline cracks.
   flag: { depth: 20, code: `
     vec4 st(vec2 uv) { vec2 w = vec2(noise(uv * 12.0, vec2(12)), noise(uv * 12.0 + 5.0, vec2(12))) - 0.5; return blocks(uv * vec2(5, 8) + w * 0.08, vec2(5, 8), vec2(1.6, 1.0), 0.4); }
@@ -130,15 +130,14 @@ const RECIPES = {
       vec3 soil = mix(vec3(0.030, 0.025, 0.020), vec3(0.090, 0.072, 0.052), fbm(uv, 30.0)), g = mix(vec3(0.062, 0.070, 0.034), vec3(0.200, 0.175, 0.105), m.y * 0.55 + n * 0.5);
       c = mix(soil, g, smoothstep(0.05, 0.5, m.x) * smoothstep(0.75, 0.5, fbm(uv + 0.7, 5.0))); c = mix(c, vec3(0.135, 0.072, 0.036) * (0.7 + 0.6 * n), leaf(uv) * 0.75);
       r = 0.94; ao = mix(0.4, 1.0, smoothstep(0.25, 0.7, h)); }` },
-  // Living grass, cropped short, with clover and the odd daisy.
-  turf: { depth: 12, code: `${BLADES}
-    float bloom(vec2 uv) { vec4 s = cells(uv * 21.0, vec2(21), 0.9); return smoothstep(0.13, 0.07, s.y) * step(0.93, s.z) * smoothstep(0.45, 0.6, fbm(uv + 0.5, 4.0)); }
-    float H(vec2 uv) { return fbm(uv, 7.0) * 0.45 + max(blades(uv, 44.0, 3.0).x * 0.4, max(blades(uv, 36.0, 21.0).x * 0.46, blades(uv, 29.0, 47.0).x * 0.52)) + bloom(uv) * 0.12; }
+  // The soil and stubble under living grass. The blades themselves are real, see `lawn`.
+  turf: { depth: 9, code: `${BLADES}
+    float H(vec2 uv) { return fbm(uv, 7.0) * 0.6 + max(blades(uv, 44.0, 3.0).x * 0.30, blades(uv, 34.0, 21.0).x * 0.34) + (fbm(uv, 40.0) - 0.5) * 0.2; }
     void L(vec2 uv, float h, out vec3 c, out float r, out float ao) {
-      vec2 a = blades(uv, 44.0, 3.0), b = blades(uv, 36.0, 21.0), d = blades(uv, 29.0, 47.0), m = d.x * 0.52 > max(a.x * 0.4, b.x * 0.46) ? d : b.x * 0.46 > a.x * 0.4 ? b : a; float n = fbm(uv, 5.0);
-      vec3 g = mix(vec3(0.040, 0.078, 0.022), vec3(0.150, 0.205, 0.062), m.y * 0.6 + n * 0.45); g = mix(g, vec3(0.215, 0.205, 0.090), smoothstep(0.80, 0.98, m.y) * 0.7);
-      c = mix(vec3(0.026, 0.034, 0.016), g, smoothstep(0.04, 0.42, m.x)); c = mix(c, vec3(0.085, 0.066, 0.044), smoothstep(0.60, 0.70, fbm(uv + 0.7, 5.0)) * 0.7);
-      c = mix(c, vec3(0.62, 0.60, 0.50), bloom(uv)); r = 0.92; ao = mix(0.42, 1.0, smoothstep(0.25, 0.7, h)); }` },
+      vec2 a = blades(uv, 44.0, 3.0), b = blades(uv, 34.0, 21.0), m = b.x > a.x ? b : a; float n = fbm(uv, 5.0), g = fbm(uv, 30.0);
+      vec3 grass = mix(vec3(0.050, 0.080, 0.028), vec3(0.108, 0.142, 0.052), m.y * 0.45 + n * 0.55);
+      c = mix(vec3(0.050, 0.066, 0.027) * (0.6 + 0.8 * g), grass, 0.35 + 0.65 * smoothstep(0.05, 0.5, m.x)); c = mix(c, vec3(0.150, 0.118, 0.078) * (0.6 + 0.8 * g), smoothstep(0.58, 0.72, fbm(uv + 0.7, 4.0)) * 0.75);
+      r = 0.95; ao = mix(0.66, 1.0, smoothstep(0.2, 0.7, h)); }` },
   // Wind-packed snow: long low drifts, a rippled crust, a few buried stones.
   snow: { depth: 9, code: `
     float H(vec2 uv) { float w = fbm(uv, 4.0); return fbm(uv, 3.0) * 0.55 + ridge(vec2(uv.x + w * 0.10, uv.y * 1.0 + w * 0.05), vec2(5.0, 13.0)) * 0.17 + (fbm(uv, 48.0) - 0.5) * 0.12 + 0.12; }
@@ -282,8 +281,11 @@ export function surfaceMaterial(id: SurfaceId, o: { gain?: number; metal?: numbe
       #else
         vTri = position * sK.z; vTriN = normal;
       #endif` : ''}`,
-    fPars: `uniform sampler2D sA, sB; uniform vec3 sK;\nvarying vec2 vSuv;${tri ? 'varying vec3 vTri; varying vec3 vTriN;' : ''}\nvec4 sN;\n${FRAME}`,
+    fPars: `uniform sampler2D sA, sB; uniform vec3 sK, uHero;\nvarying vec2 vSuv;${tri ? 'varying vec3 vTri; varying vec3 vTriN;' : ''}\nvec4 sN;\n${FRAME}`,
     map: `${tri ? 'vec3 tw = abs(vTriN); vec2 suv = tw.y > max(tw.x, tw.z) ? vTri.xz : tw.x > tw.z ? vTri.zy : vTri.xy;' : 'vec2 suv = vSuv;'}
+      #ifdef USE_FOG
+        ${PEEK}
+      #endif
       vec4 sC = texture2D(sA, suv); sN = texture2D(sB, suv); diffuseColor.rgb *= sC.rgb;`,
     // Snow settles on whatever faces the sky, and drifts up against whatever stands on the ground.
     rough: `float snow = 0.0;

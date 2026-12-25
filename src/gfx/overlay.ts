@@ -3,7 +3,8 @@ import { F } from '../../shared/protocol';
 import type { Actor } from './actor';
 
 interface Float { x: number; y: number; z: number; text: string; color: string; size: number; t: number; dur: number; dx: number; rise: number }
-export interface Label { x: number; y: number; z: number; text: string; color: string; size: number; sub?: string; range: number }
+type Box = [left: number, top: number, right: number, bottom: number];
+export interface Label { x: number; y: number; z: number; text: string; color: string; size: number; sub?: string; range: number; /** Names of things on the ground step aside for each other, and remember where they were drawn. */ loot?: boolean; box?: Box }
 
 const v = new THREE.Vector3();
 const FONT = 'Tahoma, Verdana, "DejaVu Sans", sans-serif';
@@ -29,8 +30,8 @@ export class Overlay {
   }
 
   /** Outlined text is slow to draw, so each distinct string is rasterised once and then blitted. */
-  private sprite(text: string, color: string, size: number) {
-    const key = `${size}${color}${text}`;
+  private sprite(text: string, color: string, size: number, plate: boolean) {
+    const key = `${size}${color}${plate ? '=' : ':'}${text}`;
     let c = this.cache.get(key);
     if (c) return c;
     if (this.cache.size > 400) this.cache.clear();
@@ -43,15 +44,17 @@ export class Overlay {
     x.textBaseline = 'middle';
     x.lineJoin = 'round';
     x.lineWidth = Math.max(2, px * 0.24);
-    x.strokeStyle = 'rgba(8,5,8,.92)';
+    // Names sit on a dark strip, so they read over grass, stone and snow alike. Numbers that fly off are only outlined.
+    if (plate) { x.fillStyle = 'rgba(6,5,8,.56)'; x.fillRect(0, 0, c.width, c.height); x.lineWidth = Math.max(1.5, px * 0.13); }
+    x.strokeStyle = plate ? 'rgba(6,5,8,.55)' : 'rgba(8,5,8,.92)';
     x.strokeText(text, pad, c.height / 2);
     x.fillStyle = color;
     x.fillText(text, pad, c.height / 2);
     this.cache.set(key, c);
     return c;
   }
-  private text(s: string, color: string, size: number, x: number, y: number, alpha = 1, scale = 1) {
-    const c = this.sprite(s, color, size), w = c.width / this.dpr * scale, h = c.height / this.dpr * scale;
+  private text(s: string, color: string, size: number, x: number, y: number, alpha = 1, scale = 1, plate = true) {
+    const c = this.sprite(s, color, size, plate), w = c.width / this.dpr * scale, h = c.height / this.dpr * scale;
     this.ctx.globalAlpha = alpha;
     this.ctx.drawImage(c, x - w / 2, y - h / 2, w, h);
     this.ctx.globalAlpha = 1;
@@ -74,11 +77,20 @@ export class Overlay {
     c.clearRect(0, 0, this.w, this.h);
     const now = performance.now();
 
+    const lying: Box[] = [];
     for (const l of this.labels) {
+      l.box = undefined;
       if (Math.hypot(l.x - focus.x, l.z - focus.z) > l.range) continue;
       const p = this.project(cam, l.x, l.y, l.z);
       if (!p.on) continue;
       if (l.sub) this.text(l.sub, '#b9ab8e', l.size - 2, p.x, p.y - l.size - 3);
+      if (l.loot) {
+        const c = this.sprite(l.text, l.color, l.size, true), w = c.width / this.dpr / 2, h = c.height / this.dpr;
+        let y = p.y;
+        for (let i = 0; i < 8; i++) { const o = lying.find((b) => p.x + w > b[0] && p.x - w < b[2] && y + h / 2 > b[1] && y - h / 2 < b[3]); if (!o) break; y = o[1] - h / 2 - 1; }
+        lying.push((l.box = [p.x - w, y - h / 2, p.x + w, y + h / 2]));
+        p.y = y;
+      }
       this.text(l.text, l.color, l.size, p.x, p.y);
     }
     for (const a of actors) {
@@ -111,7 +123,7 @@ export class Overlay {
       const p = this.project(cam, f.x, f.y, f.z);
       if (!p.on) continue;
       const pop = k < 0.14 ? 0.6 + (k / 0.14) * 0.7 : 1.3 - Math.min(1, (k - 0.14) / 0.14) * 0.3;
-      this.text(f.text, f.color, f.size, p.x + f.dx * k, p.y - f.rise * (1 - (1 - k) * (1 - k)), k > 0.65 ? (1 - k) / 0.35 : 1, pop);
+      this.text(f.text, f.color, f.size, p.x + f.dx * k, p.y - f.rise * (1 - (1 - k) * (1 - k)), k > 0.65 ? (1 - k) / 0.35 : 1, pop, false);
     }
   }
   private bar(x: number, y: number, w: number, pct: number, color: string) {

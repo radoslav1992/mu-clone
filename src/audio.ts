@@ -141,6 +141,16 @@ class Audio {
     this.tone('sine', f * 1.006, f * 1.006, 0, 0.16, 0.0015, 1.5);
     this.hiss('highpass', 7000, 9000, 1, 0, 0.22, 0.001, 0.03);
   }
+  /** Steel landing on stone: a short clatter, no ring. */
+  clatter(vol = 1) {
+    if (!this.ready('clatter', 120)) return;
+    [0, 0.07, 0.12].forEach((t, i) => {
+      const f = 1500 + Math.random() * 900, k = vol * (1 - i * 0.3);
+      this.tone('triangle', f, f * 0.96, t, 0.13 * k, 0.001, 0.07);
+      this.hiss('bandpass', 2600, 1800, 2, t, 0.2 * k, 0.001, 0.04);
+    });
+    this.tone('sine', 170, 80, 0, 0.3 * vol, 0.002, 0.09);
+  }
   hammer() {
     if (!this.ready('hammer', 100)) return;
     ([[1130, 0.34, 0.5], [2417, 0.2, 0.36], [3690, 0.14, 0.24], [5211, 0.09, 0.15]] as const).forEach(([f, v, d]) => this.tone('sine', f, f * 0.995, 0, v, 0.001, d));
