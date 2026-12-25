@@ -1,0 +1,121 @@
+import * as THREE from 'three';
+
+/** Seconds since start. Every animated shader reads this one value. */
+export const sharedTime = { value: 0 };
+
+/** Uniforms that belong to the current zone and are shared by every lit material. */
+export const world = {
+  uTime: sharedTime,
+  /** Warm light thrown around by every fire in the zone, seen from above. */
+  uBounce: { value: null as THREE.Texture | null },
+  uBounceExt: { value: 100 },
+  /** Four channels of tiling noise. */
+  uNoise: { value: null as THREE.Texture | null },
+};
+
+// Fog is the one chunk every material includes, so it also carries the world position to the
+// fragment stage, and thickens near the ground the way night mist does.
+const C = THREE.ShaderChunk as Record<string, string>;
+C.fog_pars_vertex = `#ifdef USE_FOG
+varying float vFogDepth;
+varying vec3 vWorldP;
+#endif`;
+C.fog_vertex = `#ifdef USE_FOG
+vFogDepth = -mvPosition.z;
+vWorldP = transpose(mat3(viewMatrix)) * mvPosition.xyz + cameraPosition;
+#endif`;
+C.fog_pars_fragment = `#ifdef USE_FOG
+uniform vec3 fogColor;
+varying float vFogDepth;
+varying vec3 vWorldP;
+uniform float fogNear;
+uniform float fogFar;
+#endif`;
+C.fog_fragment = `#ifdef USE_FOG
+float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+fogFactor += (1.0 - fogFactor) * 0.42 * exp(-max(vWorldP.y, 0.0) * 0.8) * smoothstep(fogNear * 0.5, fogFar * 0.85, vFogDepth);
+gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, clamp(fogFactor, 0.0, 1.0));
+#endif`;
+
+export interface Hooks {
+  /** Declarations for the vertex stage, and code that runs after `transformed` exists. */
+  vPars?: string; vBegin?: string;
+  /** Code that runs once normals are known, for skinned frames. */
+  vNormal?: string;
+  fPars?: string; map?: string; rough?: string; metal?: string; normal?: string; emissive?: string; ao?: string;
+  uniforms?: Record<string, THREE.IUniform>;
+}
+
+/** Patches a built-in lit material with zone bounce light and any of the hooks above. */
+export function lit<T extends THREE.Material>(m: T, key: string, h: Hooks = {}): T {
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, world, h.uniforms);
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>\n${h.vPars ?? ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${h.vBegin ?? ''}`)
+      .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>\n${h.vNormal ?? ''}`);
+    let f = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D uBounce, uNoise;\nuniform float uBounceExt, uTime;\n${h.fPars ?? ''}`);
+    const put = (chunk: string, code?: string) => { if (code !== undefined) f = f.replace(`#include <${chunk}>`, code); };
+    put('map_fragment', h.map);
+    put('roughnessmap_fragment', h.rough);
+    put('metalnessmap_fragment', h.metal);
+    put('normal_fragment_maps', h.normal);
+    put('emissivemap_fragment', h.emissive);
+    f = f.replace('#include <aomap_fragment>', `#include <aomap_fragment>
+      #ifdef USE_FOG
+      {
+        vec3 bounce = texture2D(uBounce, vWorldP.xz / uBounceExt + 0.5).rgb * exp(-max(vWorldP.y - 0.5, 0.0) * 0.24);
+        #ifdef STANDARD
+          reflectedLight.indirectDiffuse += bounce * material.diffuseContribution;
+          reflectedLight.indirectSpecular += bounce * 0.22 * material.specularColorBlended * (1.0 - material.roughness * 0.6);
+        #else
+          reflectedLight.indirectDiffuse += bounce * diffuseColor.rgb;
+        #endif
+      }
+      #endif
+      ${h.ao ?? ''}`);
+    s.fragmentShader = f;
+  };
+  m.customProgramCacheKey = () => key;
+  return m;
+}
+
+/** Tangent frame from screen-space derivatives, for surfaces with plain UVs. */
+export const FRAME = `
+mat3 surfaceFrame(vec3 p, vec3 n, vec2 uv) {
+  vec3 dx = dFdx(p), dy = dFdy(p); vec2 ux = dFdx(uv), uy = dFdy(uv);
+  vec3 a = cross(dy, n), b = cross(n, dx);
+  vec3 t = a * ux.x + b * uy.x, s = a * ux.y + b * uy.y;
+  float k = inversesqrt(max(max(dot(t, t), dot(s, s)), 1e-12));
+  return mat3(t * k, s * k, n);
+}`;
+
+export interface Fire { x: number; y: number; z: number; size: number; power: number; color?: string }
+
+const WHITE = new THREE.Color('#fff');
+/** What a flame casts is paler than the flame itself. */
+export const fireLight = (color: string, out: THREE.Color) => out.set(color).lerp(WHITE, 0.07);
+
+/** Bakes every fire into a small top-down light map: cheap indirect light that never pops. */
+export function bakeBounce(fires: Fire[], extent: number, tint: string) {
+  const n = 128, data = new Uint16Array(n * n * 4), acc = new Float32Array(n * n * 3), c = new THREE.Color();
+  for (const f of fires) {
+    fireLight(f.color ?? tint, c);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const d2 = (((x + 0.5) / n - 0.5) * extent - f.x) ** 2 + (((y + 0.5) / n - 0.5) * extent - f.z) ** 2;
+      if (d2 > 520) continue;
+      const k = (1.15 * f.power) / (1 + d2 / 13) ** 1.7, i = (y * n + x) * 3;
+      acc[i] += c.r * k; acc[i + 1] += c.g * k; acc[i + 2] += c.b * k;
+    }
+  }
+  for (let i = 0; i < n * n; i++) {
+    for (let k = 0; k < 3; k++) data[i * 4 + k] = THREE.DataUtils.toHalfFloat(acc[i * 3 + k]);
+    data[i * 4 + 3] = 15360;
+  }
+  const t = new THREE.DataTexture(data, n, n, THREE.RGBAFormat, THREE.HalfFloatType);
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  world.uBounce.value?.dispose();
+  world.uBounce.value = t;
+  world.uBounceExt.value = extent;
+}

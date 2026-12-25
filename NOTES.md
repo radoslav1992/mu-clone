@@ -43,8 +43,14 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 
 ## Rendering
 
-- The renderer first lowers its pixel ratio and then turns shadows off if frames run long. Touch devices start with fewer lights, trees and particles.
-- Props use `InstancedMesh`, each character is one skinned mesh, and particles share one pooled buffer.
+Everything is still made in code at start-up. No model, texture or picture file exists.
+
+- **Light.** The scene is drawn in high dynamic range, then bloom and a film-style grade are applied (`gfx/post.ts`). Each zone has its own moon, sky, mist and reflection map. Fires cast real light near the player, and the glow of every other fire is baked into one floor-plan texture (`gfx/shading.ts`).
+- **Surfaces.** Stone, wood, bark, earth and iron are small shader recipes that the GPU renders once into tiling colour, relief, roughness and cavity maps (`gfx/surfaces.ts`). The ground blends two of them by height, with worn paths, damp patches and contact shadows (`gfx/ground.ts`).
+- **Characters.** Bodies and heads are sculpted from blended shapes and meshed at load. Plate, cloth and blades are swept from profiles (`gfx/sculpt.ts`, `gfx/models.ts`). A figure is one skinned mesh with one material, so it costs one draw call plus its shadow.
+- **Items and interface.** Bag icons, dropped gear, window frames, slot rims and the orb settings are rendered from those same models (`gfx/relics.ts`). Icons are painted a few at a time while the title screen is up.
+- **Speed.** About once a second the median frame time is checked. If it runs long, the resolution drops first, then bloom, then shadows, then resolution once more. The ground is drawn after what stands on it, so hidden ground is never shaded. Trees, rocks and grass are split into 26 m squares so only the visible ones are drawn. Touch devices use smaller textures, coarser models, fewer lights and less grass.
+- Measured with 3 heroes and 10 monsters in view, counting the shadow pass: about 160 draw calls and 0.9 million triangles in the Ashen Plains on desktop, 130 and 0.5 million on touch. Frame rate has not been measured on real hardware, because the build machine has no GPU. Each frame does clearly more pixel work than the first version did, so check a mid-range phone first.
 
 ## Database
 

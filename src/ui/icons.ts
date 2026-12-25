@@ -1,4 +1,6 @@
-import { ASTRAL_BY_SKU, ITEMS, TIER_COLOR } from '../../shared/data';
+import { ASTRAL_BY_SKU } from '../../shared/data';
+import { relicPicture } from '../gfx/relics';
+import { fbm } from '../gfx/textures';
 
 const S = 96;
 type C = CanvasRenderingContext2D;
@@ -69,99 +71,6 @@ function flask(c: C, color: string) {
   shape(c, 'M39 8h18v8H39z', '#7a5230', { line: 2.5 });
   line(c, 'M30 58c1-6 5-10 9-12', 'rgba(255,255,255,.75)', 3.5);
 }
-/** One wing: long feathers fanned from the shoulder, outermost drawn first. */
-function feather(c: C, side: 1 | -1, color: string) {
-  c.save();
-  if (side < 0) { c.translate(S, 0); c.scale(-1, 1); }
-  for (let i = 0; i < 6; i++) {
-    const l = [44, 50, 48, 42, 34, 25][i];
-    c.save();
-    c.translate(52, 30);
-    c.rotate(-0.62 + i * 0.36);
-    shape(c, `M0 -5C${l * 0.4} -13 ${l * 0.85} -9 ${l} 2 ${l * 0.75} 9 ${l * 0.35} 9 0 6z`, color, { line: 2, a: [0, -10], b: [l, 8], hi: 0.55, lo: 0.45 });
-    line(c, `M4 0 ${l * 0.8} 0`, 'rgba(255,255,255,.28)', 1.2);
-    c.restore();
-  }
-  shape(c, 'M47 22c8-6 16-2 18 6-3 8-10 12-18 10z', color, { line: 2, hi: 0.7 });
-  c.restore();
-}
-function gem(c: C, color: string, cut: number) {
-  halo(c, 48, 50, 44, color, 0.6);
-  if (cut === 0) {
-    shape(c, 'M48 14 74 38 48 84 22 38z', color, { hi: 0.7 });
-    line(c, 'M22 38h52M48 14 38 38l10 46 10-46z', 'rgba(255,255,255,.55)', 1.6);
-  } else if (cut === 1) {
-    shape(c, 'M34 16h28l16 20v24L62 82H34L18 60V36z', color, { hi: 0.65 });
-    line(c, 'M34 16l4 18h20l4-18M18 36l20-2v26L18 60M78 36l-20-2v26l20 0M34 82l4-22h20l4 22', 'rgba(255,255,255,.5)', 1.6);
-  } else {
-    shape(c, 'M48 8 60 36 88 48 60 60 48 88 36 60 8 48 36 36z', color, { hi: 0.75 });
-    line(c, 'M48 8v80M8 48h80M36 36l24 24M60 36 36 60', 'rgba(255,255,255,.5)', 1.6);
-  }
-  halo(c, 38, 32, 13, '#ffffff', 0.9);
-}
-
-const HELM = [
-  'M24 58c0-24 10-36 24-36s24 12 24 36z',
-  'M22 72V46c0-18 11-30 26-30s26 12 26 30v26l-14 8V56H36v24z',
-  'M20 74V46c0-18 12-31 28-31s28 13 28 31v28l-15 10V58l-13-6-13 6v26z',
-  'M20 76V48L10 22l18 12c5-10 12-16 20-16s15 6 20 16l18-12-10 26v28L60 86V60H36v26z',
-  'M22 78V50C6 44 6 24 14 12c2 12 8 17 18 18 4-6 9-10 16-10s12 4 16 10c10-1 16-6 18-18 8 12 8 32-8 38v28L60 88l-6-28H42l-6 28z',
-];
-const ARMOR = [
-  'M32 18h32l12 14-10 12v38H30V44L20 32z',
-  'M30 16l10 6h16l10-6 18 14-10 18-8-4v38H30V44l-8 4-10-18z',
-  'M28 14l12 8h16l12-8 20 18-10 18-10-6 2 40H26l2-40-10 6L8 32z',
-  'M26 12l14 11h16l14-11 20 8 0 20-20 6 4 20-10 20H32L22 66l4-20-20-6V20z',
-  'M24 10l16 14h16l16-14 8 8 12-4-2 24-20 10 4 20-12 20H34L22 68l4-20L6 38 4 14l12 4z',
-];
-
-function item(c: C, id: string) {
-  const b = ITEMS[id];
-  const col = TIER_COLOR[b.tier - 1];
-  if (b.kind === 'jewel') return gem(c, b.color, b.tier - 1);
-  if (b.slot === 'wings') { feather(c, 1, b.color); feather(c, -1, b.color); return; }
-  if (b.slot === 'helmet') {
-    shape(c, HELM[b.tier - 1], col);
-    if (b.tier > 1) line(c, 'M34 50h10M52 50h10', b.tier > 3 ? '#ff5a3a' : '#120d10', 5, b.tier > 3 ? 6 : 0);
-    line(c, 'M48 22v22', light(col, 0.5), 2.5);
-    return;
-  }
-  if (b.slot === 'armor') {
-    shape(c, ARMOR[b.tier - 1], col);
-    line(c, 'M48 26v52M34 46c8 6 20 6 28 0M36 62c7 4 17 4 24 0', dark(col, 0.5), 2.5);
-    if (b.tier > 2) { halo(c, 48, 42, 14, b.tier > 4 ? '#ff4a5a' : '#ffb060'); shape(c, 'M48 34l7 8-7 9-7-9z', b.tier > 4 ? '#ff4a5a' : '#ffb060', { line: 2 }); }
-    return;
-  }
-  const glow = ['', '', '#ff8a3a', '#7a8aff', '#ff4a6a'][b.tier - 1];
-  if (glow) halo(c, 54, 38, 42, glow, 0.45);
-  if (b.cls === 'knight') {
-    const w = 5 + b.tier * 1.2;
-    c.save(); c.translate(48, 48); c.rotate(Math.PI / 4); c.translate(-48, -48);
-    shape(c, `M48 -8 ${48 + w} 8V58H${48 - w}V8z`, col, { a: [40, 0], b: [58, 0] });
-    line(c, 'M48 4v50', light(col, 0.7), 2);
-    shape(c, b.tier > 3 ? 'M22 56l12 4h28l12-4-6 14-14-4H42l-14 4z' : 'M28 58h40v8H28z', '#8a6a3a');
-    shape(c, 'M44 66h8v20h-8z', '#4a3026');
-    shape(c, 'M42 86h12v9H42z', '#8a6a3a');
-    c.restore();
-  } else if (b.cls === 'warlock') {
-    line(c, 'M18 82 64 30', '#100b0c', 10);
-    line(c, 'M18 82 64 30', '#6a4a34', 6);
-    const g = glow || '#9adfff';
-    if (b.tier > 1) shape(c, 'M56 40C48 26 58 8 74 10 62 16 62 24 66 30 72 34 82 32 86 22 90 38 72 48 56 40z', col);
-    halo(c, 72, 24, 18 + b.tier * 2, g, 0.9);
-    c.fillStyle = light(g, 0.4);
-    c.beginPath(); c.arc(72, 24, 5 + b.tier, 0, 7); c.fill();
-  } else {
-    line(c, 'M26 14 78 74', 'rgba(230,230,220,.8)', 1.8);
-    const bow = b.tier > 3 ? 'M26 14C44 6 58 12 66 24c4 6 16 14 20 28 1 10-2 16-8 22' : 'M26 14c22 -2 40 6 46 18 8 12 12 26 6 42';
-    line(c, bow, '#0c0809', 11);
-    line(c, bow, col, 7);
-    line(c, bow, light(col, 0.5), 2);
-    line(c, 'M20 78 70 26', '#c8b890', 3);
-    shape(c, 'M66 20l14-4-4 14z', '#d8d8e0', { line: 2 });
-  }
-}
-
 const SKILL: Record<string, (c: C) => void> = {
   spin(c) {
     tile(c, '#ffb060');
@@ -290,34 +199,19 @@ const MISC: Record<string, (c: C) => void> = {
     shape(c, 'M32 18l8 6 8-8 8 8 8-6-2 14H34z', '#a8764a');
     line(c, 'M32 32h32', '#e0b060', 5);
   },
-  hero(c) {
-    shape(c, 'M12 92c0-22 14-32 36-32s36 10 36 32z', '#5a5a68');
-    shape(c, 'M30 58V34C30 20 38 12 48 12s18 8 18 22v24l-10 8V42H40v24z', '#9a9aa8');
-    line(c, 'M48 12v26', '#d8d8e4', 3);
-  },
+
   menu(c) { for (const y of [28, 48, 68]) { line(c, `M22 ${y}h52`, '#0c090c', 12); line(c, `M22 ${y}h52`, '#c8b890', 7); } },
-  hunt(c) {
-    c.save(); c.translate(48, 48);
-    for (const r of [0.78, -0.78]) { c.save(); c.rotate(r); shape(c, 'M0 -44 5 -36V18H-5V-36z', '#d0d4de', { line: 2, a: [-5, 0], b: [5, 0] }); shape(c, 'M-13 18h26v6h-26z', '#b8904a', { line: 2 }); shape(c, 'M-3.5 24h7v14h-7z', '#4a3026', { line: 2 }); c.restore(); }
-    c.restore();
-  },
+
   loot(c) {
     shape(c, 'M16 44h64v36H16z', '#7a5230');
     shape(c, 'M16 42C16 22 28 18 48 18s32 4 32 24z', '#946440');
     line(c, 'M16 43h64M30 20v60M66 20v60', '#d8a84a', 4.5);
     shape(c, 'M41 38h14v16H41z', '#f0cc6a', { line: 2 });
   },
-  attack(c) {
-    c.save(); c.translate(48, 48); c.rotate(Math.PI / 4);
-    shape(c, 'M0 -50 8 -38V16H-8V-38z', '#c8ccd8', { a: [-8, 0], b: [8, 0] });
-    line(c, 'M0 -38V12', '#fff', 1.8);
-    shape(c, 'M-22 16h44v8h-44z', '#b8904a'); shape(c, 'M-4 24h8v18h-8z', '#4a3026');
-    c.restore();
-  },
+
 };
 function skin(c: C, sku: string) {
   const s = ASTRAL_BY_SKU[sku];
-  if (s.kind === 'wings') { halo(c, 48, 44, 46, s.color, 0.55); feather(c, 1, s.color); feather(c, -1, s.color); return; }
   halo(c, 48, 48, 46, s.color, 0.45);
   line(c, 'M48 10a38 38 0 1 0 .01 0M48 22a26 26 0 1 0 .01 0', s.color, 3.5, 10);
   line(c, 'M48 22 70.5 61H25.5zM48 74 25.5 35h45z', light(s.color, 0.4), 2.5, 8);
@@ -327,11 +221,15 @@ function skin(c: C, sku: string) {
 export function icon(id: string): string {
   let url = cache.get(id);
   if (url) return url;
+  const pic = relicPicture(id);
+  if (pic) {
+    cache.set(id, (url = pic.toDataURL()));
+    return url;
+  }
   const el = document.createElement('canvas');
   el.width = el.height = S;
   const c = el.getContext('2d')!;
-  if (ITEMS[id]) item(c, id);
-  else if (SKILL[id]) SKILL[id](c);
+  if (SKILL[id]) SKILL[id](c);
   else if (MISC[id]) MISC[id](c);
   else skin(c, id);
   cache.set(id, (url = el.toDataURL()));
@@ -350,5 +248,18 @@ export function ironTexture(): string {
     c.fillStyle = up ? `rgba(120,112,112,${Math.random() * 0.06})` : `rgba(0,0,0,${Math.random() * 0.14})`;
     for (const dx of [0, -n, n]) for (const dy of [0, -n, n]) { c.beginPath(); c.ellipse(x + dx, y + dy, r, r * 0.6, i, 0, 7); c.fill(); }
   }
+  return el.toDataURL();
+}
+
+/** Slow curls of brighter and darker fluid, tiling both ways, for the life and mana orbs. */
+export function murkTexture(): string {
+  const n = 128, el = document.createElement('canvas'), noise = fbm(4, 5, 4), warp = fbm(3, 9, 3);
+  el.width = el.height = n;
+  const c = el.getContext('2d')!, img = c.createImageData(n, n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const u = x / n, v = y / n, w = warp(u, v) * 0.7, k = noise(u + w, v + w * 0.6), ridge = 1 - Math.abs(k - 0.5) * 7, t = Math.max(0, Math.min(255, 70 + ridge * 130 + (k - 0.5) * 200));
+    img.data.set([t, t, t, 255], (y * n + x) * 4);
+  }
+  c.putImageData(img, 0, 0);
   return el.toDataURL();
 }

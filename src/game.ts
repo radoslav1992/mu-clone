@@ -7,7 +7,12 @@ import { audio } from './audio';
 import { Actor } from './gfx/actor';
 import { Fx, Particles, dropMesh } from './gfx/fx';
 import { npcGeometry } from './gfx/models';
-import { initEnvironment, sharedTime } from './gfx/rig';
+import { Contacts } from './gfx/ground';
+import { Post } from './gfx/post';
+import { environment } from './gfx/rig';
+import { detail } from './gfx/sculpt';
+import { fireLight, sharedTime } from './gfx/shading';
+import { initSurfaces } from './gfx/surfaces';
 import { MOODS, PLAINS_GATE, SPIRE_GATE, Scenery, setGateOpen } from './gfx/scenery';
 import { Overlay } from './gfx/overlay';
 import { isTouch, store } from './state';
@@ -35,7 +40,7 @@ export class Game {
   meId = 0;
   targetId = 0;
   hoverId = 0;
-  /** Lowers resolution, then shadows, when frames run long. */
+  /** Lowers resolution, then drops bloom, then shadows, when frames run long. */
   adaptive = true;
 
   readonly renderer: THREE.WebGLRenderer;
@@ -45,8 +50,10 @@ export class Game {
   private sun = new THREE.DirectionalLight('#fff', 1);
   private lamps: THREE.PointLight[] = [];
   /** Dim light that travels with the hero, so they never vanish between braziers. */
-  private lantern = new THREE.PointLight('#ffdcb4', 14, 9, 1.6);
+  private lantern = new THREE.PointLight('#ffe2c4', 17, 10, 1.6);
   private particles: Particles;
+  private post: Post;
+  private contacts = new Contacts(96);
   private fx: Fx;
   private overlay: Overlay;
   private scenery: Scenery | null = null;
@@ -76,25 +83,29 @@ export class Game {
   private ratio = 1;
   private frames = 0;
   private frameMs = 0;
+  private span: number[] = [];
   private calm = 0;
 
   constructor(canvas: HTMLCanvasElement, overlayEl: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, powerPreference: 'high-performance' });
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.post = new Post(this.renderer, isTouch);
+    // The post chain has its own film curve. Without float targets the renderer falls back to its built-in one.
+    this.renderer.toneMapping = this.post.supported ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.25;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.ratio = Math.min(window.devicePixelRatio, 2);
-    initEnvironment(this.renderer);
+    detail.low = isTouch;
+    initSurfaces(this.renderer, isTouch);
 
     this.sun.castShadow = true;
     const s = this.sun.shadow;
     s.mapSize.setScalar(isTouch ? 1024 : 2048);
-    Object.assign(s.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 5, far: 80 });
+    Object.assign(s.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 5, far: 90 });
     s.bias = -0.0006;
     s.normalBias = 0.035;
     this.scene.add(this.hemi, this.sun, this.sun.target);
-    for (let i = 0; i < (isTouch ? 3 : 5); i++) {
+    for (let i = 0; i < 3; i++) {
       const l = new THREE.PointLight('#ff9238', 0, 15, 1.7);
       this.lamps.push(l);
       this.scene.add(l);
@@ -104,7 +115,7 @@ export class Game {
     this.overlay = new Overlay(overlayEl);
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.72, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff4a3a', transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.ring.visible = false;
-    this.scene.add(this.particles.points, this.fx.group, this.ring, this.lantern);
+    this.scene.add(this.particles.points, this.fx.group, this.ring, this.lantern, this.contacts.mesh);
 
     this.net.onMessage = (m) => this.receive(m);
     addEventListener('resize', () => this.resize());
@@ -116,6 +127,7 @@ export class Game {
     const w = innerWidth, h = innerHeight;
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.setSize(w, h, false);
+    this.post.resize(Math.floor(w * this.ratio), Math.floor(h * this.ratio));
     this.camera.aspect = w / h;
     // Portrait screens see a narrow slice, so widen the lens and step back.
     this.camera.fov = w < h ? 48 : 38;
@@ -139,7 +151,8 @@ export class Game {
     this.sun.color.set(m.key[0]);
     this.sun.intensity = m.key[1];
     this.fire.set(m.fire);
-    this.lamps.forEach((l) => l.color.set(m.fire));
+    this.scene.environment = environment(this.renderer, id, ...m.env);
+    this.scene.environmentIntensity = 0.55;
     const zone = ZONES[id];
     for (const n of zone.npcs) {
       const a = new Actor({ k: 'p', id: -1, n: n.name, c: n.id === 'shop' ? 'warlock' : 'knight', l: 1, r: 0, a: BARE, x: n.x, z: n.z, h: 100, f: 0 });
@@ -218,6 +231,7 @@ export class Game {
         this.pos = { x: me.x, z: me.z };
         this.srv = { ...this.pos };
         this.focus.set(me.x, 0, me.z);
+        this.prime();
         store.emit('zone', 'me', 'spire', 'cooldown');
         if (fresh) this.hooks.banner(ZONES[m.zone].name, ZONE_TEXT[m.zone]);
         this.hooks.inventoryChanged();
@@ -395,12 +409,13 @@ export class Game {
       case 'spin':
         a.play('spin'); audio.slash(vol); setTimeout(() => audio.slash(vol), 170);
         this.fx.spin(a.x, a.z, col);
+        this.fx.flash(a.x, 1.4, a.z, col, 60, 0.4);
         this.particles.burst(a.x, 1, a.z, 26, color, { speed: 6, life: 0.4, size: 0.16, drag: 2 });
         return;
       case 'slam':
         a.play('slam'); audio.slam(vol);
         setTimeout(() => {
-          this.fx.shock(a.x, a.z, 5.2, col); this.fx.shock(a.x, a.z, 3.2, '#fff0d0', 0.35); this.fx.rune(a.x, a.z, 3.4, '#ff5a1a', 0.9);
+          this.fx.shock(a.x, a.z, 5.2, col); this.fx.shock(a.x, a.z, 3.2, '#fff0d0', 0.35); this.fx.crack(a.x, a.z, 4.6, '#ff4a12'); this.fx.flash(a.x, 1.2, a.z, '#ff8a3a', 130, 0.7);
           this.particles.burst(a.x, 0.2, a.z, 44, color, { speed: 5.5, life: 0.75, size: 0.22, up: 3, g: 11 });
           if (src === this.meId) this.shake = 0.4;
         }, 310);
@@ -409,10 +424,12 @@ export class Game {
         a.play('buff'); audio.buff(vol);
         this.fx.rune(a.x, a.z, id === 'heal' ? 7 : 2.2, col, 1.1);
         this.fx.beam(a.x, a.z, 0.9, 4.5, col, 0.9);
+        this.fx.flash(a.x, 1.6, a.z, col, 60, 0.9);
         return;
       case 'vortex':
         a.play('cast'); audio.vortex(vol);
         this.fx.vortex(x, z, 4.4, col);
+        this.fx.flash(x, 1.3, z, col, 90, 1.4);
         for (let i = 0; i < 46; i++) {
           const o = Math.random() * 6.28, r = 2 + Math.random() * 2.4;
           this.particles.emit({ x: x + Math.cos(o) * r, y: 0.1 + Math.random() * 1.6, z: z + Math.sin(o) * r, vx: -Math.cos(o) * r * 0.9 - Math.sin(o) * 3, vz: -Math.sin(o) * r * 0.9 + Math.cos(o) * 3, vy: 0.5, life: 0.7 + Math.random() * 0.6, size: 0.22, color });
@@ -426,6 +443,7 @@ export class Game {
             const to = new THREE.Vector3(t.x, 1.1 * t.scale, t.z);
             if (i === 0) this.fx.bolt(new THREE.Vector3(t.x - 1.5, 11, t.z - 1.5), to, '#cfe6ff', 0.6);
             this.fx.bolt(from, to, col, i ? 0.24 : 0.36);
+            if (i === 0) this.fx.flash(to.x, 2.2, to.z, '#a8ccff', 220, 0.35);
             this.particles.burst(to.x, to.y, to.z, 18, color, { speed: 5, life: 0.35, size: 0.18 });
             this.fx.shock(t.x, t.z, 1.7, col, 0.3);
             from = to;
@@ -440,7 +458,7 @@ export class Game {
         a.play('shoot'); audio.bow(vol); audio.frost(vol);
         setTimeout(() => {
           if (targets[0]) this.shoot(a, targets[0], 'arrow', col, 1.25);
-          setTimeout(() => { const t = targets[0]; if (t) { this.fx.shock(t.x, t.z, 2, col, 0.5); this.particles.burst(t.x, 0.9, t.z, 26, color, { speed: 2.4, life: 0.8, size: 0.2, g: 3 }); } }, 190);
+          setTimeout(() => { const t = targets[0]; if (t) { this.fx.shock(t.x, t.z, 2, col, 0.5); this.fx.flash(t.x, 1, t.z, col, 45, 0.5); this.particles.burst(t.x, 0.9, t.z, 26, color, { speed: 2.4, life: 0.8, size: 0.2, g: 3 }); } }, 190);
         }, 80);
         return;
     }
@@ -448,10 +466,20 @@ export class Game {
 
   // ================================================================ drops
 
+  /** Draws one of each kind of loot out of sight for a moment, so the first real drop does not stall on shader set-up. */
+  private prime() {
+    const g = new THREE.Group();
+    g.add(dropMesh('gear', '#fff', 'weapon_knight_1'), dropMesh('jewel', '#fff', 'jewel_ember'), dropMesh('gold', '#fff'));
+    g.traverse((o) => (o.frustumCulled = false));
+    g.position.set(this.pos.x, -4, this.pos.z);
+    this.scene.add(g);
+    setTimeout(() => g.removeFromParent(), 1500);
+  }
+
   private addDrop(d: DropView, quiet: boolean) {
     const b = d.b ? ITEMS[d.b] : null;
     const jewel = !!d.b && isJewel(d.b);
-    const mesh = dropMesh(d.k === 'gold' ? 'gold' : jewel ? 'jewel' : 'gear', b?.color ?? '#ffcf4a');
+    const mesh = dropMesh(d.k === 'gold' ? 'gold' : jewel ? 'jewel' : 'gear', b?.color ?? '#ffcf4a', d.b);
     mesh.position.set(d.x, 0, d.z);
     this.scene.add(mesh);
     this.drops.set(d.id, { ...d, mesh, born: this.time });
@@ -681,8 +709,19 @@ export class Game {
     this.scenery?.update(dt, this.particles, this.focus.x, this.focus.z, this.fire);
     this.fx.update(dt);
     this.particles.update(dt);
-    this.renderer.render(this.scene, this.camera);
+    this.shadeFeet();
+    this.post.render(this.scene, this.camera);
     this.overlay.draw(this.camera, this.actors.values(), this.meId, this.targetId, this.hoverId, this.focus, dt);
+  }
+
+  private shadeFeet() {
+    const c = this.contacts;
+    c.begin();
+    for (const a of this.actors.values()) if (a.group.visible && a.dying < 1.2) c.put(a.x, a.z, 1.35 * a.scale);
+    for (const n of this.npcs) if (n.actor.group.visible) c.put(n.npc.x, n.npc.z, 1.35);
+    for (const a of this.lobby.actors) c.put(a.x, a.z, 1.35);
+    for (const d of this.drops.values()) c.put(d.x, d.z, 0.8);
+    c.end();
   }
 
   private predict(dt: number, now: number) {
@@ -785,8 +824,9 @@ export class Game {
     // Shadow frustum moves in whole texels, which stops edges from crawling.
     const texel = 42 / this.sun.shadow.mapSize.x, fx = Math.round(this.focus.x / texel) * texel, fz = Math.round(this.focus.z / texel) * texel;
     this.sun.target.position.set(fx, 0, fz);
-    if (this.mode === 'lobby') this.sun.position.set(fx + 13, 30, fz + 2);
-    else this.sun.position.set(fx - 15, 33, fz + 9);
+    // The moon hangs low behind the scene, so figures get a bright edge and long shadows toward the viewer.
+    if (this.mode === 'lobby') this.sun.position.set(fx + 12, 27, fz - 10);
+    else this.sun.position.set(fx - 21, 29, fz + 4);
   }
 
   private lights(now: number) {
@@ -797,8 +837,9 @@ export class Game {
     this.lamps.forEach((l, i) => {
       const n = near[i];
       if (!n || n.d > 34) { l.intensity = 0; return; }
-      l.position.set(n.f.x, n.f.y + 0.9, n.f.z);
-      l.intensity = 46 * n.f.power * (0.86 + Math.sin(now / 90 + i * 9) * 0.07 + Math.sin(now / 37 + i * 4) * 0.05);
+      l.position.set(n.f.x, n.f.y + 0.7, n.f.z);
+      fireLight(n.f.color ?? MOODS[store.zone].fire, l.color);
+      l.intensity = 40 * n.f.power * (0.86 + Math.sin(now / 90 + i * 9) * 0.07 + Math.sin(now / 37 + i * 4) * 0.05);
     });
     if (store.zone === 'haven' && this.frames % 30 === 0) {
       const { spirePeriodMs, spireOpenMs } = store.config;
@@ -807,23 +848,24 @@ export class Game {
     }
   }
 
-  /** Trades pixels for frame rate. Judged over whole windows so one hitch changes nothing. */
+  /** Trades quality for frame rate. Judged by the median of about a second, so one hitch changes nothing. */
   private adapt(ms: number) {
     this.frames++;
-    if (ms > 250) return;
+    this.span.push(ms);
     this.frameMs += ms;
-    if (this.frames % 60) return;
-    const avg = this.frameMs / 60;
+    if (this.frameMs < 1100 || this.span.length < 6) return;
+    const mid = this.span.sort((a, b) => a - b)[this.span.length >> 1], max = Math.min(window.devicePixelRatio, 2);
+    this.span = [];
     this.frameMs = 0;
-    const max = Math.min(window.devicePixelRatio, 2);
-    if (avg > 19) {
+    if (mid > 19) {
       this.calm = 0;
-      if (this.ratio > 0.8) { this.ratio = Math.max(0.75, this.ratio - 0.25); this.resize(); }
-      else if (this.renderer.shadowMap.enabled && avg > 24) {
+      if (this.ratio > 0.8) { this.ratio = Math.max(0.75, this.ratio - (mid > 30 ? 0.5 : 0.25)); this.resize(); }
+      else if (this.post.bloom) this.post.bloom = false;
+      else if (this.renderer.shadowMap.enabled && mid > 24) {
         this.renderer.shadowMap.enabled = false;
         this.sun.castShadow = false;
-      }
-    } else if (avg < 17.2 && this.ratio < max && ++this.calm > 20) {
+      } else if (this.ratio > 0.55 && mid > 30) { this.ratio = 0.55; this.resize(); }
+    } else if (mid < 17.2 && this.ratio < max && ++this.calm > 20) {
       this.calm = 0;
       this.ratio = Math.min(max, this.ratio + 0.25);
       this.resize();

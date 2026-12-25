@@ -1,20 +1,29 @@
 import * as THREE from 'three';
-import { tex } from './textures';
+import type { Clay } from './sculpt';
+import { lit } from './shading';
+import { Skin, skinLayers } from './surfaces';
 
 /**
- * Characters are rigid parts skinned to a small skeleton and merged into one geometry, so each
- * character costs one draw call (plus one for its shadow) however much armour it wears.
+ * A character is one geometry skinned to a small skeleton, so each costs one draw call (plus one
+ * for its shadow) however much armour it wears.
  */
 
-export const enum B { hips, torso, head, armL, foreL, armR, foreR, legL, shinL, legR, shinR, main, off, cape, skirt }
+export const enum B { hips, torso, head, armL, foreL, armR, foreR, legL, shinL, legR, shinR, main, off, cape, skirt, cape2, cape3 }
+
+/** Models are drawn with their arms held a little away from the body. This brings them in to a natural width. */
+const TUCK = 0.045;
+const ARM = new Set<number>([B.armL, B.foreL, B.off, B.armR, B.foreR, B.main]);
 
 const BONES: [parent: number, x: number, y: number, z: number][] = [
   [-1, 0, 1, 0], [B.hips, 0, 1.05, 0], [B.torso, 0, 1.62, 0],
-  [B.torso, 0.33, 1.5, 0], [B.armL, 0.37, 1.17, 0], [B.torso, -0.33, 1.5, 0], [B.armR, -0.37, 1.17, 0],
-  [B.hips, 0.14, 0.98, 0], [B.legL, 0.15, 0.52, 0], [B.hips, -0.14, 0.98, 0], [B.legR, -0.15, 0.52, 0],
-  [B.foreR, -0.39, 0.86, 0.04], [B.foreL, 0.39, 0.86, 0.04], [B.torso, 0, 1.52, -0.16], [B.hips, 0, 1.0, 0],
+  [B.torso, 0.31 - TUCK, 1.47, 0], [B.armL, 0.37 - TUCK, 1.17, 0], [B.torso, TUCK - 0.31, 1.47, 0], [B.armR, TUCK - 0.37, 1.17, 0],
+  [B.hips, 0.12, 0.98, 0], [B.legL, 0.145, 0.53, 0], [B.hips, -0.12, 0.98, 0], [B.legR, -0.145, 0.53, 0],
+  [B.foreR, TUCK - 0.39, 0.86, 0.04], [B.foreL, 0.39 - TUCK, 0.86, 0.04], [B.torso, 0, 1.5, -0.17], [B.hips, 0, 1.0, 0],
+  [B.cape, 0, 1.06, -0.24], [B.cape2, 0, 0.66, -0.28],
 ];
+const MIRROR: Partial<Record<number, number>> = { [B.armL]: B.armR, [B.foreL]: B.foreR, [B.legL]: B.legR, [B.shinL]: B.shinR };
 
+export type Weights = (x: number, y: number, z: number) => [bone: number, weight: number][];
 export interface PartOpts {
   c: string | number;
   /** 0 cloth, 1 polished metal. */
@@ -23,72 +32,124 @@ export interface PartOpts {
   glow?: number;
   /** Which upgrade level lights this part: 1 weapon, 2 helmet, 3 armour. */
   slot?: number;
-  /** Colour multiplier at the bottom of the part. Fakes ambient occlusion. */
-  shade?: number;
+  /** Surface detail. Defaults to plate for metal and cloth for the rest. */
+  layer?: Skin;
   at?: [number, number, number];
   rot?: [number, number, number];
   scale?: [number, number, number] | number;
+  /** Spreads the part over several bones. */
+  skin?: Weights;
 }
 
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
 const v = new THREE.Vector3(), n3 = new THREE.Matrix3(), col = new THREE.Color();
+const FLIP = new THREE.Matrix4().makeScale(-1, 1, 1);
 
 export class RigBuilder {
   private pos: number[] = [];
   private nor: number[] = [];
-  private uv: number[] = [];
   private colr: number[] = [];
   private mat: number[] = [];
   private bone: number[] = [];
   private weight: number[] = [];
   private idx: number[] = [];
 
-  add(g: THREE.BufferGeometry, bone: B, o: PartOpts) {
+  private bind(list: [number, number][]) {
+    const w = list.slice(0, 4), sum = w.reduce((s, b) => s + b[1], 0) || 1;
+    for (let i = 0; i < 4; i++) { this.bone.push(w[i]?.[0] ?? 0); this.weight.push((w[i]?.[1] ?? 0) / sum); }
+  }
+  add(g: THREE.BufferGeometry | THREE.BufferGeometry[], bone: B, o: PartOpts, mirror = false) {
+    if (Array.isArray(g)) { for (const p of g) this.add(p, bone, o, mirror); return this; }
     const s = typeof o.scale === 'number' ? [o.scale, o.scale, o.scale] : o.scale ?? [1, 1, 1];
     m4.compose(v.set(...(o.at ?? [0, 0, 0])), q.setFromEuler(e.set(...(o.rot ?? [0, 0, 0]))), new THREE.Vector3(...(s as [number, number, number])));
+    if (mirror) m4.premultiply(FLIP);
     n3.getNormalMatrix(m4);
-    const base = this.pos.length / 3;
-    const p = g.attributes.position, nn = g.attributes.normal, t = g.attributes.uv;
-    g.computeBoundingBox();
-    const y0 = g.boundingBox!.min.y, y1 = g.boundingBox!.max.y;
+    const base = this.pos.length / 3, p = g.attributes.position, nn = g.attributes.normal, layer = o.layer ?? ((o.metal ?? 0) > 0.3 ? Skin.plate : Skin.cloth);
     col.set(o.c);
     for (let i = 0; i < p.count; i++) {
-      const k = THREE.MathUtils.lerp(o.shade ?? 0.72, 1.08, y1 > y0 ? (p.getY(i) - y0) / (y1 - y0) : 1);
       v.fromBufferAttribute(p, i).applyMatrix4(m4);
       this.pos.push(v.x, v.y, v.z);
+      if (o.skin) this.bind(o.skin(v.x, v.y, v.z)); else this.bind([[bone, 1]]);
       v.fromBufferAttribute(nn, i).applyMatrix3(n3).normalize();
       this.nor.push(v.x, v.y, v.z);
-      this.uv.push(t ? t.getX(i) : 0, t ? t.getY(i) : 0);
-      this.colr.push(col.r * k, col.g * k, col.b * k);
-      this.mat.push(o.metal ?? 0, o.glow ?? 0, o.slot ?? 0);
-      this.bone.push(bone, 0, 0, 0);
-      this.weight.push(1, 0, 0, 0);
+      this.colr.push(col.r, col.g, col.b);
+      this.mat.push(o.metal ?? 0, o.glow ?? 0, o.slot ?? 0, layer);
     }
-    const flip = m4.determinant() < 0;
-    const ix = g.index;
-    const count = ix ? ix.count : p.count;
+    const flip = m4.determinant() < 0, ix = g.index, count = ix ? ix.count : p.count;
     for (let i = 0; i < count; i += 3) {
       const a = base + (ix ? ix.getX(i) : i), b = base + (ix ? ix.getX(i + 1) : i + 1), c = base + (ix ? ix.getX(i + 2) : i + 2);
       if (flip) this.idx.push(a, c, b); else this.idx.push(a, b, c);
     }
     return this;
   }
-  /** Adds a part and its mirror image on the other side. */
-  pair(g: THREE.BufferGeometry, left: B, right: B, o: PartOpts) {
+  /** Adds a part on the left and its mirror image on the right. */
+  pair(g: THREE.BufferGeometry | THREE.BufferGeometry[], left: B, o: PartOpts) {
     this.add(g, left, o);
-    const [x, y, z] = o.at ?? [0, 0, 0];
-    const [rx, ry, rz] = o.rot ?? [0, 0, 0];
-    this.add(g, right, { ...o, at: [-x, y, z], rot: [rx, -ry, -rz] });
+    const skin = o.skin, r = MIRROR[left] ?? left;
+    return this.add(g, r, { ...o, skin: skin && ((x, y, z) => skin(-x, y, z).map(([b, w]) => [MIRROR[b] ?? b, w])) }, true);
+  }
+  /** Adds a sculpted body with the bone weights its shapes imply. */
+  clay(c: Clay) {
+    const base = this.pos.length / 3, m = c.mesh();
+    for (let i = 0; i < m.pos.length / 3; i++) {
+      const s = m.at(i);
+      this.pos.push(m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]);
+      this.nor.push(m.nor[i * 3], m.nor[i * 3 + 1], m.nor[i * 3 + 2]);
+      this.colr.push(s.col.r, s.col.g, s.col.b);
+      this.mat.push(s.metal, s.glow, s.slot, s.layer);
+      this.bind(s.bones);
+    }
+    for (const i of m.idx) this.idx.push(base + i);
     return this;
   }
 
-  build() {
+  /** How open each vertex is to the sky, from a coarse voxel copy of the whole figure. */
+  private occlusion() {
+    const h = 0.05, P = this.pos, lo = [9, 9, 9], hi = [-9, -9, -9];
+    for (let i = 0; i < P.length; i++) { lo[i % 3] = Math.min(lo[i % 3], P[i]); hi[i % 3] = Math.max(hi[i % 3], P[i]); }
+    const [nx, ny, nz] = lo.map((l, i) => Math.ceil((hi[i] - l) / h) + 8), o = lo.map((l) => l - h * 4);
+    let grid = new Float32Array(nx * ny * nz);
+    const cell = (x: number, y: number, z: number) => Math.round((x - o[0]) / h) + nx * (Math.round((y - o[1]) / h) + ny * Math.round((z - o[2]) / h));
+    for (let t = 0; t < this.idx.length; t += 3) {
+      const [a, b, c] = [this.idx[t] * 3, this.idx[t + 1] * 3, this.idx[t + 2] * 3];
+      const span = Math.max(Math.hypot(P[a] - P[b], P[a + 1] - P[b + 1], P[a + 2] - P[b + 2]), Math.hypot(P[a] - P[c], P[a + 1] - P[c + 1], P[a + 2] - P[c + 2])), n = Math.min(12, Math.ceil(span / h));
+      for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const u = i / n, w = j / n, k = 1 - u - w; grid[cell(P[a] * k + P[b] * u + P[c] * w, P[a + 1] * k + P[b + 1] * u + P[c + 1] * w, P[a + 2] * k + P[b + 2] * u + P[c + 2] * w)] = 1; }
+    }
+    for (const s of [1, nx, nx * ny]) { const out = new Float32Array(grid.length); for (let i = s; i < grid.length - s; i++) out[i] = grid[i] * 0.5 + (grid[i - s] + grid[i + s]) * 0.25; grid = out; }
+    const at = (x: number, y: number, z: number) => {
+      const fx = (x - o[0]) / h, fy = (y - o[1]) / h, fz = (z - o[2]) / h, i = Math.floor(fx), j = Math.floor(fy), k = Math.floor(fz), u = fx - i, w = fy - j, t = fz - k;
+      let s = 0;
+      for (let c = 0; c < 8; c++) s += (grid[i + (c & 1) + nx * (j + ((c >> 1) & 1) + ny * (k + (c >> 2)))] ?? 0) * (c & 1 ? u : 1 - u) * (c & 2 ? w : 1 - w) * (c & 4 ? t : 1 - t);
+      return s;
+    };
+    const ao = new Float32Array(P.length / 3), N = this.nor;
+    for (let i = 0; i < ao.length; i++) {
+      const j = i * 3, f = (d: number) => at(P[j] + N[j] * d, P[j + 1] + N[j + 1] * d, P[j + 2] + N[j + 2] * d);
+      // Sky light comes from above, so undersides start darker.
+      ao[i] = Math.max(0.12, 1 - Math.max(0, f(0.085) - 0.10) * 1.15 - f(0.16) * 0.75) * (0.80 + 0.20 * N[j + 1]);
+    }
+    return ao;
+  }
+
+  /** With `only`, keeps just the parts lit by that upgrade slot, and with `floor` only those above it. */
+  build(only = 0, floor = -9) {
+    for (let i = 0; i < this.pos.length / 3; i++) {
+      let w = 0;
+      for (let k = i * 4; k < i * 4 + 4; k++) if (ARM.has(this.bone[k])) w += this.weight[k] * (this.bone[k] === B.armR || this.bone[k] === B.foreR || this.bone[k] === B.main ? 1 : -1);
+      this.pos[i * 3] += w * TUCK;
+    }
+    if (only) {
+      const map = new Map<number, number>(), pick = (a: number[], n: number) => { const out: number[] = []; for (const i of map.keys()) for (let k = 0; k < n; k++) out.push(a[i * n + k]); return out; };
+      const keep: number[] = [];
+      for (let t = 0; t < this.idx.length; t += 3) if (Math.round(this.mat[this.idx[t] * 4 + 2]) === only && this.pos[this.idx[t] * 3 + 1] > floor) for (let k = 0; k < 3; k++) { const i = this.idx[t + k]; if (!map.has(i)) map.set(i, map.size); keep.push(map.get(i)!); }
+      [this.pos, this.nor, this.colr, this.mat, this.bone, this.weight, this.idx] = [pick(this.pos, 3), pick(this.nor, 3), pick(this.colr, 3), pick(this.mat, 4), pick(this.bone, 4), pick(this.weight, 4), keep];
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.colr, 3));
-    g.setAttribute('aMat', new THREE.Float32BufferAttribute(this.mat, 3));
+    g.setAttribute('aMat', new THREE.Float32BufferAttribute(this.mat, 4));
+    g.setAttribute('aOpen', new THREE.BufferAttribute(this.occlusion(), 1));
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(this.bone, 4));
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.weight, 4));
     g.setIndex(this.idx);
@@ -97,44 +158,45 @@ export class RigBuilder {
   }
 }
 
-// Shared primitives. Low segment counts keep a full character near 2,000 triangles.
+/** Simple shapes for gems, pommels, loot and the like. */
 export const P = {
   box: new THREE.BoxGeometry(1, 1, 1),
-  ball: new THREE.SphereGeometry(0.5, 12, 9),
-  dome: new THREE.SphereGeometry(0.5, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2),
-  cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 10),
-  taper: new THREE.CylinderGeometry(0.36, 0.5, 1, 10),
-  taperUp: new THREE.CylinderGeometry(0.5, 0.36, 1, 10),
-  cone: new THREE.ConeGeometry(0.5, 1, 8),
+  ball: new THREE.SphereGeometry(0.5, 14, 10),
+  dome: new THREE.SphereGeometry(0.5, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+  cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 12),
+  cone: new THREE.ConeGeometry(0.5, 1, 10),
   spike: new THREE.ConeGeometry(0.5, 1, 4),
   gem: new THREE.OctahedronGeometry(0.5),
-  ring: new THREE.TorusGeometry(0.5, 0.09, 6, 14),
-  arc: new THREE.TorusGeometry(0.5, 0.05, 6, 14, Math.PI),
+  ring: new THREE.TorusGeometry(0.5, 0.09, 6, 18),
 };
 
-// ---------------------------------------------------------------- material
+// ---------------------------------------------------------------- light from the surroundings
 
-export const sharedTime = { value: 0 };
-let envMap: THREE.Texture | null = null;
+const environments = new Map<string, THREE.Texture>();
 
-/** A tiny lit scene baked into an environment map. It is what makes the metal read as metal. */
-export function initEnvironment(renderer: THREE.WebGLRenderer) {
+/** A small lit scene baked into a reflection map. It gives metal something to mirror. */
+export function environment(renderer: THREE.WebGLRenderer, id: string, sky: string, ground: string, moon: string, fire: string) {
+  let t = environments.get(id);
+  if (t) return t;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#0b0c12');
+  scene.add(new THREE.Mesh(new THREE.SphereGeometry(30, 24, 16), new THREE.ShaderMaterial({
+    uniforms: { a: { value: new THREE.Color(sky) }, b: { value: new THREE.Color(ground) } }, side: THREE.BackSide,
+    vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec3 d; uniform vec3 a, b; void main() { float y = normalize(d).y; vec3 c = y > 0.0 ? mix(a * 1.5, a * 0.45, sqrt(y)) : mix(b * 0.9, b * 0.35, sqrt(-y)); gl_FragColor = vec4(c, 1.0); }',
+  })));
   const panel = (color: string, k: number, x: number, y: number, z: number, w: number, h: number) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide }));
     m.position.set(x, y, z);
     m.lookAt(0, 0, 0);
     scene.add(m);
   };
-  panel('#9fb4d8', 5, -2, 6, -3, 5, 4);
-  panel('#ffb066', 6, 5, 1.5, 3, 2.4, 2.4);
-  panel('#ff8a3a', 3, -5, 0.5, 4, 2, 2);
-  panel('#53607a', 1.6, 0, 1, -7, 12, 5);
-  panel('#2a241e', 1, 0, -5, 0, 14, 14);
+  // Cold sky light from behind, two fires low in front. Their edges give armour its hard highlights.
+  panel(moon, 8, -6, 7, -4, 5, 3); panel(moon, 3.4, 3, 8, 2, 7, 1.2); panel(moon, 1.6, 0, 2, -9, 14, 1.6);
+  panel(fire, 13, 8, 1.4, 5, 1.8, 2.6); panel(fire, 9, -7, 0.8, 7, 1.6, 2.2); panel(fire, 5, 7, 1, -7, 1.5, 2);
   const pm = new THREE.PMREMGenerator(renderer);
-  envMap = pm.fromScene(scene, 0.03).texture;
+  environments.set(id, (t = pm.fromScene(scene, 0.02).texture));
   pm.dispose();
+  return t;
 }
 
 export interface RigUniforms {
@@ -144,6 +206,8 @@ export interface RigUniforms {
   uTint: { value: THREE.Color };
 }
 
+const PARS = 'varying vec4 vMat; varying vec3 vRest; varying vec3 vRestN; varying float vOpen; varying mat3 vFrame;';
+
 export function rigMaterial(): { mat: THREE.MeshStandardMaterial; u: RigUniforms } {
   const u: RigUniforms = {
     uGlow: { value: new THREE.Vector3() },
@@ -151,72 +215,87 @@ export function rigMaterial(): { mat: THREE.MeshStandardMaterial; u: RigUniforms
     uFlash: { value: 0 },
     uTint: { value: new THREE.Color(0, 0, 0) },
   };
-  const mat = new THREE.MeshStandardMaterial({ map: tex.grime(), vertexColors: true, envMap, envMapIntensity: 1.1 });
-  mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, u, { uTime: sharedTime });
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aMat;\nvarying vec3 vMat;\nvarying vec3 vRest;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat;\nvRest = position;');
-    s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>
-        varying vec3 vMat;
-        varying vec3 vRest;
-        uniform float uTime;
-        uniform vec3 uGlow;
-        uniform vec3 uGlowCol[3];
-        uniform float uFlash;
-        uniform vec3 uTint;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.95, 0.36, vMat.x);')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.x * 0.85;')
-      .replace('#include <emissivemap_fragment>', `
-        totalEmissiveRadiance += vColor.rgb * vMat.y * 2.4;
-        float rim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0);
-        if (vMat.z > 0.5) {
-          float lvl = vMat.z < 1.5 ? uGlow.x : vMat.z < 2.5 ? uGlow.y : uGlow.z;
-          vec3 gc = vMat.z < 1.5 ? uGlowCol[0] : vMat.z < 2.5 ? uGlowCol[1] : uGlowCol[2];
-          if (lvl > 6.5) {
-            // +7 and +8: a bright band slides over the metal.
-            float band = smoothstep(0.72, 1.0, sin(vRest.y * 4.5 + vRest.z * 3.5 + vRest.x * 2.0 - uTime * 2.4));
-            float sheen = lvl > 8.5 ? 0.34 : lvl > 7.5 ? 0.55 : 0.36;
-            totalEmissiveRadiance += gc * (rim * sheen * 1.3 + band * sheen);
-            if (lvl > 8.5) {
-              // +9 and up: the piece itself burns, and breathes.
-              float pulse = 0.62 + 0.38 * sin(uTime * 4.2 + vRest.y * 2.0);
-              float heat = 0.3 + (lvl - 9.0) * 0.14;
-              // Weighted by surface and facing, so plates and folds stay readable inside the glow.
-              float form = (0.35 + 1.5 * dot(diffuseColor.rgb, vec3(0.33))) * (0.6 + 0.4 * normal.y);
-              totalEmissiveRadiance += gc * pulse * (heat * form + rim * 0.95);
-            }
+  const mat = lit(new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: 1.5 }), 'rig', {
+    uniforms: { ...u, uSkin: { value: skinLayers() } },
+    vPars: `attribute vec4 aMat; attribute float aOpen; ${PARS}`,
+    vBegin: 'vMat = aMat; vRest = position; vRestN = normal; vOpen = aOpen;',
+    // The rest pose carries the texture, and this frame turns its relief with the bones.
+    vNormal: `#ifdef USE_SKINNING
+        vFrame = normalMatrix * mat3(skinMatrix);
+      #else
+        vFrame = normalMatrix;
+      #endif`,
+    fPars: `precision mediump sampler2DArray;
+      ${PARS}
+      uniform sampler2DArray uSkin; uniform vec3 uGlow; uniform vec3 uGlowCol[3]; uniform float uFlash; uniform vec3 uTint;
+      vec3 sRel; vec2 sTone;`,
+    map: `{
+        vec3 n = normalize(vRestN), w = pow(abs(n), vec3(5.0)); w /= w.x + w.y + w.z;
+        float layer = floor(vMat.w + 0.5); vec3 p = vRest * (layer == 1.0 ? 1.9 : layer == 4.0 ? 3.0 : layer == 7.0 ? 2.6 : layer == 3.0 ? 4.0 : 4.6);
+        vec4 x = texture(uSkin, vec3(p.zy, layer)), y = texture(uSkin, vec3(p.xz, layer)), z = texture(uSkin, vec3(p.xy, layer));
+        vec2 a = x.xy * 2.0 - 1.0, b = y.xy * 2.0 - 1.0, c = z.xy * 2.0 - 1.0;
+        sRel = normalize(n + (vec3(0.0, a.y, a.x) * w.x + vec3(b.x, 0.0, b.y) * w.y + vec3(c.xy, 0.0) * w.z) * (layer == 3.0 ? 0.35 : 0.85));
+        sTone = x.zw * w.x + y.zw * w.y + z.zw * w.z; sTone.x *= 1.43;
+        diffuseColor.rgb *= sTone.x;
+      }`,
+    rough: 'float roughnessFactor = clamp(sTone.y, 0.12, 1.0);',
+    metal: 'float metalnessFactor = vMat.x;',
+    normal: 'normal = normalize(vFrame * sRel);',
+    emissive: `
+      vec3 eye = normalize(vViewPosition);
+      float rim = pow(1.0 - clamp(dot(normal, eye), 0.0, 1.0), 2.6);
+      totalEmissiveRadiance += vColor.rgb * vMat.y * 3.2;
+      // A thread of moonlight along every outline keeps figures clear of the dark behind them.
+      totalEmissiveRadiance += vec3(0.30, 0.38, 0.55) * rim * (0.10 + 0.25 * max(0.0, (vec4(normal, 0.0) * viewMatrix).y)) * vOpen;
+      if (vMat.z > 0.5) {
+        float lvl = vMat.z < 1.5 ? uGlow.x : vMat.z < 2.5 ? uGlow.y : uGlow.z;
+        vec3 gc = vMat.z < 1.5 ? uGlowCol[0] : vMat.z < 2.5 ? uGlowCol[1] : uGlowCol[2];
+        if (lvl > 6.5) {
+          // +7 and +8: the metal turns to cold chrome, and a gleam runs over it.
+          float band = smoothstep(0.86, 1.0, sin(vRest.y * 4.2 + vRest.z * 2.6 + vRest.x * 1.7 - uTime * 1.9));
+          float s = lvl > 8.5 ? 0.45 : lvl > 7.5 ? 1.0 : 0.62;
+          roughnessFactor *= 0.62;
+          totalEmissiveRadiance += gc * s * (rim * 0.42 + band * (0.10 + 0.4 * sTone.x * sTone.x) + 0.03 * sTone.x);
+          if (lvl > 8.5) {
+            // +9 and up: heat drifts through the piece, brightest at its edges, and breathes.
+            vec2 q = vec2(vRest.x + vRest.z * 0.8, vRest.y - uTime * 0.13) * vec2(1.0, 0.75);
+            float n = texture2D(uNoise, q).r, flow = smoothstep(0.42, 0.78, n), pulse = 0.74 + 0.26 * sin(uTime * 3.4 + vRest.y * 2.2);
+            float vein = smoothstep(0.045, 0.0, abs(texture2D(uNoise, q * 1.7 + 0.4).g - 0.5));
+            float heat = 0.62 + (lvl - 9.0) * 0.26;
+            totalEmissiveRadiance += gc * pulse * heat * (rim * 1.45 + flow * 0.34 + vein * 0.30 * vOpen + 0.05);
           }
         }
-        totalEmissiveRadiance += uTint * (0.25 + rim) + vec3(uFlash) * (0.35 + rim * 0.6);`);
-  };
-  mat.customProgramCacheKey = () => 'rig';
+      }
+      totalEmissiveRadiance += uTint * (0.16 + rim * 1.6) + vec3(1.0, 0.86, 0.74) * uFlash * (0.22 + rim * 1.3);`,
+    ao: `{ float open = vOpen; reflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= mix(open, 1.0, 0.25); reflectedLight.directDiffuse *= mix(0.42, 1.0, open); reflectedLight.directSpecular *= open; }`,
+  });
   return { mat, u };
 }
 
 /** Colour of an upgraded piece. Cold steel, then gold, then ember, then the violet-white of +11. */
 export function glowColor(level: number, out = new THREE.Color()) {
-  return out.set(level >= 11 ? '#d58bff' : level === 10 ? '#ff5a24' : level === 9 ? '#ffb02e' : '#7fa8ff');
+  return out.set(level >= 11 ? '#b45cff' : level === 10 ? '#ff4214' : level === 9 ? '#ffa01e' : '#7fa8ff');
+}
+
+function skeleton() {
+  const bones = BONES.map(() => new THREE.Bone());
+  BONES.forEach(([p, x, y, z], i) => {
+    const b = bones[i];
+    if (p < 0) return b.position.set(x, y, z);
+    const [, px, py, pz] = BONES[p];
+    b.position.set(x - px, y - py, z - pz);
+    bones[p].add(b);
+  });
+  return bones;
 }
 
 export class Rig {
   mesh: THREE.SkinnedMesh;
-  bones: THREE.Bone[];
+  bones = skeleton();
   u: RigUniforms;
   constructor(geometry: THREE.BufferGeometry) {
     const { mat, u } = rigMaterial();
     this.u = u;
-    this.bones = BONES.map(() => new THREE.Bone());
-    BONES.forEach(([p, x, y, z], i) => {
-      const b = this.bones[i];
-      if (p < 0) b.position.set(x, y, z);
-      else {
-        const [, px, py, pz] = BONES[p];
-        b.position.set(x - px, y - py, z - pz);
-        this.bones[p].add(b);
-      }
-    });
     this.mesh = new THREE.SkinnedMesh(geometry, mat);
     this.mesh.add(this.bones[0]);
     this.mesh.updateMatrixWorld(true);
@@ -235,4 +314,25 @@ export class Rig {
     (this.mesh.material as THREE.Material).dispose();
     this.mesh.skeleton.dispose();
   }
+}
+
+/** Freezes a character in a pose as plain geometry, for statues and item pictures. */
+export function posed(geometry: THREE.BufferGeometry, pose: 'guard') {
+  const bones = skeleton(), mesh = new THREE.SkinnedMesh(geometry);
+  mesh.add(bones[0]);
+  mesh.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton(bones), new THREE.Matrix4());
+  if (pose === 'guard') {
+    bones[B.armR].rotation.set(-0.42, 0, 0.42); bones[B.foreR].rotation.set(-0.95, 0, 0.72);
+    bones[B.armL].rotation.set(-0.42, 0, -0.42); bones[B.foreL].rotation.set(-0.95, 0, -0.72);
+    bones[B.main].rotation.set(2.94, 0, 0.3); bones[B.head].rotation.set(0.14, 0, 0);
+    bones[B.legL].rotation.set(0, 0, 0.09); bones[B.legR].rotation.set(0, 0, -0.09);
+  }
+  mesh.updateMatrixWorld(true);
+  const g = new THREE.BufferGeometry(), p = geometry.attributes.position, out = new Float32Array(p.count * 3), a = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) mesh.applyBoneTransform(i, a.fromBufferAttribute(p, i)).toArray(out, i * 3);
+  g.setAttribute('position', new THREE.BufferAttribute(out, 3));
+  g.setIndex(geometry.index);
+  g.computeVertexNormals();
+  return g;
 }

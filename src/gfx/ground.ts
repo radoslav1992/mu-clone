@@ -1,0 +1,231 @@
+import * as THREE from 'three';
+import { pathDistance, type PropKind, type Zone, type ZoneId } from '../../shared/world';
+import { lit, world, type Fire } from './shading';
+import { surface, type SurfaceId } from './surfaces';
+import { fbm } from './textures';
+
+/** How far each prop's footprint reaches, for the soft dark contact it leaves on the ground. */
+const FOOT: Partial<Record<PropKind, number>> = { tree: 0.42, pine: 0.3, rock: 0.85, column: 0.8, grave: 0.45, brazier: 0.4, statue: 3.1, pillar: 1.35, crate: 0.95, well: 1.65 };
+
+/** Red: worn path. Green: large-scale tone. Blue: light that reaches the ground past nearby props. */
+function groundMask(zone: Zone) {
+  const size = 512, extent = zone.half * 2 + 40, px = size / extent;
+  const data = new Uint8Array(size * size * 4), shade = new Float32Array(size * size).fill(1);
+  const splat = (x: number, z: number, reach: number, dist: (x: number, z: number) => number, soft: number, k: number) => {
+    const c = (w: number) => (w / extent + 0.5) * size;
+    for (let j = Math.max(0, Math.floor(c(z) - reach * px)); j < Math.min(size, c(z) + reach * px); j++) {
+      for (let i = Math.max(0, Math.floor(c(x) - reach * px)); i < Math.min(size, c(x) + reach * px); i++) {
+        const d = Math.max(0, dist(((i + 0.5) / size - 0.5) * extent, ((j + 0.5) / size - 0.5) * extent));
+        shade[j * size + i] *= 1 - k * Math.exp(-d / soft);
+      }
+    }
+  };
+  for (const c of zone.circles) { const r = (FOOT[c.prop] ?? c.r) * c.s; splat(c.x, c.z, r + 2.2, (x, z) => Math.hypot(x - c.x, z - c.z) - r, 0.42, 0.72); }
+  for (const b of zone.boxes) splat(b.x, b.z, Math.max(b.hw, b.hd) + 4, (x, z) => Math.hypot(Math.max(0, Math.abs(x - b.x) - b.hw + 0.3), Math.max(0, Math.abs(z - b.z) - b.hd + 0.3)), 0.95, 0.72);
+  const n = fbm(7, zone.id.length * 13, 4);
+  for (let y = 0, i = 0; y < size; y++) {
+    for (let x = 0; x < size; x++, i++) {
+      const wx = ((x + 0.5) / size - 0.5) * extent, wz = ((y + 0.5) / size - 0.5) * extent;
+      let p = 1 - Math.min(1, Math.max(0, (pathDistance(zone, wx, wz) - 1) / 2.6));
+      if (zone.id === 'haven') {
+        p = Math.max(p, 1 - Math.min(1, Math.max(0, (Math.hypot(wx, wz) - 7.2) / 1.4)));
+        shade[i] *= 1 - 0.6 * Math.exp(-Math.max(0, zone.half + 0.4 - Math.max(Math.abs(wx), Math.abs(wz))) / 1.1);
+      }
+      for (const camp of zone.camps) p = Math.max(p, 0.8 - Math.min(1, Math.hypot(wx - camp.x, wz - camp.z) / (camp.r * 1.35)));
+      data.set([p * 255, n(x / size, y / size) * 255, shade[i] * 255, 255], i * 4);
+    }
+  }
+  const t = new THREE.DataTexture(data, size, size);
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return { mask: t, extent };
+}
+
+const FLOOR: Record<ZoneId, { a: SurfaceId; b: SurfaceId; sa: number; sb: number; wet: number; gain: number; ember: number }> = {
+  haven: { a: 'cobble', b: 'flag', sa: 0.15, sb: 0.165, wet: 0.24, gain: 0.74, ember: 0 },
+  ashen: { a: 'ash', b: 'dirt', sa: 0.24, sb: 0.21, wet: 0.05, gain: 1.05, ember: 0 },
+  spire: { a: 'crimson', b: 'crimson', sa: 0.165, sb: 0.165, wet: 0.12, gain: 0.8, ember: 1 },
+};
+
+export function ground(zone: Zone) {
+  const f = FLOOR[zone.id], A = surface(f.a), B = surface(f.b), { mask, extent } = groundMask(zone);
+  const m = lit(new THREE.MeshStandardMaterial(), 'ground', {
+    uniforms: { aA: { value: A.a }, aB: { value: A.b }, bA: { value: B.a }, bB: { value: B.b }, uMask: { value: mask }, uS: { value: new THREE.Vector4(f.sa, f.sb, extent, f.wet) }, uEmber: { value: f.ember }, uGain: { value: f.gain }, uWarp: { value: zone.id === 'ashen' ? 8 : 1.2 } },
+    fPars: 'uniform sampler2D aA, aB, bA, bB, uMask;\nuniform vec4 uS;\nuniform float uEmber, uWarp, uGain;\nvec4 gA, gB, gM; float gWet, gPool;',
+    // The two materials meet stone by stone, wherever one stands taller than the other.
+    map: `vec2 wp = vWorldP.xz; gM = texture2D(uMask, wp / uS.z + 0.5);
+      gM.r = texture2D(uMask, (wp + (texture2D(uNoise, wp * 0.11).rg - 0.5) * uWarp) / uS.z + 0.5).r;
+      vec4 mac = texture2D(uNoise, wp * 0.017), mid = texture2D(uNoise, wp * 0.083 + 0.31);
+      vec4 a0 = texture2D(aA, wp * uS.x), b0 = texture2D(bA, wp * uS.y);
+      float gk = smoothstep(0.42, 0.58, gM.r + (b0.a - a0.a) * 0.32 + (mid.r - 0.5) * 0.25);
+      gA = mix(a0, b0, gk); gB = mix(texture2D(aB, wp * uS.x), texture2D(bB, wp * uS.y), gk);
+      gA.rgb *= mix(0.62, 1.34, gM.g) * mix(0.72, 1.28, mid.g) * mix(0.8, 1.2, mac.b);
+      float low = mac.r * 0.75 + mid.r * 0.45 - gA.a * 0.42 + uS.w * 0.5;
+      gWet = smoothstep(0.60, 0.95, low); gPool = smoothstep(0.78, 0.86, low) * step(0.2, uS.w);
+      diffuseColor.rgb = gA.rgb * uGain * mix(1.0, 0.56, gWet) * mix(1.0, 0.7, gPool);`,
+    rough: 'float roughnessFactor = mix(mix(gB.b, gB.b * 0.72, gWet), 0.09, gPool);',
+    metal: 'float metalnessFactor = 0.0;',
+    normal: `{ vec2 q = (gB.xy * 2.0 - 1.0) * mix(1.0, 0.04, gPool);
+      vec2 rip = (texture2D(uNoise, wp * 0.55 + uTime * 0.021).rg - texture2D(uNoise, wp * 0.55 + vec2(0.03, 0.0) - uTime * 0.017).rg) * gPool * 0.16;
+      normal = normalize((viewMatrix * vec4(normalize(vec3(q.x + rip.x, 1.0, q.y + rip.y)), 0.0)).xyz); }`,
+    emissive: `if (uEmber > 0.0) {
+        float heat = smoothstep(0.34, 0.02, gA.a) * smoothstep(0.42, 0.74, texture2D(uNoise, wp * 0.043 + vec2(uTime * 0.006, 0.0)).r + 0.16 * sin(uTime * 0.9 + wp.x * 0.35));
+        totalEmissiveRadiance += mix(vec3(0.42, 0.03, 0.01), vec3(1.9, 0.36, 0.06), heat * heat) * heat;
+      }`,
+    ao: 'reflectedLight.indirectDiffuse *= gB.a * gM.b; reflectedLight.indirectSpecular *= mix(gB.a * gB.a, 0.8, gPool) * gM.b; reflectedLight.directDiffuse *= mix(0.55, 1.0, gB.a) * mix(0.45, 1.0, gM.b);',
+  });
+  const g = zone.shape === 'circle' ? new THREE.CircleGeometry(zone.half + 1, 96) : new THREE.PlaneGeometry(zone.half * 2 + 60, zone.half * 2 + 60);
+  const mesh = new THREE.Mesh(g.rotateX(-Math.PI / 2), m);
+  mesh.receiveShadow = true;
+  // Drawn after everything standing on it, so hidden ground is never shaded.
+  mesh.renderOrder = 1;
+  return mesh;
+}
+
+/** Rippling water that mirrors the sky and the braziers. */
+export function water(radius: number, inner: number) {
+  const m = lit(new THREE.MeshStandardMaterial({ color: '#0a1a22' }), 'water', {
+    rough: 'float roughnessFactor = 0.06;', metal: 'float metalnessFactor = 0.0;',
+    normal: `{ vec2 w = vWorldP.xz; float t = uTime * 0.05;
+      vec2 q = texture2D(uNoise, w * 0.30 + t).rg - texture2D(uNoise, w * 0.30 + vec2(0.02, 0.013) + t).rg + texture2D(uNoise, w * 0.61 - t * 1.4).gb - texture2D(uNoise, w * 0.61 + vec2(0.013, 0.02) - t * 1.4).gb;
+      normal = normalize((viewMatrix * vec4(normalize(vec3(q.x * 1.6, 1.0, q.y * 1.6)), 0.0)).xyz); }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.RingGeometry(inner, radius, 40).rotateX(-Math.PI / 2), m);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+const VERT_WORLD = 'varying vec3 vP; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
+
+/** Knee-high mist, drifting. Follows the camera target, so one quad covers any zone. */
+export function mist(color: string, density: number) {
+  const m = new THREE.ShaderMaterial({
+    uniforms: { ...world, c: { value: new THREE.Color(color) }, d: { value: density } },
+    vertexShader: VERT_WORLD,
+    fragmentShader: `varying vec3 vP; uniform sampler2D uNoise, uBounce; uniform float uTime, uBounceExt, d; uniform vec3 c;
+      void main() {
+        vec2 w = vP.xz; float a = texture2D(uNoise, w * 0.021 + uTime * vec2(0.0042, 0.0019)).r, b = texture2D(uNoise, w * 0.052 - uTime * vec2(0.0051, -0.0033)).g;
+        float k = smoothstep(0.42, 0.85, a * 0.62 + b * 0.5) * d;
+        vec3 l = c + texture2D(uBounce, w / uBounceExt + 0.5).rgb * 0.10;
+        gl_FragColor = vec4(l, k);
+#include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), m);
+  mesh.position.y = 0.55;
+  mesh.renderOrder = 3;
+  return mesh;
+}
+
+/** The molten sea far beneath the Spire. */
+export function lava() {
+  const m = new THREE.ShaderMaterial({
+    uniforms: { ...world },
+    vertexShader: VERT_WORLD,
+    fragmentShader: `varying vec3 vP; uniform sampler2D uNoise; uniform float uTime;
+      void main() {
+        vec2 w = vP.xz * 0.011; vec2 q = texture2D(uNoise, w * 0.7 + uTime * 0.0021).rg - 0.5;
+        float a = texture2D(uNoise, w + q * 0.24 + uTime * 0.0016).b, b = texture2D(uNoise, w * 2.7 - q * 0.3 - uTime * 0.0027).b;
+        float h = smoothstep(0.34, 0.82, a * 0.7 + b * 0.35);
+        vec3 c = mix(vec3(0.020, 0.004, 0.004), vec3(0.75, 0.055, 0.012), h) + vec3(2.4, 0.75, 0.16) * pow(h, 7.0);
+        gl_FragColor = vec4(c * smoothstep(110.0, 26.0, length(vP.xz - cameraPosition.xz)), 1.0);
+#include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(260, 260).rotateX(-Math.PI / 2), m);
+  mesh.position.y = -19;
+  return mesh;
+}
+
+/** Real flames instead of round sprites: camera-facing sheets shaped by scrolling noise. */
+export function flames(fires: Fire[], tint: string) {
+  const g = new THREE.PlaneGeometry(2, 1, 1, 1).translate(0, 0.5, 0), n = fires.length * 2;
+  const m = new THREE.ShaderMaterial({
+    uniforms: { ...world, hot: { value: new THREE.Color('#ffe2a0') } },
+    vertexShader: `varying vec2 vUv; varying float vSeed; varying vec3 vCol;
+      void main() {
+        vUv = uv; vSeed = instanceMatrix[1][0]; vCol = instanceColor;
+        vec3 o = instanceMatrix[3].xyz; vec3 side = normalize(vec3(viewMatrix[0][0], 0.0, viewMatrix[2][0]));
+        vec3 up = normalize(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]) * 0.6 + vec3(0.0, 0.8, 0.0));
+        gl_Position = projectionMatrix * viewMatrix * vec4(o + side * position.x * instanceMatrix[0][0] + up * position.y * instanceMatrix[1][1], 1.0);
+      }`,
+    fragmentShader: `varying vec2 vUv; varying float vSeed; varying vec3 vCol; uniform sampler2D uNoise; uniform float uTime; uniform vec3 hot;
+      void main() {
+        float y = vUv.y, x = vUv.x * 2.0 - 1.0, t = uTime * 0.62 + vSeed;
+        float a = texture2D(uNoise, vec2(vUv.x * 0.34 + vSeed, y * 0.42 - t)).r, b = texture2D(uNoise, vec2(vUv.x * 0.7 - vSeed, y * 0.8 - t * 1.75)).g;
+        x += (a - 0.5) * 1.5 * y + (b - 0.5) * 0.5 * y;
+        float w = 0.60 * sqrt(max(0.0, 1.0 - y)) * smoothstep(-0.12, 0.16, y) + 0.02;
+        float f = smoothstep(w, w * 0.12, abs(x)) * smoothstep(1.0, 0.25, y + (b - 0.5) * 0.9) * smoothstep(0.0, 0.05, y);
+        vec3 c = mix(vCol * vec3(1.0, 0.42, 0.18), mix(vCol, hot, 0.45), smoothstep(0.2, 0.85, f)) * f * (1.1 + f * 3.2);
+        gl_FragColor = vec4(c, 1.0);
+#include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.InstancedMesh(g, m, n), mat = new THREE.Matrix4(), c = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const f = fires[i >> 1], s = f.size, back = i & 1;
+    mat.makeScale((back ? 0.62 : 0.46) * s, (back ? 1.35 : 1.75) * s, 1);
+    mat.elements[4] = i * 0.37;
+    mat.setPosition(f.x, f.y - 0.08 * s, f.z);
+    mesh.setMatrixAt(i, mat);
+    mesh.setColorAt(i, c.set(f.color ?? tint));
+  }
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 4;
+  return mesh;
+}
+
+/** Moon, broken cloud and stars. Only the title and hero screens look high enough to see it. */
+export function sky(low: string, high: string, moon: string) {
+  const m = new THREE.ShaderMaterial({
+    uniforms: { ...world, a: { value: new THREE.Color(low) }, b: { value: new THREE.Color(high) }, c: { value: new THREE.Color(moon) } },
+    vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position.z = gl_Position.w * 0.99999; }',
+    fragmentShader: `varying vec3 vD; uniform vec3 a, b, c; uniform sampler2D uNoise; uniform float uTime;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      void main() {
+        vec3 d = normalize(vD); float h = max(d.y, 0.0); vec2 q = d.xz / (h + 0.28);
+        float n = texture2D(uNoise, q * 0.10 + uTime * 0.0009).r * 0.65 + texture2D(uNoise, q * 0.27 - uTime * 0.0013).g * 0.42, cloud = smoothstep(0.42, 0.78, n);
+        vec3 col = mix(a, b, smoothstep(0.0, 0.5, h)); vec3 L = normalize(vec3(-0.80, 0.42, -0.38)); float s = dot(d, L);
+        vec2 g = floor(q * 110.0); float st = hash(g); col += step(0.988, st) * smoothstep(0.16, 0.02, length(fract(q * 110.0) - 0.5)) * (st - 0.98) * 70.0 * (1.0 - cloud) * smoothstep(0.05, 0.3, h);
+        vec3 pit = vec3(texture2D(uNoise, d.zy * 2.6).b);
+        col += c * smoothstep(0.9975, 0.9981, s) * (0.65 + 0.7 * pit) * 2.0 * (1.0 - cloud * 0.8);
+        col = mix(col, mix(a, c * 0.10, 0.4) + c * pow(max(s, 0.0), 24.0) * 0.45, cloud * smoothstep(0.02, 0.22, h) * 0.8);
+        col += c * (pow(max(s, 0.0), 220.0) * 0.5 + pow(max(s, 0.0), 18.0) * 0.07);
+        gl_FragColor = vec4(col, 1.0);
+#include <colorspace_fragment>
+      }`,
+    side: THREE.BackSide, depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), m);
+  mesh.frustumCulled = false;
+  // Pinned to the far plane and drawn last of the solid things, so only visible sky is shaded.
+  mesh.renderOrder = 1;
+  return mesh;
+}
+
+/** Soft dark discs under everyone's feet, drawn in one call. Cast shadows alone leave people floating. */
+export class Contacts {
+  mesh: THREE.InstancedMesh;
+  private n = 0;
+  private m = new THREE.Matrix4();
+  constructor(private max: number) {
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'varying vec2 vUv; void main() { float r = length(vUv * 2.0 - 1.0); gl_FragColor = vec4(0.0, 0.0, 0.0, pow(max(0.0, 1.0 - r), 1.6) * 0.72); }',
+      transparent: true, depthWrite: false,
+    });
+    this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, max);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 1;
+  }
+  begin() { this.n = 0; }
+  put(x: number, z: number, size: number) {
+    if (this.n >= this.max) return;
+    this.m.makeScale(size, 1, size).setPosition(x, 0.025, z);
+    this.mesh.setMatrixAt(this.n++, this.m);
+  }
+  end() { this.mesh.count = this.n; this.mesh.instanceMatrix.needsUpdate = true; }
+}
+
