@@ -65,6 +65,9 @@ export class Game {
   private lobby: { actors: Actor[]; count: number } = { actors: [], count: 0 };
   private focus = new THREE.Vector3();
   private shake = 0;
+  /** Pixels covered by an open window. The view slides over so the hero stays in the middle of what is left. */
+  dock = 0;
+  private slid = 0;
 
   // Local prediction.
   private pos = { x: 0, z: 0 };
@@ -211,6 +214,8 @@ export class Game {
 
   private get me() { return this.actors.get(this.meId) ?? null; }
   get self() { return this.me; }
+  /** Map coordinates counted from the far corner, the way players tell each other where to meet. */
+  get where() { const half = ZONES[store.zone].half; return { x: Math.round(this.pos.x + half), z: Math.round(this.pos.z + half) }; }
 
   private receive(m: ServerMsg) {
     switch (m.t) {
@@ -821,6 +826,9 @@ export class Game {
       this.camera.position.set(this.focus.x + 9.1 * s + sx, 13.6 * s + sy, this.focus.z + 9.1 * s - sx);
       this.camera.lookAt(this.focus.x + sx, 0.9 + sy, this.focus.z - sx);
     }
+    const w = innerWidth, h = innerHeight, want = this.mode === 'zone' ? this.dock / 2 : 0, was = this.slid;
+    this.slid = Math.abs(want - was) < 0.5 ? want : was + (want - was) * Math.min(1, dt * 14);
+    if (this.slid) this.camera.setViewOffset(w, h, this.slid, 0, w, h); else if (was) this.camera.clearViewOffset();
     // Shadow frustum moves in whole texels, which stops edges from crawling.
     const texel = 42 / this.sun.shadow.mapSize.x, fx = Math.round(this.focus.x / texel) * texel, fz = Math.round(this.focus.z / texel) * texel;
     this.sun.target.position.set(fx, 0, fz);

@@ -25,6 +25,7 @@ const hud: Hud = new Hud(game, (w) => windows.open(w));
 const windows = new Windows({
   toast: (t, tone) => hud.toast(t, tone),
   characterSelect: () => void toCharacters(),
+  dock: (px) => { document.documentElement.style.setProperty('--dock', `${px}px`); game.dock = px; },
   signOut: async () => {
     await api.logout().catch(() => null);
     leaveGame();

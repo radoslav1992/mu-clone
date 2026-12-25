@@ -3,7 +3,7 @@ import { expToNext } from '../../shared/formulas';
 import { ZONES, spireWindow } from '../../shared/world';
 import type { Game, Interactable } from '../game';
 import { isTouch, store } from '../state';
-import { clock, h, num } from './dom';
+import { clock, h, num, press } from './dom';
 import { icon } from './icons';
 import type { WinId } from './windows';
 
@@ -23,6 +23,7 @@ export class Hud {
   private gold = h('span');
   private shards = h('span');
   private zone = h('b');
+  private coords = h('span', { class: 'coords' });
   private spire = h('div', { class: 'spire', role: 'status' });
   private prompt = h('div', { class: 'prompt' });
   /** Mounted above the windows, so messages stay visible while one is open. */
@@ -50,18 +51,21 @@ export class Hud {
     const loot = slot('act loot', 'loot', 'Pick up loot', 'Space', () => game.loot());
     const attack = slot('strike', 'attack', 'Attack nearest enemy', '', () => game.attackNearest());
 
-    const nav = (w: WinId, id: string, label: string, key: string) => h('button', { class: 'nav', 'aria-label': label, title: isTouch ? null : `${label} (${key})`, onclick: () => open(w) }, img(id), h('span', null, label));
+    // On a desktop the window buttons sit in the bottom bar. On a phone the thumbs own that corner, so they go to the top.
+    const nav = (w: WinId, id: string, label: string, key: string) => press(isTouch
+      ? h('button', { class: 'nav', 'aria-label': label }, img(id))
+      : h('button', { class: 'slot win-btn', 'aria-label': label, title: `${label} (${key})` }, img(id), h('span', { class: 'cap' }, label), h('kbd', null, key)), () => open(w));
     this.heroBtn = nav('hero', 'hero', 'Hero', 'C');
+    const doors = [this.heroBtn, nav('bag', 'bag', 'Bag', 'V'), nav('menu', 'menu', 'Menu', 'Esc')];
 
     this.root = h('div', { id: 'hud', hidden: true },
-      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, this.zone, h('div', { class: 'purse' }, img('gold'), this.gold)), this.spire),
+      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, h('div', { class: 'place' }, this.zone, this.coords), h('div', { class: 'purse' }, img('gold'), this.gold)), this.spire),
       h('nav', { class: 'top-right', 'aria-label': 'Windows' },
-        h('button', { class: 'nav shards', 'aria-label': 'Astral shop', title: isTouch ? null : 'Astral shop (B)', onclick: () => open('astral') }, img('shard'), this.shards),
-        nav('bag', 'bag', 'Bag', 'I'), this.heroBtn, nav('menu', 'menu', 'Menu', 'Esc')),
+        press(h('button', { class: 'nav shards', 'aria-label': 'Astral shop', title: isTouch ? null : 'Astral shop (B)' }, img('shard'), this.shards), () => open('astral')), isTouch && doors),
       this.banner, this.prompt,
       h('div', { class: 'console' },
         this.hp.el,
-        h('div', { class: 'deck' }, h('div', { class: 'slots' }, this.skills, h('u'), this.hpPot, this.mpPot, h('u'), this.auto, loot, isTouch && attack), h('div', { class: 'exp' }, this.level, h('div', { class: 'track' }, this.exp), this.expText)),
+        h('div', { class: 'deck' }, h('div', { class: 'slots' }, this.hpPot, this.mpPot, h('u'), this.skills, h('u'), this.auto, loot, isTouch ? attack : [h('u'), doors]), h('div', { class: 'exp' }, this.level, h('div', { class: 'track' }, this.exp), this.expText)),
         this.mp.el),
       this.death);
 
@@ -125,6 +129,8 @@ export class Hud {
       const t = left > 950 ? String(Math.ceil(left / 1000)) : '', n = b.querySelector('.n')!;
       if (n.textContent !== t) n.textContent = t;
     });
+    const { x, z } = this.game.where, at = `${x}, ${z}`;
+    if (this.coords.textContent !== at) this.coords.textContent = at;
     if (this.deathAt) this.death.querySelector('span')!.textContent = `Rising in ${Math.max(1, Math.ceil((this.deathAt - now) / 1000))}`;
   }
 
@@ -153,7 +159,7 @@ export class Hud {
     this.prompt.replaceChildren();
     if (!i) return;
     const label = i.kind === 'npc' ? `Talk to ${i.npc.name}` : `Enter ${ZONES[i.portal.to].name}`;
-    this.prompt.append(h('button', { class: 'btn gold', onclick: () => this.game.interact(i) }, label));
+    this.prompt.append(press(h('button', { class: 'btn gold' }, label), () => this.game.interact(i)));
   }
 
   toast(text: string, tone: 'good' | 'bad' | 'rare' = 'good') {
