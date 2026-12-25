@@ -4,7 +4,7 @@ import {
 import { derive, mobStats, type Derived, type Gear, type MobStats } from '../shared/formulas';
 import { F, type Appearance, type DropView, type HeroSpawn, type Me, type MobSpawn, type Personal, type Update } from '../shared/protocol';
 import type { Vec } from '../shared/world';
-import { appearance, gearFrom, type CharacterRow } from './characters';
+import { appearance, bagRows, gearFrom, type CharacterRow } from './characters';
 
 export interface Pending { gold: number; hpPot: number; mpPot: number; pts: number }
 const noPending = (): Pending => ({ gold: 0, hpPot: 0, mpPot: 0, pts: 0 });
@@ -54,7 +54,7 @@ export class Hero extends Body {
   pts = 0;
   hpPot = 0;
   mpPot = 0;
-  bagRows = 4;
+  bagRows = 0;
   vipUntil = 0;
 
   goal: Vec | null = null;
@@ -76,7 +76,9 @@ export class Hero extends Body {
   auto = false;
   anchor: Vec | null = null;
   autoPausedUntil = 0;
+  /** Until then, anything at least as large as `noRoomFor` squares is left on the ground. */
   bagFullUntil = 0;
+  noRoomFor = 0;
   petAt = 0;
 
   // Bot patrol state.
@@ -107,7 +109,8 @@ export class Hero extends Body {
     this.pts = row.stat_points + this.pend.pts;
     this.hpPot = Math.max(0, row.hp_potions - this.pend.hpPot);
     this.mpPot = Math.max(0, row.mp_potions - this.pend.mpPot);
-    this.bagRows = row.bag_rows;
+    this.bagRows = bagRows(row);
+    this.bagFullUntil = 0; // The bag may have changed, so everything is worth another try.
     this.vipUntil = vipUntil;
     this.gear = gearFrom(equips);
     this.look = appearance(row, this.gear);

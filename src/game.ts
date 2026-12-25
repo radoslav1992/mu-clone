@@ -219,6 +219,8 @@ export class Game {
 
   private get me() { return this.actors.get(this.meId) ?? null; }
   get self() { return this.me; }
+  /** Loot on the ground that this hero may have. */
+  get spoils() { return [...this.drops.values()].filter((d) => d.o === this.meId); }
   /** Map coordinates counted from the far corner, the way players tell each other where to meet. */
   get where() { const half = ZONES[store.zone].half; return { x: Math.round(this.pos.x + half), z: Math.round(this.pos.z + half) }; }
 

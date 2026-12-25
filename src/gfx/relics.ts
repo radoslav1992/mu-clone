@@ -95,30 +95,54 @@ function shoot(o: THREE.Object3D, w: number, h: number, half: number, glow = fal
 }
 
 /** Puts a dark outline and a soft shadow behind a picture so it reads on any tile. */
-function outline(src: HTMLCanvasElement) {
+function outline(src: HTMLCanvasElement, unit = src.width) {
   const el = document.createElement('canvas');
   el.width = src.width;
   el.height = src.height;
   const c = el.getContext('2d')!;
   c.shadowColor = 'rgba(4,2,6,.95)';
-  c.shadowBlur = src.width * 0.03;
+  c.shadowBlur = unit * 0.03;
   c.drawImage(src, 0, 0);
-  c.shadowBlur = src.width * 0.05;
-  c.shadowOffsetY = src.width * 0.03;
+  c.shadowBlur = unit * 0.05;
+  c.shadowOffsetY = unit * 0.03;
   c.drawImage(src, 0, 0);
   return el;
 }
 
 const PIC = 128;
+/** The same piece drawn to fill the block of squares it takes in a bag: blades stand upright, wings spread wide. */
+export function relicInBag(id: string): HTMLCanvasElement {
+  const b = ITEMS[id], [w, h] = b.size, g = new THREE.Group();
+  if (b.kind === 'jewel') return relicPicture(id)!;
+  if (WING_STYLES[id]) g.add(spread(id));
+  else {
+    const m = new THREE.Mesh(relicGeometry(id), setUp().steel);
+    if (b.slot === 'weapon') {
+      if (b.cls === 'ranger') m.rotation.set(0, -Math.PI / 2 + 0.3, 0);
+      else m.rotation.set(-Math.PI / 2, Math.PI / 2 - 0.25, 0, 'YXZ');
+      // Wide blocks leave room to lean.
+      g.rotation.z = w > 1 ? (b.cls === 'ranger' ? Math.PI / 2 - 0.1 : -0.3) : 0;
+    } else m.rotation.set(0.1, -0.5, 0, 'XYZ');
+    g.add(m);
+  }
+  g.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(g, true), s = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3()), all = new THREE.Group();
+  all.add(g);
+  all.position.set(-c.x, -c.y, 0);
+  return outline(shoot(all, w * 80, h * 80, Math.max(s.y, (s.x * h) / w) * 0.53), 80);
+}
+function spread(id: string) {
+  const w = new Wings(id);
+  w.group.children.forEach((m, i) => { m.position.set(i ? -0.05 : 0.05, 0, 0); m.rotation.set(0, i ? 0.12 : -0.12, i ? 0.12 : -0.12); });
+  w.group.position.y = 0.32;
+  w.group.rotation.y = Math.PI;
+  return w.group;
+}
 /** The picture for anything that has a model, or null when it has to be drawn by hand. */
 export function relicPicture(id: string): HTMLCanvasElement | null {
   const g = new THREE.Group(), b = ITEMS[id], { steel } = setUp();
   if (WING_STYLES[id]) {
-    const w = new Wings(id);
-    w.group.children.forEach((m, i) => { m.position.set(i ? -0.05 : 0.05, 0, 0); m.rotation.set(0, i ? 0.12 : -0.12, i ? 0.12 : -0.12); });
-    w.group.position.y = 0.32;
-    w.group.rotation.y = Math.PI;
-    const pic = shoot(g.add(w.group), PIC, PIC, WING_STYLES[id].span * 1.12, WING_STYLES[id].energy);
+    const pic = shoot(g.add(spread(id)), PIC, PIC, WING_STYLES[id].span * 1.12, WING_STYLES[id].energy);
     return WING_STYLES[id].energy ? pic : outline(pic);
   }
   if (id === 'hunt' || id === 'attack') {
@@ -212,6 +236,21 @@ const roundRim = (r: RigBuilder) => {
   r.add(new THREE.TorusGeometry(0.255, 0.009, 6, 48), B.torso, { ...BRONZE, at: [0, 0, 0.02] });
 };
 
+/** The hoop around the map: a riveted ring with four fittings where a compass would have them. */
+const mapRing = (r: RigBuilder) => {
+  const hoop = (R: number, t: number, z: number, m: object) => r.add(new THREE.TorusGeometry(R, t, 12, 96), B.torso, { ...IRON, ...m, at: [0, 0, z] });
+  hoop(0.8, 0.05, 0, { scale: [1, 1, 0.8], c: '#6d6a74' });
+  hoop(0.744, 0.014, 0.03, BRONZE);
+  hoop(0.856, 0.012, 0.015, BRONZE);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2, x = Math.cos(a), y = Math.sin(a);
+    r.add(leaf(0.3, 0.05, a + Math.PI / 2 + 0.16), B.torso, { ...BRONZE, at: [x * 0.8, y * 0.8, 0.045] });
+    r.add(leaf(0.3, 0.05, a - Math.PI / 2 - 0.16), B.torso, { ...BRONZE, at: [x * 0.8, y * 0.8, 0.045] });
+    r.add(P.ball, B.torso, { ...IRON, c: '#8a8791', at: [x * 0.8, y * 0.8, 0.06], scale: [0.085, 0.085, 0.07] });
+    r.add(new THREE.TorusGeometry(0.05, 0.011, 8, 24), B.torso, { ...BRONZE, at: [x * 0.8, y * 0.8, 0.075] });
+  }
+};
+
 /** Casts the interface fittings and hands them to the style sheet. */
 export function dressInterface() {
   const css = document.documentElement.style, k = Math.min(2, Math.max(1.5, window.devicePixelRatio));
@@ -219,5 +258,6 @@ export function dressInterface() {
   css.setProperty('--frame', forged(windowFrame, 360, 360, 1.5));
   css.setProperty('--rim', forged(slotRim, 66, 66, 2));
   css.setProperty('--hoop', forged(roundRim, 66, 66, 2));
+  css.setProperty('--ring', forged(mapRing, 182, 182, k));
 }
 

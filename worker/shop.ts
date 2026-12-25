@@ -1,4 +1,4 @@
-import { ASTRAL_BY_SKU, BAG_MAX_ROWS, VIP_DAYS } from '../shared/data';
+import { ASTRAL_BY_SKU, BAG_EXTRA_ROWS, BAG_MAX_ROWS, VIP_DAYS } from '../shared/data';
 import type { UserRow } from './auth';
 import { syncAfter, type CharacterRow } from './characters';
 import type { Env } from './env';
@@ -24,7 +24,7 @@ export async function purchase(env: Env, user: UserRow, c: CharacterRow, body: R
     case 'wings': setChar('wing_skin = ?', item.sku); break;
     case 'aura': setChar('aura_skin = ?', item.sku); break;
     case 'bag':
-      batch.push(assertSql(db, '(SELECT bag_rows FROM characters WHERE id = ?) < ?', c.id, BAG_MAX_ROWS));
+      batch.push(assertSql(db, '(SELECT bag_rows FROM characters WHERE id = ?) < ?', c.id, BAG_MAX_ROWS - BAG_EXTRA_ROWS));
       setChar('bag_rows = bag_rows + 1');
       break;
     case 'vip':

@@ -25,14 +25,17 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 - **Levels:** the maximum is 100, with 5 stat points per level. In simulation, a solo hero on Auto-Hunt who always hunts at a suitable camp gets there in about 8 hours. That run assumes gear is upgraded along the way and potions never run out.
 - **Ascend:** returns the hero to level 1 with base stats and grants 120 bonus points for each reset so far. All gear is kept and can still be worn, whatever its level requirement.
 - **Forge:** +1 to +6 always succeed. The chances for +7 to +11 are 75%, 65%, 55%, 45% and 35%. A failure costs 1 to 4 levels, and at +10 and +11 it can also destroy the item. A Forge Charm is used up only when an attempt fails, and then the item is untouched.
-- **Jewels:** stack in one bag cell for each type.
+- **Room in the bag:** a piece covers a block of squares, as in the classics. Jewels take 1 square, helmets 2×2, armor 2×3, swords and staffs 1×3 up to 2×4, bows 2×3 or 2×4, and wings 3×2 or 4×2. The bag is 8 squares wide and 8 rows deep, and the vault has 15 rows.
+- **Moving pieces:** a piece can trade places with one other piece. If it would cover two or more, the move is refused. The client and the server work this out with the same code (`shared/bag.ts`), so the green or red outline under a dragged piece matches what the server will do.
+- **A full bag:** a hero with no room for a sword still picks up jewels. The larger piece stays on the ground until there is room or it vanishes.
+- **Jewels:** stack in one square for each type.
 - **Drops:** belong for 12 seconds to the player who dealt the most damage, then to anyone, and vanish after 45. Experience is split by damage dealt.
 - **Death:** costs nothing. The hero returns to the zone entrance after 4 seconds, or to Haven from the Spire. Auto-Hunt turns itself off after three deaths in two minutes.
 - **Morgrath:** the zone boss appears 45 seconds after the plains wake and returns 3 minutes after dying.
 - **Rimewold:** a snow land for heroes of about level 15 and up. Nothing stops a lower level from entering; the monsters by the gate are the warning. Its six monsters run from level 15 to 80, and Ysmira the Pale Queen, level 92, holds the frozen court on the same timer as Morgrath. The lakes are scenery to walk across and change nothing.
 - **Crimson Spire:** opens every 10 minutes for 3 minutes. Both numbers are in `wrangler.jsonc`. It has 7 waves matched to the party's average level. Spire monsters have half the health of wild ones and hit 35% harder; with normal health, solo heroes ran out of time however well they played.
 - **Adventurer bots:** 4 join a zone with 1 or 2 real players and 3 join a zone with 3 or 4. They leave when 5 real players are present, and they never enter the Spire. They carry an "Adventurer" label so nobody mistakes them for people. Damage from bots earns no credit, so a player who fights beside one still gets all the experience and loot. A monster killed only by bots drops nothing.
-- **Inventory scroll:** adds one row of 8 slots to one character, up to 4 extra rows.
+- **Inventory scroll:** adds one row of 8 squares to one character, up to 4 extra rows, which makes 12.
 - **VIP and cosmetics:** belong to the account. Charms and scrolls belong to the character that bought them.
 
 ## Closer to the classics
@@ -40,6 +43,8 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 The request was to feel more like MU Online without using its names, art or music, so these are borrowed habits rather than borrowed content.
 
 - **The bag** docks to the right edge with a paper doll above the grid, and opens with `V` as well as `I`. On a phone it also opens with a second finger while the first is still on the joystick; browsers send no click for that second finger, so buttons now react to the touch itself.
+- **Dragging on a phone:** hold a piece for a moment, or pull it sideways, to pick it up. A swipe up or down scrolls instead. The piece floats just above the finger so it stays visible.
+- **The map** is turned to match the camera, so up on the map is up on the screen. Red dots are monsters, a pulsing red dot is a zone boss, green dots are other players, gold diamonds are the townspeople, pale diamonds are your loot, and blue rings are gates. Gates out of range wait on the rim. The large map lets clicks through, so the fight can go on beneath it.
 - **The camera** sits closer than before, at the same fixed angle.
 - **Haven** is a green town: turf between the paving, trees, bushes and hay carts. Leaves between the camera and the hero thin out so that a tree never hides them.
 
@@ -71,3 +76,5 @@ Everything is still made in code at start-up. No model, texture or picture file 
 ## Database
 
 - `vaelmoor-db` was created in Eastern Europe (`EEUR`) and holds the schema from `0001_init.sql`. The migration is recorded in `d1_migrations`, so `npm run db:migrate:remote` will not apply it twice.
+- Pieces that take several squares needed no migration. `slot` now means the top-left square, and `bag_rows` still counts from 4, with 4 more rows added in code (`BAG_EXTRA_ROWS`).
+- Bags filled before pieces had sizes are packed again the first time they are read. If everything no longer fits, the rest goes into shaded rows below the bag. Those pieces can be worn, sold, stored or moved up, and nothing is deleted.

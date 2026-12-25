@@ -1,6 +1,6 @@
 import { CHARM_FROM, ITEMS, MAX_UPGRADE, RECIPES, UPGRADES, type ItemRow, type JewelId } from '../shared/data';
 import type { ForgeResult } from '../shared/protocol';
-import { bagInsert, requireTown, syncAfter, syncBefore, type CharacterRow } from './characters';
+import { bagInsert, bagRows, requireTown, syncAfter, syncBefore, type CharacterRow } from './characters';
 import type { Env } from './env';
 import { ApiError, assertSql, isAssertFailure, isCheckFailure, isUniqueFailure, secureRandom, str } from './http';
 
@@ -76,10 +76,10 @@ export async function craft(env: Env, c: CharacterRow, body: Record<string, unkn
   const recipe = RECIPES.find((r) => r.id === body.recipe);
   if (!recipe) throw new ApiError(400, 'Unknown recipe.');
   await syncBefore(env, c);
-  const insert = await bagInsert(env.DB, c.id, c.bag_rows, recipe.result, 0);
-  if (!insert) throw new ApiError(409, 'Your bag is full.');
+  const insert = await bagInsert(env.DB, c.id, bagRows(c), recipe.result, 0);
+  if (!insert) throw new ApiError(409, `There is no room in your bag for ${ITEMS[recipe.result].name}.`);
   await run(env.DB, [
-    insert,
+    ...insert,
     ...spendJewels(env.DB, c.id, recipe.jewels),
     env.DB.prepare('UPDATE characters SET gold = gold - ? WHERE id = ?').bind(recipe.gold, c.id),
   ]);

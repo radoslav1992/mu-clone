@@ -5,9 +5,10 @@ export const POINTS_PER_LEVEL = 5;
 export const ASCEND_BONUS_POINTS = 120;
 export const MAX_CHARACTERS = 3;
 export const BAG_COLS = 8;
-export const BAG_BASE_ROWS = 4;
-export const BAG_MAX_ROWS = 8;
-export const VAULT_SLOTS = 48;
+export const BAG_MAX_ROWS = 12;
+/** Rows every bag has on top of the `bag_rows` column. The column starts at 4, from when each piece took a single square. */
+export const BAG_EXTRA_ROWS = 4;
+export const VAULT_ROWS = 15;
 export const MAX_UPGRADE = 11;
 export const MAX_POTIONS = 999;
 
@@ -118,6 +119,8 @@ export interface ItemBase {
   absorbPct?: number;
   price: number;
   color: string;
+  /** Squares it takes up in a bag, across and down. */
+  size: [w: number, h: number];
 }
 
 export const TIER_LEVEL = [1, 15, 30, 50, 75];
@@ -132,6 +135,12 @@ const WEAPONS: Record<ClassId, string[]> = {
   warlock: ['Crooked Branch', 'Whisperwood Staff', 'Emberglass Staff', 'Voidcaller', 'Starless Scepter'],
   ranger: ["Hunter's Shortbow", 'Thornwood Bow', 'Ashwing Recurve', 'Nightstalker Longbow', 'Moonpiercer'],
 };
+/** Better weapons are longer, so a good find also costs more room. */
+const WEAPON_SIZE: Record<ClassId, [number, number][]> = {
+  knight: [[1, 3], [1, 3], [1, 4], [1, 4], [2, 4]],
+  warlock: [[1, 3], [1, 4], [1, 4], [1, 4], [2, 4]],
+  ranger: [[2, 3], [2, 3], [2, 3], [2, 4], [2, 4]],
+};
 const HELMETS = ['Worn Cap', 'Bonesteel Helm', 'Cinderplate Helm', 'Dreadsteel Helm', 'Wyrmscar Helm'];
 const ARMORS = ['Worn Jerkin', 'Bonesteel Cuirass', 'Cinderplate Armor', 'Dreadsteel Armor', 'Wyrmscar Armor'];
 
@@ -140,17 +149,17 @@ const add = (i: ItemBase) => { ITEMS[i.id] = i; };
 
 for (let t = 0; t < 5; t++) {
   const common = { kind: 'gear' as const, tier: t + 1, level: TIER_LEVEL[t], price: TIER_PRICE[t], color: TIER_COLOR[t] };
-  add({ id: `helmet_${t + 1}`, name: HELMETS[t], slot: 'helmet', def: HELM_DEF[t], ...common });
-  add({ id: `armor_${t + 1}`, name: ARMORS[t], slot: 'armor', def: ARMOR_DEF[t], ...common });
+  add({ id: `helmet_${t + 1}`, name: HELMETS[t], slot: 'helmet', def: HELM_DEF[t], size: [2, 2], ...common });
+  add({ id: `armor_${t + 1}`, name: ARMORS[t], slot: 'armor', def: ARMOR_DEF[t], size: [2, 3], ...common });
   for (const cls of Object.keys(WEAPONS) as ClassId[]) {
-    add({ id: `weapon_${cls}_${t + 1}`, name: WEAPONS[cls][t], slot: 'weapon', cls, atkMin: ATK[t][0], atkMax: ATK[t][1], ...common });
+    add({ id: `weapon_${cls}_${t + 1}`, name: WEAPONS[cls][t], slot: 'weapon', cls, atkMin: ATK[t][0], atkMax: ATK[t][1], size: WEAPON_SIZE[cls][t], ...common });
   }
 }
-add({ id: 'wings_dusk', name: 'Duskfeather Wings', kind: 'gear', slot: 'wings', tier: 3, level: 30, dmgPct: 10, absorbPct: 8, price: 60000, color: '#8a6fc0' });
-add({ id: 'wings_seraph', name: 'Astral Seraph Wings', kind: 'gear', slot: 'wings', tier: 5, level: 60, dmgPct: 20, absorbPct: 16, price: 300000, color: '#d8c890' });
-add({ id: 'jewel_ember', name: 'Ember Jewel', kind: 'jewel', tier: 1, level: 1, price: 900, color: '#ff8a2a' });
-add({ id: 'jewel_umbral', name: 'Umbral Jewel', kind: 'jewel', tier: 2, level: 1, price: 2400, color: '#8a5cff' });
-add({ id: 'jewel_rift', name: 'Rift Jewel', kind: 'jewel', tier: 3, level: 1, price: 6000, color: '#2ee6c8' });
+add({ id: 'wings_dusk', name: 'Duskfeather Wings', kind: 'gear', slot: 'wings', tier: 3, level: 30, dmgPct: 10, absorbPct: 8, price: 60000, color: '#8a6fc0', size: [3, 2] });
+add({ id: 'wings_seraph', name: 'Astral Seraph Wings', kind: 'gear', slot: 'wings', tier: 5, level: 60, dmgPct: 20, absorbPct: 16, price: 300000, color: '#d8c890', size: [4, 2] });
+add({ id: 'jewel_ember', name: 'Ember Jewel', kind: 'jewel', tier: 1, level: 1, price: 900, color: '#ff8a2a', size: [1, 1] });
+add({ id: 'jewel_umbral', name: 'Umbral Jewel', kind: 'jewel', tier: 2, level: 1, price: 2400, color: '#8a5cff', size: [1, 1] });
+add({ id: 'jewel_rift', name: 'Rift Jewel', kind: 'jewel', tier: 3, level: 1, price: 6000, color: '#2ee6c8', size: [1, 1] });
 
 export const isJewel = (id: string): id is JewelId => ITEMS[id]?.kind === 'jewel';
 export const sellPrice = (baseId: string, upgrade: number, qty: number) =>
@@ -236,7 +245,7 @@ export const ASTRAL_SHOP: AstralItem[] = [
   { sku: 'forge_charm', name: 'Forge Protection Charm', text: 'A failed upgrade from +7 to +11 costs the charm instead of your item.', price: 60, kind: 'charm', unique: false, color: '#ffb347' },
   { sku: 'vip_7d', name: 'VIP Seal, 7 days', text: '50% more experience and 30% more jewel drops on every character.', price: 300, kind: 'vip', unique: false, color: '#ffd76a' },
   { sku: 'imp_pet', name: 'Auto-Loot Imp', text: 'A floating companion that picks up gold and jewels for you.', price: 450, kind: 'pet', unique: true, color: '#ff5a4a' },
-  { sku: 'bag_scroll', name: 'Inventory Expansion Scroll', text: 'Unlocks one more row of 8 slots on this character, up to 4 rows.', price: 200, kind: 'bag', unique: false, color: '#d8c39a' },
+  { sku: 'bag_scroll', name: 'Inventory Expansion Scroll', text: 'Unlocks one more row of 8 squares on this character, up to 4 rows.', price: 200, kind: 'bag', unique: false, color: '#d8c39a' },
   { sku: 'skin_wings_cinder', name: 'Phoenix Cinder Wings', text: 'Wing skin made of slow fire. Worn over any wings, or none.', price: 500, kind: 'wings', unique: true, color: '#ff7a2a' },
   { sku: 'skin_wings_frost', name: 'Frostveil Wings', text: 'Wing skin of pale blue ice light.', price: 500, kind: 'wings', unique: true, color: '#7fd4ff' },
   { sku: 'skin_wings_void', name: 'Voidrend Wings', text: 'Wing skin torn out of the dark, edged in violet.', price: 650, kind: 'wings', unique: true, color: '#b26bff' },

@@ -3,6 +3,7 @@ import {
   BUFF_MS, CLASSES, ITEMS, MAX_LEVEL, MOBS, POINTS_PER_LEVEL, POTION_COOLDOWN, POTION_HEAL, SKILLS, SPIRE_MOB, TIER_LEVEL, VIP_EXP, VIP_JEWEL,
   type ClassId, type ItemRow, type SkillDef,
 } from '../shared/data';
+import { sizeOf } from '../shared/bag';
 import { expFactor, expToNext, mitigate } from '../shared/formulas';
 import type { ClientMsg, GameEvent, ServerMsg, Spawn, SpireView, Update } from '../shared/protocol';
 import {
@@ -11,7 +12,7 @@ import {
 import { bagInsert, type CharacterRow } from './characters';
 import { Hero, Mob, dropView, makeBot, type Drop } from './entities';
 import { spireTiming, type Env } from './env';
-import { isUniqueFailure, secureRandom } from './http';
+import { isAssertFailure, isUniqueFailure, secureRandom } from './http';
 
 const TICK_MS = 100;
 const FLUSH_MS = 10_000;
@@ -29,6 +30,8 @@ interface SpireRun { phase: SpireView['phase']; wave: number; until: number; lev
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.z - b.z);
+/** Bag squares a drop needs. */
+const squares = (d: Drop) => sizeOf(d.b!)[0] * sizeOf(d.b!)[1];
 
 export class ZoneRoom extends DurableObject<Env> {
   private zone!: Zone;
@@ -607,9 +610,12 @@ export class ZoneRoom extends DurableObject<Env> {
       h.target = 0;
       return;
     }
-    const near = one ? [one] : mine.filter((d) => dist(h, d) <= LOOT_RADIUS);
+    if (one) return this.take(h, one);
+    // What fits comes first. A piece that found no room is only tried again when nothing else is about.
+    const around = mine.filter((d) => dist(h, d) < 12), roomy = around.filter((d) => this.hasRoom(h, d, now)), want = roomy.length ? roomy : around;
+    const near = want.filter((d) => dist(h, d) <= LOOT_RADIUS);
     if (near.length) return near.forEach((d) => this.take(h, d));
-    const next = mine.filter((d) => dist(h, d) < 12).sort((a, b) => dist(h, a) - dist(h, b))[0];
+    const next = want.sort((a, b) => dist(h, a) - dist(h, b))[0];
     if (next) { h.lootGoal = next.id; h.target = 0; h.goal = null; }
   }
 
@@ -625,13 +631,17 @@ export class ZoneRoom extends DurableObject<Env> {
     this.ctx.waitUntil(this.grant(h, d.b!, d.up ?? 0, d.q).then((ok) => {
       if (ok) return this.removeDrop(d, h.id);
       d.claimed = false;
-      h.bagFullUntil = Date.now() + 20_000;
-      h.say('Your bag is full.');
+      const now = Date.now(), n = squares(d);
+      // A sword that finds no room must not keep the hero from a jewel that would.
+      h.noRoomFor = now < h.bagFullUntil ? Math.min(h.noRoomFor, n) : n;
+      h.bagFullUntil = now + 20_000;
+      h.say(`There is no room in your bag for ${ITEMS[d.b!].name}.`);
     }).catch((e) => {
       d.claimed = false;
       console.error('Pickup failed', e);
     }));
   }
+  private hasRoom(h: Hero, d: Drop, now: number) { return d.k === 'gold' || now > h.bagFullUntil || squares(d) < h.noRoomFor; }
   private removeDrop(d: Drop, by: number) {
     if (this.drops.delete(d.id)) this.dropsGone.push([d.id, by]);
   }
@@ -639,21 +649,20 @@ export class ZoneRoom extends DurableObject<Env> {
   /** Writes an item into the player's bag in D1. Returns false when there is no room. */
   private async grant(h: Hero, base: string, up: number, qty: number): Promise<boolean> {
     const db = this.env.DB;
-    if (ITEMS[base].kind === 'jewel') {
-      const r = await db.prepare(
-        `UPDATE inventory_items SET quantity = quantity + ? WHERE id = (SELECT id FROM inventory_items WHERE character_id = ? AND location = 'bag' AND base_id = ? LIMIT 1)`,
-      ).bind(qty, h.charId, base).run();
-      if (r.meta.changes) return this.granted(h, base, up, qty);
-    }
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const ins = await bagInsert(db, h.charId, h.bagRows, base, up);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      if (ITEMS[base].kind === 'jewel') {
+        const r = await db.prepare(
+          `UPDATE inventory_items SET quantity = quantity + ? WHERE id = (SELECT id FROM inventory_items WHERE character_id = ? AND location = 'bag' AND base_id = ? LIMIT 1)`,
+        ).bind(qty, h.charId, base).run();
+        if (r.meta.changes) return this.granted(h, base, up, qty);
+      }
+      const ins = await bagInsert(db, h.charId, h.bagRows, base, up, qty);
       if (!ins) return false;
       try {
-        await ins.run();
-        if (qty > 1) await db.prepare(`UPDATE inventory_items SET quantity = ? WHERE character_id = ? AND location = 'bag' AND base_id = ? AND quantity = 1`).bind(qty, h.charId, base).run();
+        await db.batch(ins);
         return this.granted(h, base, up, qty);
       } catch (e) {
-        if (!isUniqueFailure(e)) throw e; // Another pickup took the cell first. Look again.
+        if (!isUniqueFailure(e) && !isAssertFailure(e)) throw e; // Another pickup took the room first. Look again.
       }
     }
     return false;
@@ -762,7 +771,7 @@ export class ZoneRoom extends DurableObject<Env> {
       h.petAt = now + 400;
       for (const d of this.drops.values()) {
         if (d.k === 'item' && ITEMS[d.b!].kind !== 'jewel') continue;
-        if (dist(h, d) < PET_LOOT_RADIUS && this.canTake(h, d, now) && (d.k === 'gold' || now > h.bagFullUntil)) this.take(h, d);
+        if (dist(h, d) < PET_LOOT_RADIUS && this.canTake(h, d, now) && this.hasRoom(h, d, now)) this.take(h, d);
       }
     }
     if (!h.bot && now > h.nextFlush) {
@@ -783,7 +792,7 @@ export class ZoneRoom extends DurableObject<Env> {
       let best: Drop | null = null, bd = 9;
       for (const d of this.drops.values()) {
         const dd = dist(h, d);
-        if (dd < bd && this.canTake(h, d, now) && (d.k === 'gold' || now > h.bagFullUntil)) { bd = dd; best = d; }
+        if (dd < bd && this.canTake(h, d, now) && this.hasRoom(h, d, now)) { bd = dd; best = d; }
       }
       if (best) { h.lootGoal = best.id; h.target = 0; return; }
     }
