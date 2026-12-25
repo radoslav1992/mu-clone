@@ -23,11 +23,18 @@
     }
   ],
 
-  // One authoritative room per zone: haven, ashen, spire.
+  // One authoritative room per zone: haven, ashen, rime, spire. A single party hall keeps every party
+  // together while its members are in different zones. `wrangler deploy` creates both by itself.
   "durable_objects": {
-    "bindings": [{ "name": "ZONE_ROOM", "class_name": "ZoneRoom" }]
+    "bindings": [
+      { "name": "ZONE_ROOM", "class_name": "ZoneRoom" },
+      { "name": "PARTY_HALL", "class_name": "PartyHall" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ZoneRoom"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ZoneRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["PartyHall"] }
+  ],
 
   // Settings for branch and pull request builds, which run `wrangler preview`. That command fails
   // when this block is missing. Previews inherit no bindings, vars or secrets from production, so

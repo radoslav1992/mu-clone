@@ -9,6 +9,9 @@ export interface Label { x: number; y: number; z: number; text: string; color: s
 const v = new THREE.Vector3();
 const FONT = 'Tahoma, Verdana, "DejaVu Sans", sans-serif';
 
+/** Party members carry this colour over their heads and on the maps. */
+export const PARTY_COLOR = '#4fe3e0';
+
 /** One 2D canvas above the scene for names, health bars and damage numbers. */
 export class Overlay {
   private ctx: CanvasRenderingContext2D;
@@ -18,6 +21,9 @@ export class Overlay {
   private h = 0;
   private dpr = 1;
   labels: Label[] = [];
+  /** Names of the heroes in the player's party. */
+  mates = new Set<string>();
+  private words = new Map<number, { pic: HTMLCanvasElement; from: number; until: number }>();
   constructor(private el: HTMLCanvasElement) { this.ctx = el.getContext('2d')!; }
 
   resize(w: number, h: number) {
@@ -64,14 +70,52 @@ export class Overlay {
     if (this.floats.length > 48) this.floats.shift();
     this.floats.push({ x: x + (Math.random() - 0.5) * 0.5, y: y + Math.random() * 0.3, z, text, color, size, t: 0, dur, dx: (Math.random() - 0.5) * 34, rise: 46 + Math.random() * 14 });
   }
-  clear() { this.floats = []; this.labels = []; }
+  clear() { this.floats = []; this.labels = []; this.words.clear(); }
+
+  /** Shows what someone said over their head, long enough to read it. */
+  say(id: number, text: string, party: boolean) {
+    const pic = document.createElement('canvas'), x = pic.getContext('2d')!, k = this.dpr, px = 12.5 * k, lh = px * 1.3, padX = 8 * k, padY = 5 * k, tail = 5 * k, max = 190 * k;
+    const font = `${px}px ${FONT}`, lines = [''];
+    x.font = font;
+    // Words are kept whole where they can be. One that is wider than the bubble is cut.
+    for (const word of text.split(' ')) for (let rest = word, first = true; rest; first = false) {
+      const line = lines[lines.length - 1], next = line && first ? `${line} ${rest}` : line + rest;
+      if (x.measureText(next).width <= max) { lines[lines.length - 1] = next; break; }
+      if (line) { lines.push(''); continue; }
+      const letters = [...rest];
+      let n = 1;
+      while (n < letters.length && x.measureText(letters.slice(0, n + 1).join('')).width <= max) n++;
+      lines[lines.length - 1] = letters.slice(0, n).join('');
+      rest = letters.slice(n).join('');
+      if (rest) lines.push('');
+    }
+    const w = Math.ceil(Math.max(...lines.map((l) => x.measureText(l).width)) + padX * 2), h = Math.ceil(lines.length * lh + padY * 2);
+    pic.width = w;
+    pic.height = h + tail;
+    x.beginPath();
+    x.rect(0.5, 0.5, w - 1, h - 1);
+    x.moveTo(w / 2 - tail, h - 0.5);
+    x.lineTo(w / 2, h + tail - 1);
+    x.lineTo(w / 2 + tail, h - 0.5);
+    x.fillStyle = 'rgba(20,16,20,.88)';
+    x.fill();
+    x.fillStyle = party ? PARTY_COLOR : '#d6b882';
+    x.fillRect(0, 0, w, 1.5 * k);
+    x.font = font;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillStyle = party ? '#c6fbf9' : '#f4ead4';
+    lines.forEach((l, i) => x.fillText(l, w / 2, padY + lh * (i + 0.5)));
+    const now = performance.now();
+    this.words.set(id, { pic, from: now, until: now + 3500 + text.length * 55 });
+  }
 
   private project(cam: THREE.Camera, x: number, y: number, z: number) {
     v.set(x, y, z).project(cam);
     return { x: (v.x * 0.5 + 0.5) * this.w, y: (-v.y * 0.5 + 0.5) * this.h, on: v.z < 1 && Math.abs(v.x) < 1.15 && Math.abs(v.y) < 1.15 };
   }
 
-  draw(cam: THREE.Camera, actors: Iterable<Actor>, meId: number, targetId: number, hoverId: number, focus: { x: number; z: number }, dt: number) {
+  draw(cam: THREE.Camera, actors: Map<number, Actor>, meId: number, targetId: number, hoverId: number, focus: { x: number; z: number }, dt: number) {
     const c = this.ctx;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.clearRect(0, 0, this.w, this.h);
@@ -93,7 +137,7 @@ export class Overlay {
       }
       this.text(l.text, l.color, l.size, p.x, p.y);
     }
-    for (const a of actors) {
+    for (const a of actors.values()) {
       const head = this.project(cam, a.x, 2.25 * a.scale, a.z);
       const mid = this.project(cam, a.x, 1.0 * a.scale, a.z);
       a.seen = mid.on;
@@ -105,7 +149,7 @@ export class Overlay {
       const focusOn = a.id === targetId || a.id === hoverId;
       if (a.hero) {
         const self = a.id === meId;
-        this.text(a.name, self ? '#ffe9b8' : a.hero.bot ? '#a9b8a4' : '#dfe6ff', 12, head.x, head.y - 9);
+        this.text(a.name, self ? '#ffe9b8' : !a.hero.bot && this.mates.has(a.name) ? PARTY_COLOR : a.hero.bot ? '#a9b8a4' : '#dfe6ff', 12, head.x, head.y - 9);
         if (a.hero.bot) this.text('Adventurer', '#7d8c7a', 10, head.x, head.y - 22);
         else if (a.hero.r > 0) this.text(`Ascended ${a.hero.r}`, '#d9a0ff', 10, head.x, head.y - 22);
         if (a.hpShown < 99.5 && !(a.flags & F.DEAD)) this.bar(head.x, head.y + 1, 44, a.hpShown, self ? '#5fbf6a' : '#6f9fd0');
@@ -114,6 +158,16 @@ export class Overlay {
         if (focusOn || a.mob.boss) this.text(`${a.name}  ${a.level}`, a.mob.boss ? '#ff9a5a' : '#ffb9a4', a.mob.boss ? 14 : 12, head.x, head.y - 11);
         if (focusOn || hot || a.mob.boss) this.bar(head.x, head.y, a.mob.boss ? 96 : 46, a.hpShown, '#c43a34');
       }
+    }
+    // Words lie over every name, so a crowd does not hide what is said in it.
+    for (const [id, s] of this.words) {
+      const a = actors.get(id);
+      if (!a || now > s.until) { this.words.delete(id); continue; }
+      if (!a.seen) continue;
+      const w = s.pic.width / this.dpr, h = s.pic.height / this.dpr, x = this.project(cam, a.x, 2.25 * a.scale, a.z).x;
+      c.globalAlpha = Math.min(1, (now - s.from) / 120, (s.until - now) / 400);
+      c.drawImage(s.pic, Math.max(4, Math.min(this.w - w - 4, x - w / 2)), Math.max(4, a.top - (a.hero && (a.hero.bot || a.hero.r > 0) ? 32 : 20) - h), w, h);
+      c.globalAlpha = 1;
     }
     for (let i = this.floats.length - 1; i >= 0; i--) {
       const f = this.floats[i];

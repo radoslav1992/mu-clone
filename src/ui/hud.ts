@@ -6,6 +6,7 @@ import { isTouch, store } from '../state';
 import { clock, h, num, press } from './dom';
 import { icon } from './icons';
 import { MiniMap } from './minimap';
+import type { Social } from './social';
 import type { WinId } from './windows';
 
 const img = (id: string, cls = '') => h('img', { src: icon(id), alt: '', draggable: 'false', class: cls });
@@ -36,7 +37,7 @@ export class Hud {
   private deathAt = 0;
   private bannerTimer = 0;
 
-  constructor(private game: Game, open: (w: WinId) => void) {
+  constructor(private game: Game, social: Social, open: (w: WinId) => void) {
     const slot = (cls: string, id: string, label: string, key: string, fn: () => void) => {
       const b = h('button', { class: `slot ${cls}`, 'aria-label': label, title: isTouch ? null : `${label} (${key})`, onclick: fn }, id && img(id), h('i', { class: 'cd' }), h('span', { class: 'n' }), !isTouch && h('kbd', null, key));
       // Touch players hold the joystick with one thumb, so buttons must answer to the second finger at once.
@@ -63,7 +64,8 @@ export class Hud {
     this.map = new MiniMap(game);
     this.root = h('div', { id: 'hud', hidden: true },
       this.map.sheet,
-      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, h('div', { class: 'place' }, this.zone, this.coords), h('div', { class: 'purse' }, img('gold'), this.gold)), this.spire),
+      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, h('div', { class: 'place' }, this.zone, this.coords), h('div', { class: 'purse' }, img('gold'), this.gold)), this.spire, isTouch && social.doors, social.mates, isTouch && social.chat),
+      !isTouch && social.chat,
       h('nav', { class: 'top-right', 'aria-label': 'Windows' },
         press(h('button', { class: 'nav shards', 'aria-label': 'Astral shop', title: isTouch ? null : 'Astral shop (B)' }, img('shard'), this.shards), () => open('astral')), isTouch && doors, this.map.el),
       this.banner, this.prompt,

@@ -9,10 +9,13 @@ import type { ClientMsg, GameEvent, ServerMsg, Spawn, SpireView, Update } from '
 import {
   LOOT_RADIUS, PET_LOOT_RADIUS, PORTAL_RADIUS, SPIRE_WAVES, ZONES, isZone, resolve, spireWindow, step, type Vec, type Zone, type ZoneId,
 } from '../shared/world';
+import { PARTY_BONUS } from '../shared/social';
 import { bagInsert, type CharacterRow } from './characters';
 import { Hero, Mob, dropView, makeBot, type Drop } from './entities';
 import { spireTiming, type Env } from './env';
 import { isAssertFailure, isUniqueFailure, secureRandom } from './http';
+import type { Party } from './party';
+import { Social } from './social';
 
 const TICK_MS = 100;
 const FLUSH_MS = 10_000;
@@ -50,6 +53,15 @@ export class ZoneRoom extends DurableObject<Env> {
   private lastTick = 0;
   private slowAt = 0;
   private spire: SpireRun = { phase: 'closed', wave: 0, until: 0, level: 1, queue: [], nextSpawn: 0 };
+  private social = new Social({
+    env: this.env, heroes: this.heroes,
+    zoneId: () => this.zone.id,
+    tell: (e) => { this.events.push(e); },
+    wait: (work) => this.ctx.waitUntil(work),
+    flush: (h) => this.flush(h),
+    refresh: (h) => this.refresh(h),
+    rouse: () => { if (this.players().length) this.start(); },
+  });
 
   // Changes collected during a tick and sent as one frame.
   private added: (Hero | Mob)[] = [];
@@ -128,6 +140,8 @@ export class ZoneRoom extends DurableObject<Env> {
     if (h?.ws) {
       // Same character, new tab or a page reload: hand the live hero to the new socket.
       const old = h.ws;
+      // The new window knows nothing of a trade that was open in the old one.
+      this.social.left(h);
       this.bySocket.delete(old);
       this.sendTo(old, { t: 'kick', why: 'This character connected from another window.' });
       this.close(old, 'replaced');
@@ -164,6 +178,7 @@ export class ZoneRoom extends DurableObject<Env> {
     this.balanceBots();
     this.start();
     this.welcome(h);
+    this.social.enter(h);
   }
 
   private welcome(h: Hero) {
@@ -180,6 +195,7 @@ export class ZoneRoom extends DurableObject<Env> {
 
   private drop(h: Hero) {
     if (!this.heroes.delete(h.id)) return;
+    this.social.left(h);
     if (h.ws) this.bySocket.delete(h.ws);
     this.removed.push(h.id);
     for (const m of this.mobs.values()) if (m.target === h.id) m.target = 0;
@@ -189,7 +205,7 @@ export class ZoneRoom extends DurableObject<Env> {
   private depart(h: Hero, to?: ZoneId) {
     this.drop(h);
     const work = (async () => {
-      await this.flush(h);
+      await Promise.all([this.flush(h), this.social.away(h)]);
       const db = this.env.DB;
       if (to) {
         const s = ZONES[to].spawn;
@@ -276,6 +292,9 @@ export class ZoneRoom extends DurableObject<Env> {
     await this.reload(h);
     return 'ok';
   }
+  /** From the party hall. Answers with everyone who is here, so that it can put its list right. */
+  async partyChanged(p: Party) { return this.social.partyChanged(p); }
+  async partySay(id: string, name: string, text: string) { this.social.partySay(id, name, text); }
   async spireActive() { return this.spire.phase === 'lobby' || this.spire.phase === 'wave'; }
 
   // ================================================================ persistence
@@ -323,6 +342,7 @@ export class ZoneRoom extends DurableObject<Env> {
   // ================================================================ input
 
   private handle(h: Hero, m: ClientMsg) {
+    if (this.social.handle(h, m)) return;
     const now = Date.now();
     if (h.dead && m.t !== 'auto') return;
     const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -530,15 +550,29 @@ export class ZoneRoom extends DurableObject<Env> {
       this.events.push(['notice', this.zone.lord.falls]);
     }
     const total = [...m.damage.values()].reduce((a, b) => a + b, 0);
-    let owner: Hero | null = null, top = 0;
+    // Damage counts for each solo hero, or for a party as a whole.
+    const sides = new Map<string, { dmg: number; fought: Hero[]; top: number }>();
     for (const [id, dmg] of m.damage) {
       const h = this.heroes.get(id);
       if (!h) continue;
-      if (dmg > top) { top = dmg; owner = h; }
-      const bonus = (now < h.vipUntil ? VIP_EXP : 1) * (this.zone.id === 'spire' ? 1.6 : 1);
-      this.gainExp(h, Math.max(1, Math.round(m.st.exp * (dmg / total) * expFactor(h.level, m.level) * bonus)));
+      const key = h.party?.id ?? h.charId, s = sides.get(key);
+      if (!s) { sides.set(key, { dmg, fought: [h], top: dmg }); continue; }
+      s.dmg += dmg;
+      // Whoever did the most stands first.
+      if (dmg > s.top) { s.top = dmg; s.fought.unshift(h); } else s.fought.push(h);
     }
-    if (owner) this.loot(m, owner, now);
+    let best: Hero | null = null, top = 0;
+    for (const s of sides.values()) {
+      if (s.dmg > top) { top = s.dmg; best = s.fought[0]; }
+      // Members close by share what the party earned in proportion to their levels, so a strong friend cannot raise a weak one in minutes.
+      const all = [...new Set([...s.fought, ...this.social.near(s.fought[0], m)])], levels = all.reduce((a, h) => a + h.level, 0);
+      const pool = m.st.exp * (s.dmg / total) * (1 + PARTY_BONUS * (all.length - 1));
+      for (const h of all) {
+        const bonus = (now < h.vipUntil ? VIP_EXP : 1) * (this.zone.id === 'spire' ? 1.6 : 1);
+        this.gainExp(h, Math.max(1, Math.round(pool * (h.level / levels) * expFactor(h.level, m.level) * bonus)));
+      }
+    }
+    if (best) this.loot(m, best, now);
   }
 
   private gainExp(h: Hero, xp: number) {
@@ -560,6 +594,7 @@ export class ZoneRoom extends DurableObject<Env> {
     h.mp = h.d.maxMp;
     this.events.push(['level', h.id, h.level]);
     this.ctx.waitUntil(this.flush(h));
+    if (h.party) this.social.enter(h);
   }
 
   private hurt(h: Hero, m: Mob) {
@@ -593,11 +628,12 @@ export class ZoneRoom extends DurableObject<Env> {
 
   // ================================================================ loot
 
+  /** The spoils of a kill. In a party, pieces go to the members close by in turn. */
   private loot(m: Mob, owner: Hero, now: number) {
-    const spawn = (k: Drop['k'], q: number, b?: string, up = 0) => {
+    const spawn = (k: Drop['k'], q: number, b?: string, up = 0, to = k === 'item' ? this.social.turn(owner, m) : owner) => {
       const a = Math.random() * Math.PI * 2, r = rnd(0.4, m.def.boss ? 3 : 1.3);
       const d: Drop = {
-        id: this.nextId++, k, b, up, q, x: m.x + Math.cos(a) * r, z: m.z + Math.sin(a) * r, o: owner.id,
+        id: this.nextId++, k, b, up, q, x: m.x + Math.cos(a) * r, z: m.z + Math.sin(a) * r, o: to.id,
         ownerUntil: now + DROP_OWNER_MS, expires: now + DROP_LIFE_MS, claimed: false,
       };
       resolve(this.zone, d, 0.3);
@@ -620,10 +656,10 @@ export class ZoneRoom extends DurableObject<Env> {
       TIER_LEVEL.forEach((l, i) => { if (lv + 5 >= l) tier = i + 1; });
       if (!boss && tier > 1 && secureRandom() < 0.35) tier--;
       const slot = secureRandom();
-      const cls = secureRandom() < 0.6 ? owner.cls : (Object.keys(CLASSES) as ClassId[])[Math.floor(secureRandom() * 3)];
+      const to = this.social.turn(owner, m), cls = secureRandom() < 0.6 ? to.cls : (Object.keys(CLASSES) as ClassId[])[Math.floor(secureRandom() * 3)];
       const base = slot < 0.4 ? `weapon_${cls}_${tier}` : slot < 0.7 ? `armor_${tier}` : `helmet_${tier}`;
       const roll = secureRandom();
-      spawn('item', 1, base, roll < 0.6 ? 0 : roll < 0.85 ? 1 : roll < 0.95 ? 2 : 3);
+      spawn('item', 1, base, roll < 0.6 ? 0 : roll < 0.85 ? 1 : roll < 0.95 ? 2 : 3, to);
     }
   }
 
@@ -651,9 +687,15 @@ export class ZoneRoom extends DurableObject<Env> {
   private take(h: Hero, d: Drop) {
     if (d.k === 'gold') {
       this.removeDrop(d, h.id);
-      h.gold += d.q;
-      h.pend.gold += d.q;
-      h.out.g = (h.out.g ?? 0) + d.q;
+      // Shared evenly with party members close by. The odd coin goes to the one who bent down.
+      const all = this.social.near(h, h), each = Math.floor(d.q / all.length);
+      for (const p of all) {
+        const g = each + (p === h ? d.q - each * all.length : 0);
+        if (!g) continue;
+        p.gold += g;
+        p.pend.gold += g;
+        p.out.g = (p.out.g ?? 0) + g;
+      }
       return;
     }
     d.claimed = true;
@@ -716,6 +758,7 @@ export class ZoneRoom extends DurableObject<Env> {
     for (const h of [...this.heroes.values()]) this.tickHero(h, dt, now);
     for (const m of this.mobs.values()) this.tickMob(m, dt, now);
     for (const d of this.drops.values()) if (now > d.expires && !d.claimed) this.removeDrop(d, 0);
+    this.social.tick();
 
     const ready = this.respawns.filter((r) => r.at <= now);
     if (ready.length) {
@@ -736,6 +779,7 @@ export class ZoneRoom extends DurableObject<Env> {
       const players = this.players();
       if (this.zone.safe && players.length && players.every((p) => now - p.lastInput > TOWN_SLEEP_MS)) {
         players.forEach((p) => this.ctx.waitUntil(this.flush(p)));
+        this.social.sleep();
         this.broadcast(now);
         this.stop();
         return;
@@ -764,7 +808,7 @@ export class ZoneRoom extends DurableObject<Env> {
     h.mp = Math.min(h.d.maxMp, h.mp + h.d.maxMp * dt * (this.zone.safe ? 0.12 : 0.025));
 
     if (h.bot && this.zone.safe) this.patrol(h, now);
-    else if ((h.auto || h.bot) && now > h.autoPausedUntil) this.hunt(h, now);
+    else if ((h.auto || h.bot) && now > h.autoPausedUntil && !h.deal) this.hunt(h, now);
 
     if (h.lootGoal) {
       const d = this.drops.get(h.lootGoal);

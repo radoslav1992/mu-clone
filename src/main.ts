@@ -11,6 +11,7 @@ import { h } from './ui/dom';
 import { Hud } from './ui/hud';
 import { bagIcon, icon, ironTexture, murkTexture } from './ui/icons';
 import { Screens } from './ui/screens';
+import { Social } from './ui/social';
 import { Windows, type WinId } from './ui/windows';
 
 document.documentElement.classList.toggle('touch', isTouch);
@@ -23,9 +24,18 @@ dressInterface();
 const stick = h('div', { id: 'stick', 'aria-hidden': 'true' }, h('i'));
 const link = h('div', { id: 'link', role: 'status', hidden: true }, 'Connection lost. Reconnecting.');
 
-const hud: Hud = new Hud(game, (w) => windows.open(w));
+const social: Social = new Social(game, {
+  toast: (t, tone) => hud.toast(t, tone),
+  openParty: () => windows.open('party'),
+  covered: () => isTouch && windows.showing,
+});
+const hud: Hud = new Hud(game, social, (w) => windows.open(w));
 const windows = new Windows({
   toast: (t, tone) => hud.toast(t, tone),
+  send: (m) => game.net.send(m),
+  players: () => [...game.actors.values()].filter((a) => a.hero && !a.hero.bot && a !== game.self),
+  mute: (n) => social.mute(n),
+  speak: () => social.speak(),
   characterSelect: () => void toCharacters(),
   dock: (px) => { document.documentElement.style.setProperty('--dock', `${px}px`); game.dock = px; },
   signOut: async () => {
@@ -42,7 +52,7 @@ const screens = new Screens(game, enter, (text, tone = 'good') => {
   note.replaceChildren(el);
   setTimeout(() => el.remove(), 4500);
 });
-document.querySelector('#app')!.append(hud.root, stick, windows.root, hud.toasts, screens.root, note, link);
+document.querySelector('#app')!.append(hud.root, stick, windows.root, social.over, hud.toasts, screens.root, note, link);
 
 let refetch = 0;
 game.hooks = {
@@ -52,6 +62,10 @@ game.hooks = {
   prompt: (i) => hud.setPrompt(i),
   died: (until) => { hud.died(until); if (until) windows.close(); },
   inventoryChanged: () => { clearTimeout(refetch); refetch = window.setTimeout(() => void windows.refresh(), 120); },
+  heard: (n, t, to) => social.heard(n, t, to),
+  note: (t) => hud.toast(t),
+  asked: (a) => social.ask(a),
+  met: (a, x, y) => social.meet(a, x, y),
   kicked: (why) => { leaveGame(); screens.message('Disconnected', why, 'Choose a hero', () => void toCharacters()); },
 };
 game.net.onStatus = (s) => {
@@ -66,9 +80,12 @@ bindInput(canvas, game, stick, {
   hero: () => playing && windows.open('hero'),
   shop: () => playing && windows.open('astral'),
   map: () => playing && hud.map.toggle(),
+  party: () => playing && windows.open('party'),
+  chat: () => playing && social.speak(),
   escape: () => {
     if (!playing) return;
-    // An open window closes first, then the map. With neither, Escape opens the menu.
+    // The card of a clicked player closes first, then a window, then the map. With none of them, Escape opens the menu.
+    if (social.dismiss()) return;
     if (hud.map.open && !windows.showing) hud.map.toggle(false); else windows.escape();
   },
 });
@@ -89,6 +106,7 @@ function leaveGame() {
   windows.close();
   windows.close();
   hud.show(false);
+  social.reset();
   hud.setPrompt(null);
   link.hidden = true;
   game.leave();

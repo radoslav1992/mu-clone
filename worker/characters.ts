@@ -137,7 +137,7 @@ export async function createCharacter(env: Env, user: UserRow, nameIn: unknown, 
 export const bagRows = (c: Pick<CharacterRow, 'bag_rows'>) => c.bag_rows + BAG_EXTRA_ROWS;
 
 /** Aborts a batch if anything has arrived in a container, or moved inside it, since it was read. Leaving only makes room. */
-const settled = (db: D1Database, characterId: string, loc: Loc, items: ItemRow[]) =>
+export const settled = (db: D1Database, characterId: string, loc: Loc, items: ItemRow[]) =>
   assertSql(db, `NOT EXISTS (SELECT 1 FROM inventory_items WHERE character_id = ? AND location = ? AND quantity > 0 AND id || '@' || slot NOT IN (SELECT value FROM json_each(?)))`,
     characterId, loc, JSON.stringify(items.filter((i) => i.location === loc).map((i) => `${i.id}@${i.slot}`)));
 

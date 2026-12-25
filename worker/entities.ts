@@ -5,6 +5,8 @@ import { derive, mobStats, type Derived, type Gear, type MobStats } from '../sha
 import { F, type Appearance, type DropView, type HeroSpawn, type Me, type MobSpawn, type Personal, type Update } from '../shared/protocol';
 import type { Vec } from '../shared/world';
 import { appearance, bagRows, gearFrom, type CharacterRow } from './characters';
+import type { Party } from './party';
+import type { Deal } from './social';
 
 export interface Pending { gold: number; hpPot: number; mpPot: number; pts: number }
 const noPending = (): Pending => ({ gold: 0, hpPot: 0, mpPot: 0, pts: 0 });
@@ -92,6 +94,14 @@ export class Hero extends Body {
   tokens = 60;
   out: Personal = {};
   private sent: Partial<Me> = {};
+
+  party: Party | null = null;
+  deal: Deal | null = null;
+  /** Settles once the party hall has said whether this hero belongs to a party. */
+  entered: Promise<void> = Promise.resolve();
+  /** Chat lines this hero may still send in a row. */
+  breath = 5;
+  spokeAt = 0;
 
   maxHp() { return this.d.maxHp; }
 

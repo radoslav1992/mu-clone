@@ -44,7 +44,8 @@ export type GameEvent =
   | ['level', id: number, level: number]
   | ['potion', id: number, kind: 'hp' | 'mp']
   | ['heal', id: number, amount: number]
-  | ['notice', text: string];
+  | ['notice', text: string]
+  | ['say', id: number, text: string];
 
 export interface Me {
   hp: number; mp: number; mhp: number; mmp: number;
@@ -64,6 +65,24 @@ export interface SpireView {
   until: number;
 }
 
+/** Heroes are known to each other by name, which is unique. `z` is null while a member is offline. */
+export interface PartyView { lead: string; m: { n: string; c: ClassId; l: number; z: ZoneId | null }[] }
+
+export type AskKind = 'party' | 'trade';
+export interface AskView { k: AskKind; id: number; n: string }
+
+/** A piece on the trade tray. `slot` is where it lies there, and `q` how many of a stack are offered. */
+export interface DealPiece { id: string; b: string; up: number; q: number; slot: number }
+export interface DealSide { items: DealPiece[]; gold: number; ok: boolean }
+export interface DealView {
+  /** Goes up whenever either offer changes. Accepting names the revision that was on screen. */
+  rev: number;
+  n: string; c: ClassId; l: number;
+  mine: DealSide; theirs: DealSide;
+  /** The goods are changing hands, and nothing can be altered. */
+  busy: boolean;
+}
+
 export type ServerMsg =
   | { t: 'welcome'; zone: ZoneId; you: number; now: number; ents: Spawn[]; drops: DropView[]; me: Me; spire: SpireView | null }
   | { t: 's'; c: { u?: Update[]; n?: Spawn[]; g?: number[]; dn?: DropView[]; dg?: [number, number][]; ev?: GameEvent[]; sp?: SpireView }; p?: Personal }
@@ -79,6 +98,13 @@ export interface Personal {
   /** Items that reached the bag. The client refetches its inventory. */
   got?: { b: string; up: number; q: number }[];
   msg?: string[];
+  /** Messages that report something good. */
+  note?: string[];
+  /** Party chat, from this zone or any other. */
+  say?: [name: string, text: string][];
+  ask?: AskView[];
+  party?: PartyView | null;
+  deal?: DealView | null;
 }
 
 export type ClientMsg =
@@ -90,7 +116,18 @@ export type ClientMsg =
   | { t: 'loot'; id?: number }
   | { t: 'auto'; on: boolean }
   | { t: 'portal'; to: ZoneId }
-  | { t: 'hb' };
+  | { t: 'hb' }
+  | { t: 'say'; to: 'all' | 'party'; text: string }
+  | { t: 'ask'; k: AskKind; id: number }
+  | { t: 'answer'; k: AskKind; id: number; yes: boolean }
+  | { t: 'party'; do: 'leave' }
+  | { t: 'party'; do: 'remove'; n: string }
+  | { t: 'deal'; do: 'put'; id: string; q: number }
+  | { t: 'deal'; do: 'take'; id: string }
+  | { t: 'deal'; do: 'gold'; g: number }
+  | { t: 'deal'; do: 'accept'; rev: number }
+  | { t: 'deal'; do: 'wait' }
+  | { t: 'deal'; do: 'close' };
 
 // ---------------------------------------------------------------- REST
 
