@@ -27,6 +27,7 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 - **Forge:** +1 to +6 always succeed. The chances for +7 to +11 are 75%, 65%, 55%, 45% and 35%. A failure costs 1 to 4 levels, and at +10 and +11 it can also destroy the item. A Forge Charm is used up only when an attempt fails, and then the item is untouched.
 - **Room in the bag:** a piece covers a block of squares, as in the classics. Jewels take 1 square, helmets 2×2, armor 2×3, swords and staffs 1×3 up to 2×4, bows 2×3 or 2×4, and wings 3×2 or 4×2. The bag is 8 squares wide and 8 rows deep, and the vault has 15 rows.
 - **Moving pieces:** a piece can trade places with one other piece. If it would cover two or more, the move is refused. The client and the server work this out with the same code (`shared/bag.ts`), so the green or red outline under a dragged piece matches what the server will do.
+- **Tidy:** puts equal jewels in one stack and packs the rest from the top, with pieces of a kind side by side. It works anywhere for the bag, and in Haven for the vault. A bag packed by hand can be tighter than anything the packer finds, so Tidy never uses more rows than before.
 - **A full bag:** a hero with no room for a sword still picks up jewels. The larger piece stays on the ground until there is room or it vanishes.
 - **Jewels:** stack in one square for each type.
 - **Drops:** belong for 12 seconds to the player who dealt the most damage, then to anyone, and vanish after 45. Experience is split by damage dealt.

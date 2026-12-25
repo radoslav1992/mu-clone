@@ -39,11 +39,32 @@ export const rowsUsed = (items: Piece[]) => items.reduce((m, i) => Math.max(m, r
 /** True when nothing overlaps or hangs over the side. */
 export const isSound = (items: Piece[]) => items.every((i) => inside(i.base_id, i.slot, Infinity) && under(items, i.base_id, i.slot).length === 1);
 
-/** Packs pieces from the top, largest first. What does not fit goes below the last row, so nothing is ever lost. */
-export function pack(items: Piece[]): Piece[] {
-  const area = (i: Piece) => sizeOf(i.base_id)[0] * sizeOf(i.base_id)[1], out: Piece[] = [];
-  for (const i of [...items].sort((a, b) => area(b) - area(a) || a.slot - b.slot)) out.push({ id: i.id, base_id: i.base_id, slot: findRoom(out, i.base_id, 999) });
-  return out;
+const KINDS = Object.keys(ITEMS);
+/** What to lay down first. No single order suits every bag, so each is tried and the shortest result wins. */
+const ORDERS: ((w: number, h: number) => number)[] = [(w, h) => w * h, (w, h) => h * 10 + w, (w, h) => w * 10 + h];
+
+/** Packs pieces from the top, with pieces of a kind side by side. What does not fit goes below the last row, so nothing is ever lost. */
+export function pack<T extends Piece>(items: T[]): T[] {
+  let best: T[] | null = null;
+  for (const weight of ORDERS) {
+    const of = (i: T) => weight(...sizeOf(i.base_id)), out: T[] = [];
+    for (const i of [...items].sort((a, b) => of(b) - of(a) || KINDS.indexOf(a.base_id) - KINDS.indexOf(b.base_id) || a.slot - b.slot)) out.push({ ...i, slot: findRoom(out, i.base_id, 999) });
+    if (!best || rowsUsed(out) < rowsUsed(best)) best = out;
+  }
+  return best!;
+}
+
+/** A neater bag or vault: one stack for each jewel, and everything packed from the top. Null when there is nothing to gain. */
+export function planTidy(items: ItemRow[]): ItemRow[] | null {
+  const left: ItemRow[] = [];
+  for (const i of items) {
+    const n = isJewel(i.base_id) ? left.findIndex((k) => k.base_id === i.base_id) : -1;
+    if (n < 0) left.push(i); else left[n] = { ...left[n], quantity: left[n].quantity + i.quantity };
+  }
+  const packed = pack(left);
+  // A bag filled by hand can be tighter than anything the packer finds. It never gives up a row to be neat.
+  const next = rowsUsed(packed) > rowsUsed(left) ? left : packed;
+  return next.length < items.length || next.some((i) => items.find((k) => k.id === i.id)!.slot !== i.slot) ? next : null;
 }
 
 /** Why this hero cannot wear a piece in that place, or null. */
