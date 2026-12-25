@@ -4,14 +4,14 @@ import { type Appearance, type DropView, type GameEvent, type Personal, type Ser
 import { LOOT_RADIUS, NPC_RANGE, PORTAL_RADIUS, ZONES, spireWindow, step, type Npc, type Portal, type ZoneId } from '../shared/world';
 import { Net } from './api';
 import { audio } from './audio';
-import { Actor } from './gfx/actor';
+import { Actor, bossColor } from './gfx/actor';
 import { Fx, Particles, dropMesh } from './gfx/fx';
 import { npcGeometry } from './gfx/models';
 import { Contacts } from './gfx/ground';
 import { Post } from './gfx/post';
 import { environment } from './gfx/rig';
 import { detail } from './gfx/sculpt';
-import { fireLight, sharedTime } from './gfx/shading';
+import { fireLight, sharedTime, world } from './gfx/shading';
 import { initSurfaces } from './gfx/surfaces';
 import { MOODS, PLAINS_GATE, SPIRE_GATE, Scenery, setGateOpen } from './gfx/scenery';
 import { Overlay } from './gfx/overlay';
@@ -136,11 +136,14 @@ export class Game {
     this.camera.fov = w < h ? 48 : 38;
     this.camera.updateProjectionMatrix();
     this.overlay.resize(w, h);
-    this.particles.setScale((h * this.ratio) / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
+    this.pxScale = (h * this.ratio) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    this.particles.setScale(this.pxScale);
   }
 
   // ================================================================ scenes
 
+  /** Pixels covered by one metre, one metre away. */
+  private pxScale = 1;
   private setZone(id: ZoneId) {
     this.clearZone();
     this.scenery = new Scenery(id, isTouch);
@@ -165,7 +168,7 @@ export class Game {
       this.npcs.push({ npc: n, actor: a });
       this.overlay.labels.push({ x: n.x, y: 2.5, z: n.z, text: n.name, sub: n.title, color: '#ffd98a', size: 13, range: 26 });
     }
-    if (id !== 'spire') for (const p of zone.portals) this.overlay.labels.push({ x: p.x, y: 6.6, z: p.z, text: p.name, color: p.to === 'spire' ? '#ff8a8a' : '#a9cbff', size: 14, range: 32 });
+    if (id !== 'spire') for (const p of zone.portals) this.overlay.labels.push({ x: p.x, y: 6.6, z: p.z, text: p.name, color: p.to === 'spire' ? '#ff8a8a' : p.to === 'rime' ? '#c4f2ff' : '#a9cbff', size: 14, range: 32 });
   }
   private clearZone() {
     this.actors.forEach((a) => a.dispose());
@@ -332,7 +335,7 @@ export class Game {
         const vol = this.vol(a.x, a.z);
         if (a.mob || a.cls === 'knight') {
           a.play(a.mob?.boss ? 'smash' : 'swing');
-          const col = a.mob ? (a.mob.boss ? '#ff6a2a' : '#c8b8b0') : (a.hero!.a.weapon?.[1] ?? 0) >= 9 ? '#ffc05a' : '#dfe8ff';
+          const col = a.mob ? (a.mob.boss ? bossColor(a.mob) : '#c8b8b0') : (a.hero!.a.weapon?.[1] ?? 0) >= 9 ? '#ffc05a' : '#dfe8ff';
           setTimeout(() => this.fx.slash(a.x, a.z, a.facing, col, a.scale * (a.mob ? 0.72 : 1)), a.mob?.boss ? 480 : 150);
           audio.slash(vol);
         } else if (t) {
@@ -366,7 +369,7 @@ export class Game {
         audio.die();
         if (a.mob) {
           this.particles.burst(a.x, 0.9, a.z, a.mob.boss ? 70 : 14, SOUL, { speed: a.mob.boss ? 6 : 2, life: 0.9, size: 0.28, up: 1.5, drag: 1.5 });
-          if (a.mob.boss) { this.fx.shock(a.x, a.z, 9, '#ff7a2a', 1); this.shake = 0.7; }
+          if (a.mob.boss) { this.fx.shock(a.x, a.z, 9, bossColor(a.mob), 1); this.shake = 0.7; }
           if (this.targetId === a.id) this.setTarget(0);
           setTimeout(() => { if (this.actors.get(a.id) === a) this.remove(a.id); }, 2600);
         } else if (a.id === this.meId) {
@@ -711,7 +714,7 @@ export class Game {
     }
     this.view(dt);
     this.lights(now);
-    this.scenery?.update(dt, this.particles, this.focus.x, this.focus.z, this.fire);
+    this.scenery?.update(dt, this.particles, this.focus.x, this.focus.z, this.fire, this.pxScale);
     this.fx.update(dt);
     this.particles.update(dt);
     this.shadeFeet();
@@ -823,9 +826,10 @@ export class Game {
       this.shake = Math.max(0, this.shake - dt * 1.6);
       const j = this.shake * this.shake * 1.2, sx = (Math.random() - 0.5) * j, sy = (Math.random() - 0.5) * j;
       const s = portrait ? 1.08 : innerHeight < 480 ? 0.88 : 1;
-      this.camera.position.set(this.focus.x + 9.1 * s + sx, 13.6 * s + sy, this.focus.z + 9.1 * s - sx);
+      this.camera.position.set(this.focus.x + 7.9 * s + sx, 11.8 * s + sy, this.focus.z + 7.9 * s - sx);
       this.camera.lookAt(this.focus.x + sx, 0.9 + sy, this.focus.z - sx);
     }
+    world.uHero.value.set(this.focus.x, 1.1, this.focus.z);
     const w = innerWidth, h = innerHeight, want = this.mode === 'zone' ? this.dock / 2 : 0, was = this.slid;
     this.slid = Math.abs(want - was) < 0.5 ? want : was + (want - was) * Math.min(1, dt * 14);
     if (this.slid) this.camera.setViewOffset(w, h, this.slid, 0, w, h); else if (was) this.camera.clearViewOffset();
@@ -887,6 +891,7 @@ const BARE: Appearance = { helmet: null, armor: null, weapon: null, wings: null,
 const ZONE_TEXT: Record<ZoneId, string> = {
   haven: 'No blade is drawn inside these walls.',
   ashen: 'Camps grow deadlier the further you walk from the gate.',
+  rime: 'The cold keeps what it kills. The lake is frozen hard enough to cross.',
   spire: 'Survive seven waves.',
 };
 const HIT = new THREE.Color('#ffb070'), SOUL = new THREE.Color('#7a9ab0'), HEALTH = new THREE.Color('#ff5a4a'), MANA = new THREE.Color('#5a8aff'), JEWEL = new THREE.Color();

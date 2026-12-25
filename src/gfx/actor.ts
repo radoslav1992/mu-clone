@@ -11,6 +11,9 @@ import { Wings } from './wings';
 export type ActKind = 'swing' | 'shoot' | 'cast' | 'spin' | 'slam' | 'buff' | 'smash';
 const ACT_MS: Record<ActKind, number> = { swing: 520, shoot: 480, cast: 560, spin: 560, slam: 700, buff: 700, smash: 850 };
 
+/** The colour a lord fights in: embers, blood or frost. */
+export const bossColor = (m: MobDef) => (m.model === 'queen' ? '#6fd4ff' : m.skin ? '#ff2a3a' : '#ff7a1e');
+
 /** Piecewise-linear keyframes with eased segments. */
 function kf(k: number, keys: [number, number][]) {
   for (let i = 1; i < keys.length; i++) {
@@ -191,7 +194,7 @@ export class Actor {
     const b = this.rig.bones, w = this.walk, s = Math.sin(this.phase), idle = Math.sin(this.phase * 0.95) * (1 - w);
     const set = (i: B, x: number, y = 0, z = 0) => b[i].rotation.set(x, y, z);
     const m = this.mob?.model;
-    const hunch = m === 'goblin' ? 0.32 : m === 'boss' ? 0.16 : m === 'skeleton' ? 0.1 : 0.03;
+    const hunch = m === 'goblin' ? 0.32 : m === 'mane' ? 0.3 : m === 'golem' ? 0.12 : m === 'boss' ? 0.16 : m === 'skeleton' ? 0.1 : 0.03;
     let hipY = 1 - Math.abs(Math.cos(this.phase)) * 0.045 * w - 0.012 * idle;
     let hipR = 0, twist = s * 0.12 * w, lean = hunch + 0.15 * w + idle * 0.014;
 
@@ -201,6 +204,8 @@ export class Actor {
     else if (this.cls === 'ranger') { aRx = 0.08; fRx = -0.4; aLx = -0.42; fLx = -0.72; }
     else if (this.cls === 'knight') { aRx = -0.12; fRx = -0.98; aLx = 0; fLx = -0.45; aRz = -0.12; aLz = 0.13; }
     else if (m === 'boss' || m === 'darkknight') { aRx = -0.2; fRx = -0.7; aLx = -0.1; fLx = -0.6; aRz = -0.2; aLz = 0.2; }
+    else if (m === 'queen') { aRx = -0.4; fRx = -0.98; aLx = -0.12; fLx = -0.5; aRz = -0.2; aLz = 0.22; }
+    else if (m === 'mane' || m === 'golem') { aRx = -0.12; fRx = -0.42; aLx = -0.02; fLx = -0.5; aRz = -0.14; aLz = 0.16; }
     else { aRx = -0.3; fRx = -0.75; aLx = -0.35; fLx = -0.6; aRz = -0.13; aLz = 0.13; }
     const grip = this.cls === 'warlock' ? 0.35 : 1;
     aRx += s * 0.42 * w * grip + idle * 0.03;
@@ -323,7 +328,7 @@ export class Actor {
         p.emit({ x: this.x + Math.cos(o) * 0.6, y: 0.2, z: this.z + Math.sin(o) * 0.6, vy: 1.8, life: 0.8, size: 0.16, color: c.set('#4dff9a') });
       }
       if (this.flags & F.RAGE && Math.random() < 0.6) p.emit({ x: this.x + (Math.random() - 0.5) * 0.7, y: 0.4 + Math.random(), z: this.z + (Math.random() - 0.5) * 0.7, vy: 1.6, life: 0.5, size: 0.26, color: c.set('#ff3a18') });
-      if (this.mob?.boss) p.emit({ x: this.x + (Math.random() - 0.5) * 2, y: Math.random() * 4, z: this.z + (Math.random() - 0.5) * 2, vy: 1.4, life: 0.9, size: 0.2, color: c.set(this.mob.skin ? '#ff2a3a' : '#ff7a1e') });
+      if (this.mob?.boss) p.emit({ x: this.x + (Math.random() - 0.5) * 2, y: Math.random() * 4, z: this.z + (Math.random() - 0.5) * 2, vy: 1.4, life: 0.9, size: 0.2, color: c.set(bossColor(this.mob)) });
     }
   }
 

@@ -5,9 +5,9 @@ import { surface, type SurfaceId } from './surfaces';
 import { fbm } from './textures';
 
 /** How far each prop's footprint reaches, for the soft dark contact it leaves on the ground. */
-const FOOT: Partial<Record<PropKind, number>> = { tree: 0.42, pine: 0.3, rock: 0.85, column: 0.8, grave: 0.45, brazier: 0.4, statue: 3.1, pillar: 1.35, crate: 0.95, well: 1.65 };
+const FOOT: Partial<Record<PropKind, number>> = { tree: 0.42, pine: 0.3, rock: 0.85, column: 0.8, grave: 0.45, brazier: 0.4, statue: 3.1, cart: 1.2, pillar: 1.35, crate: 0.95, well: 1.65, oak: 0.5, bush: 0.5, crystal: 0.6 };
 
-/** Red: worn path. Green: large-scale tone. Blue: light that reaches the ground past nearby props. */
+/** Red: worn path. Green: large-scale tone. Blue: light that reaches the ground past nearby props. Alpha: ice. */
 function groundMask(zone: Zone) {
   const size = 512, extent = zone.half * 2 + 40, px = size / extent;
   const data = new Uint8Array(size * size * 4), shade = new Float32Array(size * size).fill(1);
@@ -29,10 +29,15 @@ function groundMask(zone: Zone) {
       let p = 1 - Math.min(1, Math.max(0, (pathDistance(zone, wx, wz) - 1) / 2.6));
       if (zone.id === 'haven') {
         p = Math.max(p, 1 - Math.min(1, Math.max(0, (Math.hypot(wx, wz) - 7.2) / 1.4)));
+        // Doorsteps are paved too.
+        for (const b of zone.boxes) p = Math.max(p, 0.92 - Math.max(0, Math.hypot(Math.max(0, Math.abs(wx - b.x) - b.hw), Math.max(0, Math.abs(wz - b.z) - b.hd)) - 0.5) / 1.5);
         shade[i] *= 1 - 0.6 * Math.exp(-Math.max(0, zone.half + 0.4 - Math.max(Math.abs(wx), Math.abs(wz))) / 1.1);
       }
       for (const camp of zone.camps) p = Math.max(p, 0.8 - Math.min(1, Math.hypot(wx - camp.x, wz - camp.z) / (camp.r * 1.35)));
-      data.set([p * 255, n(x / size, y / size) * 255, shade[i] * 255, 255], i * 4);
+      let ice = 0;
+      for (const c of zone.pools ?? []) ice = Math.max(ice, 0.5 + (c.r - Math.hypot(wx - c.x, wz - c.z)) / 5);
+      p *= 1 - Math.min(1, Math.max(0, ice * 2.4 - 0.4));
+      data.set([p * 255, n(x / size, y / size) * 255, shade[i] * 255, Math.min(1, ice) * 255], i * 4);
     }
   }
   const t = new THREE.DataTexture(data, size, size);
@@ -41,17 +46,18 @@ function groundMask(zone: Zone) {
   return { mask: t, extent };
 }
 
-const FLOOR: Record<ZoneId, { a: SurfaceId; b: SurfaceId; sa: number; sb: number; wet: number; gain: number; ember: number }> = {
-  haven: { a: 'cobble', b: 'flag', sa: 0.15, sb: 0.165, wet: 0.24, gain: 0.74, ember: 0 },
-  ashen: { a: 'ash', b: 'dirt', sa: 0.24, sb: 0.21, wet: 0.05, gain: 1.05, ember: 0 },
-  spire: { a: 'crimson', b: 'crimson', sa: 0.165, sb: 0.165, wet: 0.12, gain: 0.8, ember: 1 },
+const FLOOR: Record<ZoneId, { a: SurfaceId; b: SurfaceId; sa: number; sb: number; wet: number; gain: number; ember: number; warp: number; tone: number }> = {
+  haven: { a: 'turf', b: 'cobble', sa: 0.25, sb: 0.19, wet: 0.1, gain: 0.88, ember: 0, warp: 3.4, tone: 0.8 },
+  ashen: { a: 'ash', b: 'dirt', sa: 0.24, sb: 0.21, wet: 0.05, gain: 1.05, ember: 0, warp: 8, tone: 1 },
+  rime: { a: 'snow', b: 'slush', sa: 0.1, sb: 0.17, wet: 0, gain: 0.62, ember: 0, warp: 6, tone: 0.3 },
+  spire: { a: 'crimson', b: 'crimson', sa: 0.165, sb: 0.165, wet: 0.12, gain: 0.8, ember: 1, warp: 1.2, tone: 1 },
 };
 
 export function ground(zone: Zone) {
   const f = FLOOR[zone.id], A = surface(f.a), B = surface(f.b), { mask, extent } = groundMask(zone);
   const m = lit(new THREE.MeshStandardMaterial(), 'ground', {
-    uniforms: { aA: { value: A.a }, aB: { value: A.b }, bA: { value: B.a }, bB: { value: B.b }, uMask: { value: mask }, uS: { value: new THREE.Vector4(f.sa, f.sb, extent, f.wet) }, uEmber: { value: f.ember }, uGain: { value: f.gain }, uWarp: { value: zone.id === 'ashen' ? 8 : 1.2 } },
-    fPars: 'uniform sampler2D aA, aB, bA, bB, uMask;\nuniform vec4 uS;\nuniform float uEmber, uWarp, uGain;\nvec4 gA, gB, gM; float gWet, gPool;',
+    uniforms: { aA: { value: A.a }, aB: { value: A.b }, bA: { value: B.a }, bB: { value: B.b }, uMask: { value: mask }, uS: { value: new THREE.Vector4(f.sa, f.sb, extent, f.wet) }, uEmber: { value: f.ember }, uGain: { value: f.gain }, uWarp: { value: f.warp }, uTone: { value: f.tone } },
+    fPars: 'uniform sampler2D aA, aB, bA, bB, uMask;\nuniform vec4 uS;\nuniform float uEmber, uWarp, uGain, uTone;\nvec4 gA, gB, gM; float gWet, gPool, gIce;',
     // The two materials meet stone by stone, wherever one stands taller than the other.
     map: `vec2 wp = vWorldP.xz; gM = texture2D(uMask, wp / uS.z + 0.5);
       gM.r = texture2D(uMask, (wp + (texture2D(uNoise, wp * 0.11).rg - 0.5) * uWarp) / uS.z + 0.5).r;
@@ -59,18 +65,32 @@ export function ground(zone: Zone) {
       vec4 a0 = texture2D(aA, wp * uS.x), b0 = texture2D(bA, wp * uS.y);
       float gk = smoothstep(0.42, 0.58, gM.r + (b0.a - a0.a) * 0.32 + (mid.r - 0.5) * 0.25);
       gA = mix(a0, b0, gk); gB = mix(texture2D(aB, wp * uS.x), texture2D(bB, wp * uS.y), gk);
-      gA.rgb *= mix(0.62, 1.34, gM.g) * mix(0.72, 1.28, mid.g) * mix(0.8, 1.2, mac.b);
+      gA.rgb *= mix(1.0, mix(0.62, 1.34, gM.g) * mix(0.72, 1.28, mid.g) * mix(0.8, 1.2, mac.b), uTone);
       float low = mac.r * 0.75 + mid.r * 0.45 - gA.a * 0.42 + uS.w * 0.5;
       gWet = smoothstep(0.60, 0.95, low); gPool = smoothstep(0.78, 0.86, low) * step(0.2, uS.w);
-      diffuseColor.rgb = gA.rgb * uGain * mix(1.0, 0.56, gWet) * mix(1.0, 0.7, gPool);`,
-    rough: 'float roughnessFactor = mix(mix(gB.b, gB.b * 0.72, gWet), 0.09, gPool);',
+      diffuseColor.rgb = gA.rgb * uGain * mix(1.0, 0.56, gWet) * mix(1.0, 0.7, gPool);
+      // Lake ice: dark and deep in the middle, cracked white, dusted by the wind.
+      gIce = 0.0;
+      if (gM.a > 0.0) {
+        gIce = smoothstep(0.46, 0.54, gM.a + (mid.r - 0.5) * 0.35);
+        vec2 cw = wp * 0.055 + (texture2D(uNoise, wp * 0.16).rg - 0.5) * 0.035; float cr = smoothstep(0.016, 0.002, abs(texture2D(uNoise, cw * 0.7).r - 0.5)) + 0.55 * smoothstep(0.022, 0.0, abs(texture2D(uNoise, cw * 1.9 + 0.4).g - 0.52)), dust = smoothstep(0.50, 0.72, texture2D(uNoise, wp * 0.036 + 0.2).r + (mid.b - 0.5) * 0.3);
+        vec3 ice = mix(vec3(0.120, 0.215, 0.290), vec3(0.030, 0.085, 0.135), smoothstep(0.55, 1.0, gM.a)) + vec3(0.20, 0.28, 0.33) * min(cr, 1.0) * mix(0.12, 0.42, mac.r);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(ice, vec3(0.27, 0.32, 0.38), dust * 0.6), gIce); gIce *= 1.0 - dust * 0.8;
+      }`,
+    rough: 'float roughnessFactor = mix(mix(mix(gB.b, gB.b * 0.72, gWet), 0.09, gPool), 0.13, gIce);',
     metal: 'float metalnessFactor = 0.0;',
-    normal: `{ vec2 q = (gB.xy * 2.0 - 1.0) * mix(1.0, 0.04, gPool);
+    normal: `{ vec2 q = (gB.xy * 2.0 - 1.0) * mix(1.0, 0.04, max(gPool, gIce * 0.95));
       vec2 rip = (texture2D(uNoise, wp * 0.55 + uTime * 0.021).rg - texture2D(uNoise, wp * 0.55 + vec2(0.03, 0.0) - uTime * 0.017).rg) * gPool * 0.16;
       normal = normalize((viewMatrix * vec4(normalize(vec3(q.x + rip.x, 1.0, q.y + rip.y)), 0.0)).xyz); }`,
     emissive: `if (uEmber > 0.0) {
         float heat = smoothstep(0.34, 0.02, gA.a) * smoothstep(0.42, 0.74, texture2D(uNoise, wp * 0.043 + vec2(uTime * 0.006, 0.0)).r + 0.16 * sin(uTime * 0.9 + wp.x * 0.35));
         totalEmissiveRadiance += mix(vec3(0.42, 0.03, 0.01), vec3(1.9, 0.36, 0.06), heat * heat) * heat;
+      }
+      // Single crystals of snow catch the moon as the view moves.
+      if (uSnow > 0.0) {
+        vec2 id = floor(wp * 22.0); float s = fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453);
+        float tw = sin(s * 900.0 + dot(cameraPosition.xz, vec2(1.3, 1.9)) + uTime * 0.6);
+        totalEmissiveRadiance += vec3(0.8, 0.95, 1.15) * step(0.985, s) * pow(max(tw, 0.0), 12.0) * smoothstep(0.35, 0.1, length(fract(wp * 22.0) - 0.5)) * (1.0 - gk) * gM.b * 1.4;
       }`,
     ao: 'reflectedLight.indirectDiffuse *= gB.a * gM.b; reflectedLight.indirectSpecular *= mix(gB.a * gB.a, 0.8, gPool) * gM.b; reflectedLight.directDiffuse *= mix(0.55, 1.0, gB.a) * mix(0.45, 1.0, gM.b);',
   });
@@ -116,6 +136,31 @@ export function mist(color: string, density: number) {
   mesh.position.y = 0.55;
   mesh.renderOrder = 3;
   return mesh;
+}
+
+/** Falling snow in a box that travels with the hero. Every flake's path is worked out on the GPU. */
+export function snowfall(count: number) {
+  const g = new THREE.BufferGeometry(), at = new Float32Array(count * 3).map(() => Math.random());
+  g.setAttribute('position', new THREE.BufferAttribute(at, 3));
+  const m = new THREE.ShaderMaterial({
+    uniforms: { ...world, c: { value: new THREE.Vector3() }, px: { value: 1 } },
+    vertexShader: `uniform float uTime, px; uniform vec3 c; varying float vA;
+      void main() {
+        vec3 box = vec3(34.0, 13.0, 34.0); float s = fract(position.x * 91.7 + position.z * 37.3);
+        vec3 p = position * box + vec3(uTime * (0.9 + s * 0.8) + sin(uTime * (0.6 + s) + position.z * 40.0) * 0.45, -uTime * (1.15 + s * 1.1), uTime * 0.5 + cos(uTime * (0.5 + s) + position.x * 40.0) * 0.45);
+        vec3 o = c - vec3(17.0, 0.0, 17.0); p = o + mod(p - o, box);
+        vec4 v = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * v; gl_PointSize = clamp((0.035 + s * s * 0.055) * px / -v.z, 1.5, 14.0);
+        vA = (0.45 + 0.5 * s) * smoothstep(0.0, 0.7, p.y) * smoothstep(13.0, 11.0, p.y);
+      }`,
+    fragmentShader: `varying float vA; void main() { float r = length(gl_PointCoord - 0.5); gl_FragColor = vec4(vec3(0.72, 0.80, 0.92), smoothstep(0.5, 0.12, r) * vA);
+#include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false,
+  });
+  const p = new THREE.Points(g, m);
+  p.frustumCulled = false;
+  p.renderOrder = 5;
+  return p;
 }
 
 /** The molten sea far beneath the Spire. */

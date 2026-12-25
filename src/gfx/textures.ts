@@ -133,6 +133,26 @@ export const tex = {
     spray(128, 250, -Math.PI / 2, 236, 20);
     return toTexture(c, true, false);
   }),
+  /** A spray of small broad leaves, ragged at the edge. */
+  leaves: () => once('leaves', () => {
+    const [c, ctx] = canvas(256);
+    const r = rng(161);
+    ctx.strokeStyle = '#2a2016'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (let i = 0; i < 9; i++) { const a = i * 0.7 + r() * 0.4, l = 60 + r() * 45; ctx.beginPath(); ctx.moveTo(128, 128); ctx.quadraticCurveTo(128 + Math.cos(a + 0.3) * l * 0.5, 128 + Math.sin(a + 0.3) * l * 0.5, 128 + Math.cos(a) * l, 128 + Math.sin(a) * l); ctx.stroke(); }
+    // Shaded leaves first, sunlit ones on top.
+    for (let i = 0; i < 230; i++) {
+      const d = Math.sqrt(r()) * 104, a = r() * 6.283, top = i / 230, s = 8.5 + r() * 6.5;
+      ctx.save();
+      ctx.translate(128 + Math.cos(a) * d, 128 + Math.sin(a) * d);
+      ctx.rotate(a + (r() - 0.5) * 2);
+      const h = 78 + r() * 34, l = 9 + top * 17 + r() * 7;
+      ctx.fillStyle = hsl(h, 26 + r() * 14, l);
+      ctx.beginPath(); ctx.moveTo(-s, 0); ctx.quadraticCurveTo(-s * 0.1, -s * 0.72, s, 0); ctx.quadraticCurveTo(-s * 0.1, s * 0.72, -s, 0); ctx.fill();
+      ctx.strokeStyle = hsl(h - 8, 22, l * 1.35); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-s, 0); ctx.lineTo(s * 0.8, 0); ctx.stroke();
+      ctx.restore();
+    }
+    return toTexture(c, true, false);
+  }),
   banner: () => once('banner', () => {
     const [c, ctx] = canvas(256, 512);
     const field = ctx.createLinearGradient(0, 0, 0, 512);

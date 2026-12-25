@@ -495,9 +495,9 @@ export class ZoneRoom extends DurableObject<Env> {
     this.mobs.delete(m.id);
     this.events.push(['die', m.id, killer.id]);
     if (m.camp >= 0) this.respawns.push({ at: now + rnd(6000, 11_000), camp: m.camp });
-    if (m.def.id === 'morgrath') {
+    if (this.zone.lord?.mob === m.def.id) {
       this.bossAt = now + 180_000;
-      this.events.push(['notice', 'Morgrath the Ashen Tyrant has fallen.']);
+      this.events.push(['notice', this.zone.lord.falls]);
     }
     const total = [...m.damage.values()].reduce((a, b) => a + b, 0);
     let owner: Hero | null = null, top = 0;
@@ -684,11 +684,12 @@ export class ZoneRoom extends DurableObject<Env> {
       this.respawns = this.respawns.filter((r) => r.at > now);
       ready.forEach((r) => this.spawnCampMob(r.camp));
     }
-    if (this.zone.id === 'ashen' && now > this.bossAt) {
+    const lord = this.zone.lord;
+    if (lord && now > this.bossAt) {
       this.bossAt = Infinity;
-      const at = [[-46, -46], [-44, -6], [-4, -44]][Math.floor(Math.random() * 3)];
-      this.spawnMob('morgrath', MOBS.morgrath.level, at[0], at[1], -1);
-      this.events.push(['notice', 'Morgrath the Ashen Tyrant walks the far ruins.']);
+      const at = lord.at[Math.floor(Math.random() * lord.at.length)];
+      this.spawnMob(lord.mob, MOBS[lord.mob].level, at[0], at[1], -1);
+      this.events.push(['notice', lord.wakes]);
     }
     if (this.zone.id === 'spire') this.tickSpire(now);
     if (now > this.slowAt) {
@@ -835,7 +836,7 @@ export class ZoneRoom extends DurableObject<Env> {
   private patrol(h: Hero, now: number) {
     if (h.goal || now < h.waitUntil) return;
     if (!h.waitUntil || Math.random() < 0.5) { h.waitUntil = now + rnd(2500, 8000); if (h.waitUntil && Math.random() < 0.7) return; }
-    const spots = [...this.zone.npcs.map((n) => ({ x: n.x + 2.2, z: n.z + 2.2 })), { x: 5, z: 5 }, { x: -5, z: 6 }, { x: 5, z: -6 }, { x: 2, z: -24 }, { x: 24, z: 6 }, { x: 8, z: 14 }, { x: -10, z: 0 }];
+    const spots = [...this.zone.npcs.map((n) => ({ x: n.x + 2.2, z: n.z + 2.2 })), { x: 5, z: 5 }, { x: -5, z: 6 }, { x: 5, z: -6 }, { x: 2, z: -24 }, { x: 24, z: 6 }, { x: -24, z: -6.5 }, { x: 8, z: 14 }, { x: -10, z: 0 }];
     const s = spots[Math.floor(Math.random() * spots.length)];
     h.goal = { x: s.x + rnd(-1.5, 1.5), z: s.z + rnd(-1.5, 1.5) };
     h.waitUntil = now + rnd(5000, 12_000);
@@ -918,7 +919,8 @@ export class ZoneRoom extends DurableObject<Env> {
       const r = m.def.boss ? 22 : 4;
       m.goal = { x: m.home.x + rnd(-r, r), z: m.home.z + rnd(-r, r) };
       // Bosses really roam: each stroll moves their territory.
-      if (m.def.boss && !spire) m.home = { x: Math.max(-60, Math.min(6, m.goal.x)), z: Math.max(-60, Math.min(6, m.goal.z)) };
+      const roam = this.zone.lord?.roam;
+      if (m.def.boss && roam) m.home = { x: Math.max(roam[0], Math.min(roam[1], m.goal.x)), z: Math.max(roam[0], Math.min(roam[1], m.goal.z)) };
     }
   }
 
