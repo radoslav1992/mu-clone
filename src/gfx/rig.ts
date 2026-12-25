@@ -251,11 +251,15 @@ export function rigMaterial(): { mat: THREE.MeshStandardMaterial; u: RigUniforms
         float lvl = vMat.z < 1.5 ? uGlow.x : vMat.z < 2.5 ? uGlow.y : uGlow.z;
         vec3 gc = vMat.z < 1.5 ? uGlowCol[0] : vMat.z < 2.5 ? uGlowCol[1] : uGlowCol[2];
         if (lvl > 6.5) {
-          // +7 and +8: the metal turns to cold chrome, and a gleam runs over it.
-          float band = smoothstep(0.86, 1.0, sin(vRest.y * 4.2 + vRest.z * 2.6 + vRest.x * 1.7 - uTime * 1.9));
-          float s = lvl > 8.5 ? 0.45 : lvl > 7.5 ? 1.0 : 0.62;
-          roughnessFactor *= 0.62;
-          totalEmissiveRadiance += gc * s * (rim * 0.42 + band * (0.10 + 0.4 * sTone.x * sTone.x) + 0.03 * sTone.x);
+          // +7 and up: the piece turns to liquid chrome in its own colour. Bright bands are looked up by the way
+          // the surface faces, so they slide over it with every step, and drift on their own when it stands still.
+          vec3 own = vColor.rgb / max(max(vColor.r, vColor.g), max(vColor.b, 0.06));
+          vec3 shine = mix(mix(own, vec3(1.0), 0.22), gc, lvl > 8.5 ? 0.6 : 0.22);
+          float swirl = texture2D(uNoise, normal.xy * 0.33 + vec2(uTime * 0.021, uTime * 0.034)).r;
+          float wave = sin(normal.x * 3.4 + normal.y * 5.2 + swirl * 7.5 + uTime * 0.7), band = pow(0.5 + 0.5 * wave, 5.0);
+          float s = lvl > 7.5 ? 1.0 : 0.72;
+          roughnessFactor *= 0.55;
+          totalEmissiveRadiance += shine * s * (band * (0.16 + 0.30 * sTone.x * sTone.x) * mix(0.45, 1.0, vOpen) + rim * 0.26 + 0.035);
           if (lvl > 8.5) {
             // +9 and up: heat drifts through the piece, brightest at its edges, and breathes.
             vec2 q = vec2(vRest.x + vRest.z * 0.8, vRest.y - uTime * 0.13) * vec2(1.0, 0.75);

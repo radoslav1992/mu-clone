@@ -14,7 +14,7 @@ import { environment } from './gfx/rig';
 import { detail } from './gfx/sculpt';
 import { fireLight, sharedTime, world } from './gfx/shading';
 import { initSurfaces } from './gfx/surfaces';
-import { MOODS, PLAINS_GATE, SPIRE_GATE, Scenery, setGateOpen } from './gfx/scenery';
+import { MOODS, NIGHT, PLAINS_GATE, SPIRE_GATE, Scenery, setGateOpen } from './gfx/scenery';
 import { Overlay } from './gfx/overlay';
 import { isTouch, store } from './state';
 
@@ -41,7 +41,7 @@ export class Game {
   meId = 0;
   targetId = 0;
   hoverId = 0;
-  /** Lowers resolution, then drops bloom, then shadows, when frames run long. */
+  /** Lowers resolution, then drops bloom, then half the grass, then shadows, when frames run long. */
   adaptive = true;
 
   readonly renderer: THREE.WebGLRenderer;
@@ -85,6 +85,7 @@ export class Game {
   private last = performance.now();
   private time = 0;
   private ratio = 1;
+  private sparse = false;
   private frames = 0;
   private frameMs = 0;
   private span: number[] = [];
@@ -147,9 +148,10 @@ export class Game {
   private pxScale = 1;
   private setZone(id: ZoneId) {
     this.clearZone();
-    this.scenery = new Scenery(id, isTouch);
+    const night = this.mode === 'lobby', m = night ? NIGHT : MOODS[id];
+    this.scenery = new Scenery(id, isTouch, m);
+    if (this.sparse) this.scenery.thin();
     this.scene.add(this.scenery.group);
-    const m = MOODS[id];
     this.scene.background = new THREE.Color(m.fog);
     this.scene.fog = new THREE.Fog(m.fog, m.near, m.far);
     this.hemi.color.set(m.hemi[0]);
@@ -158,7 +160,7 @@ export class Game {
     this.sun.color.set(m.key[0]);
     this.sun.intensity = m.key[1];
     this.fire.set(m.fire);
-    this.scene.environment = environment(this.renderer, id, ...m.env);
+    this.scene.environment = environment(this.renderer, night ? 'night' : id, ...m.env);
     this.scene.environmentIntensity = 0.55;
     const zone = ZONES[id];
     for (const n of zone.npcs) {
@@ -497,10 +499,11 @@ export class Game {
     this.scene.add(mesh);
     this.drops.set(d.id, { ...d, mesh, born: this.time });
     if (b) {
-      const label = { x: d.x, y: jewel ? 1 : 0.7, z: d.z, text: `${b.name}${d.up ? ` +${d.up}` : ''}`, color: jewel ? b.color : '#d8d0c0', size: jewel ? 13 : 11, range: 20 };
+      const label = { x: d.x, y: jewel ? 1 : 0.7, z: d.z, text: `${b.name}${d.up ? ` +${d.up}` : ''}`, color: jewel ? b.color : '#d8d0c0', size: jewel ? 13 : 11, range: 20, loot: true };
       this.overlay.labels.push(label);
       mesh.userData.label = label;
     }
+    if (b && !jewel && !quiet) audio.clatter(Math.max(0.15, 1 - Math.hypot(d.x - this.pos.x, d.z - this.pos.z) / 16));
     if (jewel && !quiet) {
       audio.ding();
       this.fx.beam(d.x, d.z, 0.5, 6, b!.color, 1.2);
@@ -670,11 +673,16 @@ export class Game {
     return null;
   }
   private pickDrop(cx: number, cy: number) {
+    let best: DropActor | null = null, bd = isTouch ? 34 : 24;
     for (const d of this.drops.values()) {
+      // Its name counts as part of it.
+      const b = (d.mesh.userData.label as { box?: number[] } | undefined)?.box;
+      if (b && cx >= b[0] && cx <= b[2] && cy >= b[1] && cy <= b[3]) return d;
       v.set(d.x, 0.3, d.z).project(this.camera);
-      if (Math.hypot((v.x * 0.5 + 0.5) * innerWidth - cx, (-v.y * 0.5 + 0.5) * innerHeight - cy) < (isTouch ? 34 : 24)) return d;
+      const off = Math.hypot((v.x * 0.5 + 0.5) * innerWidth - cx, (-v.y * 0.5 + 0.5) * innerHeight - cy);
+      if (off < bd) { bd = off; best = d; }
     }
-    return null;
+    return best;
   }
   private ray = new THREE.Raycaster();
   private ground(cx: number, cy: number) {
@@ -830,8 +838,9 @@ export class Game {
       this.focus.z += (this.pos.z - this.focus.z) * k;
       this.shake = Math.max(0, this.shake - dt * 1.6);
       const j = this.shake * this.shake * 1.2, sx = (Math.random() - 0.5) * j, sy = (Math.random() - 0.5) * j;
-      const s = portrait ? 1.08 : innerHeight < 480 ? 0.88 : 1;
-      this.camera.position.set(this.focus.x + 7.9 * s + sx, 11.8 * s + sy, this.focus.z + 7.9 * s - sx);
+      // Low and close enough to see faces, house fronts and tree trunks, not just roofs.
+      const s = portrait ? 1.12 : innerHeight < 480 ? 0.92 : 1;
+      this.camera.position.set(this.focus.x + 6.9 * s + sx, 9.7 * s + sy, this.focus.z + 6.9 * s - sx);
       this.camera.lookAt(this.focus.x + sx, 0.9 + sy, this.focus.z - sx);
     }
     world.uHero.value.set(this.focus.x, 1.1, this.focus.z);
@@ -843,7 +852,7 @@ export class Game {
     this.sun.target.position.set(fx, 0, fz);
     // The moon hangs low behind the scene, so figures get a bright edge and long shadows toward the viewer.
     if (this.mode === 'lobby') this.sun.position.set(fx + 12, 27, fz - 10);
-    else this.sun.position.set(fx - 21, 29, fz + 4);
+    else this.sun.position.set(fx - 18, 26, fz + 13);
   }
 
   private lights(now: number) {
@@ -878,6 +887,7 @@ export class Game {
       this.calm = 0;
       if (this.ratio > 0.8) { this.ratio = Math.max(0.75, this.ratio - (mid > 30 ? 0.5 : 0.25)); this.resize(); }
       else if (this.post.bloom) this.post.bloom = false;
+      else if (!this.sparse) { this.sparse = true; this.scenery?.thin(); }
       else if (this.renderer.shadowMap.enabled && mid > 24) {
         this.renderer.shadowMap.enabled = false;
         this.sun.castShadow = false;

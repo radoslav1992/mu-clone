@@ -225,7 +225,11 @@ export class Mob extends Body {
   }
 }
 
-export interface Drop extends DropView { ownerUntil: number; expires: number; claimed: boolean }
+export interface Drop extends DropView {
+  ownerUntil: number; expires: number; claimed: boolean;
+  /** The character who threw it away. Their hero only picks it up again when told to. */
+  by?: string;
+}
 export const dropView = ({ id, k, b, up, q, x, z, o }: Drop): DropView => ({ id, k, b, up, q, x: r2(x), z: r2(z), o });
 
 // ---------------------------------------------------------------- adventurer bots

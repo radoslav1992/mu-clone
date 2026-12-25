@@ -38,6 +38,7 @@ To play from a phone on the same network, open the "Network" address that Vite p
 | Bag, Hero, Astral shop | `V` or `I`, `C`, `B` | The buttons at the top right |
 | Map of the whole area | `M`, or click the round map | Tap the round map |
 | Move a piece in the bag or vault | Drag it | Hold it, then drag |
+| Drop a piece on the ground | Drag it out of the window, or pick it and press Drop | Pick it and press Drop, or drag it out where the ground shows |
 | Pack the bag or vault neatly | The Tidy button | The Tidy button |
 | Wear, store or take a piece | Double-click it | Tap it twice |
 | Menu, or close a window | `Esc` | The menu button |

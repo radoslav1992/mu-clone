@@ -239,7 +239,7 @@
   .pane { @apply flex flex-col gap-1.5 overflow-y-auto; overscroll-behavior: contain; touch-action: pan-y; > header { @apply flex shrink-0 items-center justify-between; } }
   .g7 img { filter: drop-shadow(0 0 4px #9fc4ff) brightness(1.15); }
   .g9 img { filter: drop-shadow(0 0 6px #ffb040) brightness(1.25); animation: ember 1.4s ease-in-out infinite alternate; }
-  .drag { @apply pointer-events-none fixed left-0 top-0 z-50; filter: drop-shadow(0 6px 8px #000); }
+  .drag { @apply pointer-events-none fixed left-0 top-0 z-50; filter: drop-shadow(0 6px 8px #000); &.chip { @apply px-2 py-0.5; font-size: 12px; color: #ffe2a8; background: #151217; box-shadow: 0 0 0 1px #8a6a3a; } }
   /* Worn gear hangs where it sits on the body: helmet above, wings behind the shoulder, weapon in the right hand. */
   .doll {
     @apply grid shrink-0 justify-center; gap: 16px 20px; padding: 14px 0 16px; grid-template: "pet helmet wings" 76px "weapon armor aura" 108px / 84px 92px 84px;
@@ -288,10 +288,17 @@
   @media (max-width: 640px) { .halves { @apply flex-1 flex-col gap-2; } .pane { flex: 1 1 0; } .win.vault .detail { bottom: 0; } }
   @media (max-height: 740px) and (max-width: 640px), (max-height: 480px) { .doll { grid-template: "pet helmet wings" 58px "weapon armor aura" 76px / 64px 72px 64px; gap: 14px 16px; .pet, .aura { height: 50px; width: 50px; } } .detail { min-height: 58px; } }
   @media (max-height: 740px) and (max-width: 640px) { .win.bag > .body { gap: 8px; padding-bottom: 8px; } }
+  /* On a phone the Keep or Drop question takes the place of the purse, so all of it fits. */
+  @media (max-width: 640px), (max-height: 480px) { .detail.part { @apply flex-none; padding: 6px 8px; } .win.bag > .body:has(.part) .carry { visibility: hidden; } }
+  @media (max-width: 640px) {
+    .win.bag > .body:has(.detail:not(.empty)) .carry { display: none; }
+    .win.bag .detail:not(.empty) { @apply flex-none; bottom: -8px; padding: 6px 8px; .pic { display: none; } &:not(.part) .acts { @apply flex-row; } }
+  }
   @media (max-height: 480px) and (min-width: 640px) {
     .win:not(.modal) { left: auto; width: min(460px, 62vw) !important; }
     .win.bag, .win.vault { --sq: clamp(26px, calc((100dvh - 82px) / 8), 40px); width: max-content !important; }
     .win.bag > .body { @apply grid gap-x-5 gap-y-2; grid-template: "doll pack" auto "detail pack" 1fr "carry pack" auto / 244px auto; .doll { grid-area: doll; } .packed { grid-area: pack; } .detail { grid-area: detail; position: static; .pic { display: none; } } .carry { grid-area: carry; small { @apply sr-only; } } }
+    .detail.part { @apply relative z-10 flex-col gap-1.5 self-end; grid-row: 2 / 4; .acts { @apply ml-0 w-full flex-row gap-2; } .btn { @apply flex-1; } }
     .win.vault > .body { @apply overflow-hidden; .pane { flex: none; } }
   }
 

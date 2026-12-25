@@ -2,7 +2,7 @@
 // movement and the server can enforce it.
 
 export type ZoneId = 'haven' | 'ashen' | 'rime' | 'spire';
-export type PropKind = 'tree' | 'pine' | 'rock' | 'column' | 'grave' | 'brazier' | 'statue' | 'house' | 'pillar' | 'crate' | 'forge' | 'stall' | 'vault' | 'gate' | 'well' | 'cart' | 'oak' | 'bush' | 'crystal';
+export type PropKind = 'tree' | 'pine' | 'rock' | 'column' | 'grave' | 'brazier' | 'statue' | 'house' | 'pillar' | 'crate' | 'forge' | 'stall' | 'vault' | 'gate' | 'well' | 'cart' | 'oak' | 'bush' | 'crystal' | 'lamp' | 'fence';
 
 export interface Circle { x: number; z: number; r: number; prop: PropKind; rot: number; s: number }
 export interface Box { x: number; z: number; hw: number; hd: number; prop: PropKind; rot: number; h: number }
@@ -62,6 +62,7 @@ function buildHaven(): Zone {
       circle('statue', 0, 0, 3.1),
       ...([[-8, -8], [8, -8], [-8, 8], [8, 8], [-22, 2], [2, -22], [22, -4], [-4, 22]] as const).map(([x, z]) => circle('brazier', x, z, 0.7)),
       circle('well', 20, 20, 1.7),
+      ...([[-16, -7.5], [14.5, -11.5], [3.6, -11], [18, 6.6], [10.4, -0.9], [9, 14.5], [-11, 3.9], [-1.8, -17.2], [24.4, 1.8]] as const).map(([x, z], i) => circle('lamp', x, z, 0.3, i * 2.1)),
       circle('crate', 21, -14, 1.1, 0.4), circle('crate', -13, 20.5, 1.1, 1.1), circle('cart', 12.5, 17.5, 1.35, 0.6), circle('cart', -22.5, 3.6, 1.35, 1.9), circle('cart', 22, -7, 1.35, 2.7),
       ...([[-15.5, -23.5, 1.15], [-3.5, -26.5, 0.9], [9.5, -27.5, 1], [19.5, -27, 1.1], [28, -17, 1.05], [16, -7.5, 0.9], [28, -2.5, 0.85], [26, 14, 1.1], [27.5, 26, 1.2], [14, 27, 1.05], [5, 27.5, 0.95], [-11.5, 27, 1.15], [-19.5, 23, 0.9], [-9.5, 14.5, 0.8], [-25, 8.5, 0.8], [-29, -14, 0.95]] as const).map(([x, z, s], i) => circle('oak', x, z, 0.5 * s, i * 2.4, s)),
       ...([[-5.5, -24.6], [8.2, -24.4], [18.3, -15.8], [23.4, -10], [12.2, -9.6], [24, 10.5], [17.2, 23], [10.6, 23.6], [-8, 25.4], [-15.6, 18.6], [-12.2, 6.2], [-24.8, -2.4], [-15, -20.2], [-6.2, 16.8]] as const).map(([x, z], i) => circle('bush', x, z, 0.55, i * 1.9, 0.85 + (i % 3) * 0.15)),
@@ -71,6 +72,8 @@ function buildHaven(): Zone {
       box('vault', -20, 12, 3, 4, 6),
       box('house', -27, -26, 4, 4.5, 6), box('house', -27, 25, 4, 5, 6.5), box('house', 26, -26, 4.5, 4, 6),
       box('house', -10, -28, 5, 3, 5.5), box('house', -28.5, 1, 2.6, 4, 5),
+      // Garden fences, each a straight run on open grass, well clear of every route.
+      ...([[0, 16, 1], [-11, -16, 0], [11.5, 9, 0], [-18.5, -0.5, 1], [11.5, 20.5, 1], [-21.5, 17.5, 1], [19, -21, 0], [23.5, 24, 0]] as const).map(([x, z, along]) => box('fence', x, z, along ? 3 : 0.1, along ? 0.1 : 3, 1)),
     ],
     portals: [
       { to: 'ashen', x: 2, z: -28, name: 'Ashen Plains' },
@@ -299,6 +302,34 @@ export function resolve(zone: Zone, p: Vec, radius: number) {
   }
 }
 
+/** Does the straight line from a to b pass through the inside of a box grown by `pad`? */
+function crosses(b: { x: number; z: number; hw: number; hd: number }, pad: number, ax: number, az: number, bx: number, bz: number) {
+  let from = 0, to = 1;
+  for (const [s, d, c, half] of [[ax, bx - ax, b.x, b.hw + pad - 0.03], [az, bz - az, b.z, b.hd + pad - 0.03]]) {
+    if (Math.abs(d) < 1e-9) { if (Math.abs(s - c) >= half) return false; continue; }
+    const t1 = (c - half - s) / d, t2 = (c + half - s) / d;
+    from = Math.max(from, Math.min(t1, t2)); to = Math.min(to, Math.max(t1, t2));
+  }
+  return to - from > 1e-6;
+}
+/**
+ * The corner to make for on the shortest way round a wall or fence, or null when the way past it is open.
+ * Every step along that way shortens it, so a walker never turns back and forth in front of a wall.
+ */
+function around(b: { x: number; z: number; hw: number; hd: number }, pad: number, ax: number, az: number, tx: number, tz: number): Vec | null {
+  if (!crosses(b, pad, ax, az, tx, tz)) return null;
+  const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => ({ x: b.x + i * (b.hw + pad), z: b.z + j * (b.hd + pad) }));
+  const rest = c.map((k) => (crosses(b, pad, k.x, k.z, tx, tz) ? Infinity : Math.hypot(k.x - tx, k.z - tz)));
+  // From a corner that cannot see the goal, carry on to one that can. Two passes reach every corner.
+  for (let pass = 0; pass < 2; pass++) for (let i = 0; i < 4; i++) for (const j of [(i + 1) % 4, (i + 3) % 4]) rest[i] = Math.min(rest[i], rest[j] + Math.hypot(c[i].x - c[j].x, c[i].z - c[j].z));
+  let best: Vec | null = null, least = Infinity;
+  c.forEach((k, i) => {
+    const d = Math.hypot(k.x - ax, k.z - az);
+    if (d > 0.01 && d + rest[i] < least && !crosses(b, pad, ax, az, k.x, k.z)) { least = d + rest[i]; best = k; }
+  });
+  return best;
+}
+
 /** Moves `p` one step toward the goal, sliding around obstacles. Returns true on arrival. */
 export function step(zone: Zone, p: Vec, tx: number, tz: number, dist: number, radius = HERO_RADIUS): boolean {
   const dx = tx - p.x, dz = tz - p.z;
@@ -315,6 +346,14 @@ export function step(zone: Zone, p: Vec, tx: number, tz: number, dist: number, r
   resolve(zone, p, radius);
   const progress = (p.x - ox) * ux + (p.z - oz) * uz;
   if (progress < dist * 0.55 && (p.x !== wx || p.z !== wz)) {
+    const wall = zone.boxes.find((b) => Math.abs(wx - b.x) < b.hw + radius && Math.abs(wz - b.z) < b.hd + radius);
+    const via = wall && around(wall, radius + 0.02, ox, oz, tx, tz);
+    if (via) {
+      const vx = via.x - ox, vz = via.z - oz, vd = Math.hypot(vx, vz), k = Math.min(1, dist / (vd || 1));
+      p.x = ox + vx * k; p.z = oz + vz * k;
+      resolve(zone, p, radius);
+      return false;
+    }
     // Blocked nearly head-on: slide along the obstacle, on whichever side leads toward the goal.
     const nx = p.x - wx, nz = p.z - wz;
     const nl = Math.hypot(nx, nz) || 1;

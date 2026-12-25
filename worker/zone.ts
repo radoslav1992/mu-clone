@@ -21,6 +21,8 @@ const TOWN_SLEEP_MS = 180_000;
 const RESPAWN_MS = 4000;
 const DROP_LIFE_MS = 45_000;
 const DROP_OWNER_MS = 12_000;
+/** A piece someone threw down lies longer, so a mistake can be put right. */
+const DISCARD_LIFE_MS = 120_000;
 const BOT_FILL_BELOW = 5;
 const HUNT_RADIUS = 15;
 const HUNT_LEASH = 30;
@@ -248,6 +250,31 @@ export class ZoneRoom extends DurableObject<Env> {
   async reloadCharacter(charId: string) {
     const h = this.players().find((p) => p.charId === charId);
     if (h) await this.reload(h);
+  }
+  /** Throws a piece from a hero's bag or body to the ground. The room that shows it is also the one that takes it away, so it is never in both places. */
+  async discard(charId: string, item: Pick<ItemRow, 'id' | 'base_id' | 'upgrade' | 'quantity'>): Promise<'ok' | 'away' | 'changed'> {
+    const h = this.players().find((p) => p.charId === charId);
+    if (!h || h.dead) return 'away';
+    const gone = await this.env.DB.prepare(`DELETE FROM inventory_items WHERE id = ? AND character_id = ? AND location IN ('bag', 'equip') AND upgrade = ? AND quantity = ?`)
+      .bind(item.id, charId, item.upgrade, item.quantity).run();
+    if (!gone.meta.changes) return 'changed';
+    // Beside the hero, on whichever of a few spots is clearest of other loot.
+    const spots = Array.from({ length: 8 }, (_, i) => {
+      const a = (i + Math.random()) * 0.785, r = rnd(0.9, 1.6), p = { x: h.x + Math.cos(a) * r, z: h.z + Math.sin(a) * r };
+      resolve(this.zone, p, 0.3);
+      let room = 9;
+      for (const o of this.drops.values()) room = Math.min(room, Math.hypot(o.x - p.x, o.z - p.z));
+      return { ...p, room: room + Math.random() * 0.2 };
+    });
+    const { x, z } = spots.reduce((a, b) => (b.room > a.room ? b : a)), now = Date.now();
+    const d: Drop = {
+      id: this.nextId++, k: 'item', b: item.base_id, up: item.upgrade, q: item.quantity, x, z, o: h.id,
+      ownerUntil: now + DROP_OWNER_MS, expires: now + DISCARD_LIFE_MS, claimed: false, by: charId,
+    };
+    this.drops.set(d.id, d);
+    this.dropsAdded.push(d);
+    await this.reload(h);
+    return 'ok';
   }
   async spireActive() { return this.spire.phase === 'lobby' || this.spire.phase === 'wave'; }
 
@@ -601,6 +628,8 @@ export class ZoneRoom extends DurableObject<Env> {
   }
 
   private canTake(h: Hero, d: Drop, now: number) { return !d.claimed && (d.o === h.id || now > d.ownerUntil); }
+  /** What a hero picks up unasked. Not what they threw away themselves. */
+  private wants(h: Hero, d: Drop, now: number) { return this.canTake(h, d, now) && (!d.by || d.by !== h.charId); }
 
   private lootNear(h: Hero, id: number, now: number) {
     const mine = [...this.drops.values()].filter((d) => this.canTake(h, d, now));
@@ -612,7 +641,7 @@ export class ZoneRoom extends DurableObject<Env> {
     }
     if (one) return this.take(h, one);
     // What fits comes first. A piece that found no room is only tried again when nothing else is about.
-    const around = mine.filter((d) => dist(h, d) < 12), roomy = around.filter((d) => this.hasRoom(h, d, now)), want = roomy.length ? roomy : around;
+    const around = mine.filter((d) => dist(h, d) < 12 && this.wants(h, d, now)), roomy = around.filter((d) => this.hasRoom(h, d, now)), want = roomy.length ? roomy : around;
     const near = want.filter((d) => dist(h, d) <= LOOT_RADIUS);
     if (near.length) return near.forEach((d) => this.take(h, d));
     const next = want.sort((a, b) => dist(h, a) - dist(h, b))[0];
@@ -771,7 +800,7 @@ export class ZoneRoom extends DurableObject<Env> {
       h.petAt = now + 400;
       for (const d of this.drops.values()) {
         if (d.k === 'item' && ITEMS[d.b!].kind !== 'jewel') continue;
-        if (dist(h, d) < PET_LOOT_RADIUS && this.canTake(h, d, now) && this.hasRoom(h, d, now)) this.take(h, d);
+        if (dist(h, d) < PET_LOOT_RADIUS && this.wants(h, d, now) && this.hasRoom(h, d, now)) this.take(h, d);
       }
     }
     if (!h.bot && now > h.nextFlush) {
@@ -792,7 +821,7 @@ export class ZoneRoom extends DurableObject<Env> {
       let best: Drop | null = null, bd = 9;
       for (const d of this.drops.values()) {
         const dd = dist(h, d);
-        if (dd < bd && this.canTake(h, d, now) && this.hasRoom(h, d, now)) { bd = dd; best = d; }
+        if (dd < bd && this.wants(h, d, now) && this.hasRoom(h, d, now)) { bd = dd; best = d; }
       }
       if (best) { h.lootGoal = best.id; h.target = 0; return; }
     }

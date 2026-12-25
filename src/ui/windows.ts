@@ -52,6 +52,8 @@ export class Windows {
   private forged: ForgeResult | null = null;
   private alloc: Stats = { str: 0, agi: 0, vit: 0, ene: 0 };
   private confirmAscend = false;
+  /** The piece that is about to be thrown away, while the player is asked about it. */
+  private parting: string | null = null;
   private busy = false;
   private sig = '';
   private dragging = false;
@@ -80,6 +82,7 @@ export class Windows {
     this.picked = null;
     this.forged = null;
     this.confirmAscend = false;
+    this.parting = null;
     this.alloc = { str: 0, agi: 0, vit: 0, ene: 0 };
     this.root.replaceChildren();
     this.render();
@@ -206,7 +209,7 @@ export class Windows {
       last = t;
       if (twice && o.quick) { this.lastTap.at = 0; o.quick(item); } else pick(item);
     });
-    el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && !this.dragging) this.showTip(el, item, o.quick); });
+    el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && !isTouch && !this.dragging) this.showTip(el, item, o.quick); });
     el.addEventListener('pointerleave', () => { this.tip.hidden = true; });
     // Keyboard activation arrives as a click without a pointer.
     el.addEventListener('click', (e) => { if (e.detail === 0 && performance.now() - last > 50) pick(item); });
@@ -254,7 +257,7 @@ export class Windows {
         stop();
         const drop = held?.drop();
         if (u.type !== 'pointerup') return;
-        if (!held || drop === 'home') tap(); else if (drop) void this.move(item, drop.loc, drop.slot);
+        if (!held || drop === 'home') tap(); else if (drop === 'ground') this.part(item); else if (drop) void this.move(item, drop.loc, drop.slot);
       };
       addEventListener('pointermove', move);
       addEventListener('pointerup', up);
@@ -266,8 +269,9 @@ export class Windows {
     const [w, t] = sizeOf(item.base_id), sq = (this.root.querySelector('.pack')?.clientWidth ?? 320) / BAG_COLS, r = el.getBoundingClientRect(), flat = el.classList.contains('piece');
     const gx = flat ? sx - r.left : (w * sq) / 2, gy = flat ? sy - r.top : (t * sq) / 2;
     const ghost = h('img', { src: bagIcon(item.base_id), class: 'drag', alt: '', style: `width:${w * sq}px;height:${t * sq}px` }), land = h('i');
-    let x = sx, y = sy, key = '', hit: HTMLElement | null = null, aim: { loc: Loc; slot: number } | null = null, raf = 0;
-    document.body.append(ghost);
+    let x = sx, y = sy, key = '', hit: HTMLElement | null = null, aim: { loc: Loc; slot: number } | 'ground' | null = null, raf = 0;
+    const chip = h('b', { class: 'drag chip', hidden: true }, 'Drop'), loose = item.location !== 'vault';
+    document.body.append(ghost, chip);
     el.classList.add('lifted');
     this.tip.hidden = true;
     this.dragging = true;
@@ -276,7 +280,10 @@ export class Windows {
       // Held a little above a finger, so the finger does not hide it.
       const left = x - gx, top = y - gy - (touch ? 30 : 0);
       ghost.style.transform = `translate(${left}px, ${top}px)`;
-      const at = document.elementFromPoint(left + (w * sq) / 2, top + (t * sq) / 2)?.closest<HTMLElement>('[data-loc]') ?? null;
+      chip.style.transform = `translate(${left + (w * sq) / 2}px, ${top + t * sq + 4}px) translateX(-50%)`;
+      const under = document.elementFromPoint(left + (w * sq) / 2, top + (t * sq) / 2), at = under?.closest<HTMLElement>('[data-loc]') ?? null;
+      // Past the edge of the window lies the world itself.
+      const out = loose && !!under?.closest('#world, #stick');
       const loc = at?.dataset.loc as Loc | undefined;
       let col = 0, row = 0;
       if (at && loc !== 'equip') {
@@ -284,12 +291,13 @@ export class Windows {
         col = snap(left - p.left, BAG_COLS - w);
         row = snap(top - p.top, Math.round(p.height / sq) - t);
       }
-      const slot = loc === 'equip' ? Number(at!.dataset.slot) : row * BAG_COLS + col, now = at ? `${loc}${slot}` : '';
+      const slot = loc === 'equip' ? Number(at!.dataset.slot) : row * BAG_COLS + col, now = at ? `${loc}${slot}` : out ? 'ground' : '';
       if (now === key) return;
       clear();
       key = now;
       hit = at;
-      aim = at ? { loc: loc!, slot } : null;
+      aim = at ? { loc: loc!, slot } : out ? 'ground' : null;
+      chip.hidden = !out;
       if (!at) return;
       const bad = typeof planMove(store.character!.items, item, loc!, slot, this.rows, this.wearer) === 'string';
       if (loc === 'equip') return at.classList.add(bad ? 'bar' : 'over');
@@ -312,10 +320,11 @@ export class Windows {
         cancelAnimationFrame(raf);
         clear();
         ghost.remove();
+        chip.remove();
         el.classList.remove('lifted');
         this.dragging = false;
         if (this.stale) { this.stale = false; this.render(); }
-        return aim && aim.loc === item.location && aim.slot === item.slot ? 'home' as const : aim;
+        return aim && aim !== 'ground' && aim.loc === item.location && aim.slot === item.slot ? 'home' as const : aim;
       },
     };
   }
@@ -331,6 +340,16 @@ export class Windows {
     if (!(await this.act('move', slot === undefined ? { itemId: it.id, to } : { itemId: it.id, to, slot }))) void this.refresh();
   }
 
+  /** Throws a piece on the ground. Anything hard to replace is asked about first. */
+  private part(item: ItemRow, sure = false) {
+    const b = ITEMS[item.base_id];
+    if (!sure && (b.kind === 'jewel' || b.slot === 'wings' || item.upgrade >= 3)) {
+      this.picked = this.parting = item.id;
+      return this.render();
+    }
+    this.parting = null;
+    void this.act('drop', { itemId: item.id }).then((r) => r && this.hooks.toast(`Dropped ${itemName(item)}`));
+  }
   private async tidy(loc: 'bag' | 'vault') {
     const c = store.character;
     if (!c || this.busy) return;
@@ -372,7 +391,7 @@ export class Windows {
     if (b.cls && b.cls !== c.class) out.push(h('p', { class: 'bad' }, `${CLASSES[b.cls].name} only`));
     return out;
   }
-  private detail(item: ItemRow | undefined, empty: string, actions: (i: ItemRow) => Node[] = () => []) {
+  private detail(item: ItemRow | undefined, empty: string, actions: (i: ItemRow) => (Node | false)[] = () => []) {
     if (!item) return h('div', { class: 'detail empty' }, empty);
     return h('div', { class: 'detail' }, h('div', { class: `pic${glowClass(item.upgrade)}`, style: `--c:${ITEMS[item.base_id].color}` }, img(item.base_id)),
       h('div', { class: 'info' }, h('h3', { style: `color:${nameColor(item)}` }, itemName(item)), this.lines(item)), h('div', { class: 'acts' }, actions(item)));
@@ -394,10 +413,18 @@ export class Windows {
         return cell;
       }), this.charmSlot('pet', 'Familiar', c.pet_active ? 'imp_pet' : null), this.charmSlot('aura', 'Aura', c.aura_skin)),
       this.grid(c, 'bag', { quick }),
-      this.detail(this.find(c, this.picked), isTouch ? 'Tap a piece to see what it does, twice to wear it. Hold it to move it.' : 'Drag a piece to move it, or double-click to wear it.', (i) =>
-        isJewel(i.base_id) ? [] : [i.location === 'equip' ? this.button('Take off', () => quick(i)) : this.button('Wear', () => quick(i), { gold: true })]),
+      this.parting && this.parting === this.picked && this.find(c, this.parting) ? this.farewell(this.find(c, this.parting)!)
+        : this.detail(this.find(c, this.picked), isTouch ? 'Tap a piece to see what it does, twice to wear it. Hold it to move it.' : 'Drag a piece to move it, or out of the window to drop it. Double-click to wear it.', (i) => [
+          !isJewel(i.base_id) && (i.location === 'equip' ? this.button('Take off', () => quick(i)) : this.button('Wear', () => quick(i), { gold: true })),
+          this.button('Drop', () => this.part(i), { k: 'drop' })]),
       h('div', { class: 'carry' }, h('span', null, img('gold'), num(store.me?.gold ?? c.gold), h('small', null, 'gold')), c.forge_charms > 0 && h('span', null, img('forge_charm'), c.forge_charms, h('small', null, c.forge_charms === 1 ? 'charm' : 'charms')), this.tidyButton('bag')),
     ];
+  }
+
+  private farewell(i: ItemRow) {
+    const what = i.quantity > 1 ? `${i.quantity} ${ITEMS[i.base_id].name}s` : itemName(i);
+    return h('div', { class: 'detail part' }, h('div', { class: 'info' }, h('h3', null, `Drop ${what}?`), h('p', null, 'It lies beside you for two minutes. After 12 seconds anyone can take it.')),
+      h('div', { class: 'acts' }, this.button('Keep', () => { this.parting = null; this.render(); }, { k: 'keep' }), this.button('Drop', () => this.part(i, true), { gold: true, k: 'part' })));
   }
 
   // ================================================================ hero
