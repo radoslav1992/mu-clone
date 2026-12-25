@@ -1,6 +1,6 @@
 # Vaelmoor
 
-A dark-fantasy 3D action RPG for desktop and mobile browsers. The server runs on Cloudflare Workers, Durable Objects and D1. Every model, texture, icon and sound is generated in code, so the repository contains no asset files.
+A dark-fantasy 3D action RPG for desktop and mobile browsers. The server runs on Cloudflare Workers, Durable Objects and D1. Every model, texture, icon, sound and piece of music is generated in code, so the repository contains no asset files.
 
 Design decisions and assumptions are in [NOTES.md](NOTES.md).
 
@@ -35,8 +35,19 @@ To play from a phone on the same network, open the "Network" address that Vite p
 | Health and mana potions | `Q` `W` | The two flask buttons |
 | Loot | `Space` | The chest button |
 | Auto-Hunt | `H` | The crossed swords button |
-| Bag, Hero, Astral shop | `I` `C` `B` | The buttons at the top right |
+| Bag, Hero, Astral shop | `V` or `I`, `C`, `B` | The buttons at the top right |
 | Menu, or close a window | `Esc` | The menu button |
+
+Sound and music have separate switches in the menu. Browsers only allow sound after the first click or tap.
+
+## Places
+
+| Place | Suggested levels | How to get there |
+| --- | --- | --- |
+| Haven Citadel | Safe town | Every hero starts here |
+| Ashen Plains | 1 and up | North gate of Haven |
+| Rimewold | 15 and up | West gate of Haven |
+| Crimson Spire | Matched to the party | East gate of Haven, every 10 minutes |
 
 ## Deploy
 
@@ -85,7 +96,7 @@ migrations/   D1 schema
 shared/       Rules used by both sides: items, formulas, maps, movement, wire protocol
 worker/       index.ts (REST routes), auth, characters, forge, shop, payments
               zone.ts (the authoritative Durable Object), entities.ts
-src/          game.ts (rendering loop, prediction, events), api, input, audio
+src/          game.ts (rendering loop, prediction, events), api, input, audio, music
   gfx/        Surfaces, sculpted models, lighting, scenery, effects, item pictures
   ui/         HUD, windows and menus
 ```
