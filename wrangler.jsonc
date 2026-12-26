@@ -23,7 +23,7 @@
     }
   ],
 
-  // One authoritative room per zone: haven, ashen, rime, spire. A single party hall keeps every party
+  // One authoritative room per zone, and one per level bracket of the Keep and the Muster. A single party hall keeps every party
   // together while its members are in different zones. `wrangler deploy` creates both by itself.
   "durable_objects": {
     "bindings": [
@@ -58,6 +58,11 @@
     // Crimson Spire schedule: opens every PERIOD minutes and accepts entrants for OPEN minutes.
     "SPIRE_PERIOD_MIN": "10",
     "SPIRE_OPEN_MIN": "3",
+    // The Widow's Keep opens a quarter of the way into its period, the Grey Muster three quarters.
+    "KEEP_PERIOD_MIN": "20",
+    "KEEP_OPEN_MIN": "5",
+    "MUSTER_PERIOD_MIN": "20",
+    "MUSTER_OPEN_MIN": "5",
 
     // Raids: the Gilded Host and Scaurn take turns, one every PERIOD minutes for OPEN minutes. 0 turns them off.
     "RAID_PERIOD_MIN": "12",

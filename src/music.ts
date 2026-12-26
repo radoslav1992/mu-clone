@@ -237,6 +237,46 @@ export const SCORES: Record<Place, Score> = {
   },
 
   // The Crimson Spire: war drums, a grinding ostinato, brass and a choir that wants you dead.
+  // The Widow's Keep: a wedding song at the pace of a funeral, with rain in the harp. Halfway through it learns to march.
+  keep: {
+    bpm: 72, bar: 8, wind: 0.8, gain: 1.35,
+    chords: 'Gm Gm Eb D Gm Cm Eb D Bb F Gm D Eb Cm D D Gm Eb Cm D Bb F D Gm Cm Gm D Gm',
+    lines: [
+      { voice: 'bell', bar: 0, vel: 0.42, tune: 'D5:8 | _:6 D5:2 | Eb5:8 | D5:8' },
+      { voice: 'strings', bar: 4, vel: 0.58, tune: 'D5:5 C5:1 Bb4:2 | C5:4 Eb5:4 | G5:3 F5:1 Eb5:2 Bb4:2 | A4:6 D5:2 | F5:5 D5:1 Bb4:2 | C5:3 Bb4:1 A4:4 | G4:2 Bb4:2 D5:4 | F#5:8 | G5:5 F5:1 Eb5:2 | Eb5:3 D5:1 C5:2 G4:2 | A4:4 C5:4 | D5:8' },
+      { voice: 'horn', bar: 16, vel: 0.6, tune: 'G4:3 A4:1 Bb4:4 | G4:3 Bb4:1 Eb5:4 | C5:3 D5:1 Eb5:2 C5:2 | D5:8 | F5:3 D5:1 Bb4:4 | A4:3 C5:1 F5:4 | F#5:4 D5:2 A4:2 | G4:8' },
+      { voice: 'choir', bar: 24, vel: 0.5, tune: 'Eb5:4 C5:4 | D5:4 Bb4:4 | A4:4 F#4:4 | G4:8' },
+    ],
+    play(put, bar, c, t) {
+      const low = above(c.root, 36), march = bar >= 16 && bar < 24;
+      put('cello', t, 8, low, 0.5); if (bar >= 4) put('cello', t, 8, above(c.fifth, 43), 0.26);
+      // Drops off a ledge: quick, and each a little lower than the last.
+      [above(c.root, 74), above(c.fifth, 69), above(c.third, 65), above(c.root, 62), above(c.fifth, 57), above(c.third, 53)].forEach((m, i) => put('harp', t + (bar % 2 ? 1 : 0) + i, 2, m, 0.3 - i * 0.025));
+      if (bar >= 8) for (const [pc, f] of [[c.root, 50], [c.third, 53], [c.fifth, 57]]) put('choir', t, 8, above(pc, f), march ? 0.44 : 0.24);
+      if (bar >= 8) for (const [at, v] of march ? [[0, 0.62], [3, 0.3], [4, 0.46], [6, 0.34], [7, 0.3]] : [[0, 0.32], [6, 0.16]]) put('taiko', t + at, 2, 36, v);
+      if (march) for (const [at, v] of [[2, 0.26], [3, 0.18], [6, 0.26]]) put('frame', t + at, 1, 52, v);
+    },
+  },
+
+  // The Grey Muster: drums, and a horn call that nobody answers.
+  muster: {
+    bpm: 120, bar: 8, wind: 0.6, gain: 1,
+    chords: 'Em Em Em Em Em C Am B Em C Am B G D C B Em C Am B Em Em B Em',
+    lines: [
+      { voice: 'horn', bar: 4, vel: 0.66, tune: 'E4:3 B4:5 | C5:3 G4:5 | A4:3 E5:3 D5:2 | D#5:6 B4:2' },
+      { voice: 'choir', bar: 8, vel: 0.5, tune: 'B4:6 G4:2 | C5:6 B4:2 | A4:4 C5:4 | B4:8 | D5:6 B4:2 | A4:6 F#4:2 | G4:4 E4:4 | F#4:8' },
+      { voice: 'horn', bar: 16, vel: 0.7, tune: 'E5:3 B4:5 | E5:3 G5:5 | E5:3 C5:3 A4:2 | F#5:6 D#5:2 | E5:8 | B4:8 | D#5:4 F#5:4 | E5:8' },
+    ],
+    play(put, bar, c, t) {
+      const r = above(c.root, 36), full = bar >= 4 && bar < 20;
+      for (const [at, v] of bar % 4 === 3 ? [[0, 0.8], [1, 0.4], [2, 0.6], [4, 0.75], [5, 0.45], [6, 0.65], [7, 0.8]] : [[0, 0.85], [3, 0.55], [6, 0.6]]) put('taiko', t + at, 2, 36, v);
+      for (const [at, v] of [[1, 0.22], [2, 0.36], [4, 0.46], [5, 0.22], [7, 0.32]]) put('tom', t + at, 1, bar % 2 ? 43 : 46, full ? v : v * 0.7);
+      if (bar >= 2) [0, 0, 7, 0, 0, 12, 7, 0].forEach((s, i) => put('cello', t + i, 1, r + s, i % 3 ? 0.34 : 0.54));
+      if (full) for (let i = 0; i < 8; i++) put('tick', t + i, 1, 60, i % 2 ? 0.12 : 0.2);
+      if (bar >= 12) for (const [pc, f] of [[c.root, 52], [c.fifth, 57]]) put('strings', t, 8, above(pc, f), 0.3);
+    },
+  },
+
   spire: {
     bpm: 132, bar: 8, gain: 0.95,
     chords: 'Cm Cm Db Cm Cm Cm Db Cm Cm Cm Db Cm Ab Bbm Db Cm Cm Cm Db Cm Ab Bbm Db Cm Ab Ab Bbm Bbm Db Db Cm Cm',

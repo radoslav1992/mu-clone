@@ -136,6 +136,25 @@ class Audio {
     this.hiss('lowpass', 900, 60, 1, 0.05, 0.85 * vol, 0.01, 0.9);
     this.hiss('bandpass', 1800, 300, 1.2, 0.12, 0.25 * vol, 0.02, 0.5);
   }
+  /** Stone giving way, and falling a long way. */
+  rumble(vol = 1) {
+    if (!this.ready('rumble', 1000)) return;
+    this.tone('sine', 58, 24, 0, 0.8 * vol, 0.05, 1.9);
+    this.hiss('lowpass', 420, 60, 1, 0, 0.7 * vol, 0.05, 2.3);
+    for (let i = 0; i < 6; i++) this.hiss('bandpass', 900 - i * 90, 200, 1.4, 0.1 + i * 0.17 + Math.random() * 0.08, 0.3 * vol, 0.006, 0.2);
+  }
+  /** Someone is thrown back on their heels. */
+  shove(vol = 1) {
+    if (!this.ready('shove', 90)) return;
+    this.hiss('bandpass', 380, 1500, 1.2, 0, 0.35 * vol, 0.01, 0.2);
+    this.tone('sine', 130, 60, 0, 0.3 * vol, 0.004, 0.15);
+  }
+  /** Someone goes over the edge. */
+  plunge(vol = 1) {
+    if (!this.ready('plunge', 200)) return;
+    this.hiss('bandpass', 1800, 180, 1.5, 0, 0.35 * vol, 0.03, 1.3);
+    this.tone('triangle', 520, 90, 0, 0.14 * vol, 0.03, 1.1);
+  }
   fire(vol = 1) {
     if (!this.ready('fire', 160)) return;
     this.hiss('bandpass', 380, 1500, 0.9, 0, 0.55 * vol, 0.16, 0.7);

@@ -1,4 +1,5 @@
 import type { ArmsId, ClassId, ItemRow } from './data';
+import type { EventId, Timetable } from './events';
 import type { BuffId } from './skills';
 import type { ZoneId } from './world';
 
@@ -22,6 +23,8 @@ export interface Appearance {
   oc?: ArmsId;
   /** The hero holds the second class. */
   g?: 1;
+  /** Hidden under the grey tabard of the muster. */
+  veil?: 1;
 }
 
 export interface HeroSpawn {
@@ -48,7 +51,9 @@ export type Spawn = HeroSpawn | MobSpawn;
 /** [id, x, z, hp percent, flags] */
 export type Update = [number, number, number, number, number];
 
-export const F = { MOVING: 1, DEAD: 2, STUN: 4, SLOW: 8, RAGE: 16, SHIELD: 32, HEAL: 64, VIGOR: 128, WARD: 256, MIGHT: 512, POISON: 1024, BROKEN: 2048, ALOFT: 4096 } as const;
+export const F = { MOVING: 1, DEAD: 2, STUN: 4, SLOW: 8, RAGE: 16, SHIELD: 32, HEAL: 64, VIGOR: 128, WARD: 256, MIGHT: 512, POISON: 1024, BROKEN: 2048, ALOFT: 4096,
+  /** Carries the Dawnbrand. */
+  BEARER: 8192 } as const;
 
 export interface DropView { id: number; k: 'gold' | 'item'; b?: string; up?: number; op?: string; q: number; x: number; z: number; o: number }
 
@@ -71,7 +76,11 @@ export type GameEvent =
   | ['mark', src: number, x: number, z: number, r: number, ms: number]
   /** A lord calls for help, which climbs out of the ground at these places after a moment. */
   | ['call', src: number, at: [x: number, z: number][]]
-  | ['say', id: number, text: string];
+  | ['say', id: number, text: string]
+  /** A blow has thrown someone back to this place. */
+  | ['push', id: number, x: number, z: number]
+  /** Someone has gone over the edge here. */
+  | ['fall', id: number, x: number, z: number];
 
 export interface Me {
   hp: number; mp: number; mhp: number; mmp: number;
@@ -86,13 +95,22 @@ export interface Me {
   auto: 0 | 1;
 }
 
-export interface SpireView {
-  phase: 'closed' | 'lobby' | 'wave' | 'victory' | 'failed';
-  wave: number;
-  waves: number;
+/** How the event in this room stands. */
+export interface EventView {
+  id: EventId;
+  phase: 'closed' | 'lobby' | 'on' | 'won' | 'lost';
+  /** The wave, the task from `KEEP_STEPS`, or how often the ground has fallen, counted from 1. */
+  step: number;
+  steps: number;
+  /** Foes that are left, or fighters still standing. */
   left: number;
-  /** Server time when the current phase ends, 0 if untimed. */
+  /** Server time when this phase ends, 0 if untimed. */
   until: number;
+  /** Who carries the Dawnbrand, or who won the muster. */
+  who?: string;
+  /** Half the width of the ground, what will be left of it, and when the edge goes. */
+  half?: number;
+  next?: [half: number, at: number];
 }
 
 /** Heroes are known to each other by name, which is unique. `z` is null while a member is offline. */
@@ -114,8 +132,8 @@ export interface DealView {
 }
 
 export type ServerMsg =
-  | { t: 'welcome'; zone: ZoneId; you: number; now: number; ents: Spawn[]; drops: DropView[]; me: Me; spire: SpireView | null }
-  | { t: 's'; c: { u?: Update[]; n?: Spawn[]; g?: number[]; dn?: DropView[]; dg?: [number, number][]; ev?: GameEvent[]; sp?: SpireView }; p?: Personal }
+  | { t: 'welcome'; zone: ZoneId; you: number; now: number; ents: Spawn[]; drops: DropView[]; me: Me; event: EventView | null }
+  | { t: 's'; c: { u?: Update[]; n?: Spawn[]; g?: number[]; dn?: DropView[]; dg?: [number, number][]; ev?: GameEvent[]; sp?: EventView }; p?: Personal }
   | { t: 'zone'; /** Said to a hero who did not choose to leave. */ why?: string }
   | { t: 'kick'; why: string };
 
@@ -149,6 +167,8 @@ export type ClientMsg =
   | { t: 'portal'; to: ZoneId }
   /** Asks to be taken to a land from the travel list. */
   | { t: 'ride'; to: ZoneId }
+  /** Asks for a place in an event that takes a ticket. */
+  | { t: 'enter'; to: EventId }
   | { t: 'hb' }
   | { t: 'say'; to: 'all' | 'party'; text: string }
   | { t: 'ask'; k: AskKind; id: number }
@@ -179,7 +199,7 @@ export interface CharacterView {
   fruit: number;
   items: ItemRow[];
 }
-export interface ServerConfig { sandbox: boolean; spirePeriodMs: number; spireOpenMs: number; raidPeriodMs: number; raidOpenMs: number; now: number }
+export interface ServerConfig { sandbox: boolean; hours: Timetable; raidPeriodMs: number; raidOpenMs: number; now: number }
 export interface Session { user: UserView; characters: CharacterSummary[]; config: ServerConfig }
 /** What was in a casket: a piece, some jewels, or gold when `b` is missing. */
 export interface CasketResult { b?: string; up: number; op: string; q: number }

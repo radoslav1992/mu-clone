@@ -23,7 +23,9 @@ export class Overlay {
   labels: Label[] = [];
   /** Names of the heroes in the player's party. */
   mates = new Set<string>();
-  private words = new Map<number, { pic: HTMLCanvasElement; from: number; until: number }>();
+  private words = new Map<number, { pic: HTMLCanvasElement; from: number; until: number; at?: { x: number; z: number } }>();
+  /** Everyone else is an enemy, and nobody can tell who is who. */
+  rivals = false;
   constructor(private el: HTMLCanvasElement) { this.ctx = el.getContext('2d')!; }
 
   resize(w: number, h: number) {
@@ -72,8 +74,8 @@ export class Overlay {
   }
   clear() { this.floats = []; this.labels = []; this.words.clear(); }
 
-  /** Shows what someone said over their head, long enough to read it. */
-  say(id: number, text: string, party: boolean) {
+  /** Shows what someone said over their head, long enough to read it. `at` is for townsfolk, who never walk away. */
+  say(id: number, text: string, party: boolean, at?: { x: number; z: number }) {
     const pic = document.createElement('canvas'), x = pic.getContext('2d')!, k = this.dpr, px = 12.5 * k, lh = px * 1.3, padX = 8 * k, padY = 5 * k, tail = 5 * k, max = 190 * k;
     const font = `${px}px ${FONT}`, lines = [''];
     x.font = font;
@@ -107,7 +109,7 @@ export class Overlay {
     x.fillStyle = party ? '#c6fbf9' : '#f4ead4';
     lines.forEach((l, i) => x.fillText(l, w / 2, padY + lh * (i + 0.5)));
     const now = performance.now();
-    this.words.set(id, { pic, from: now, until: now + 3500 + text.length * 55 });
+    this.words.set(id, { pic, from: now, until: now + 3500 + text.length * 55, at });
   }
 
   private project(cam: THREE.Camera, x: number, y: number, z: number) {
@@ -151,6 +153,12 @@ export class Overlay {
       const focusOn = a.id === targetId || a.id === hoverId;
       if (a.hero) {
         const self = a.id === meId;
+        if (a.hero.a.veil && !self) {
+          if (a.plunge >= 0) continue;
+          if (focusOn) this.text(a.name, '#ffb9a4', 12, head.x, head.y - 11);
+          if (!(a.flags & F.DEAD) && (this.rivals || a.hpShown < 99.5)) this.bar(head.x, head.y, 46, a.hpShown, '#c43a34');
+          continue;
+        }
         this.text(a.name, self ? '#ffe9b8' : !a.hero.bot && this.mates.has(a.name) ? PARTY_COLOR : a.hero.bot ? '#a9b8a4' : '#dfe6ff', 12, head.x, head.y - 9);
         if (a.hero.bot) this.text('Adventurer', '#7d8c7a', 10, head.x, head.y - 22);
         else if (a.hero.r > 0) this.text(`Ascended ${a.hero.r}`, '#d9a0ff', 10, head.x, head.y - 22);
@@ -167,9 +175,15 @@ export class Overlay {
     // Words lie over every name, so a crowd does not hide what is said in it.
     for (const [id, s] of this.words) {
       const a = actors.get(id);
-      if (!a || now > s.until) { this.words.delete(id); continue; }
+      if ((!a && !s.at) || now > s.until) { this.words.delete(id); continue; }
+      const w = s.pic.width / this.dpr, h = s.pic.height / this.dpr;
+      if (!a) {
+        const p = this.project(cam, s.at!.x, 2.5, s.at!.z);
+        if (p.on) { c.globalAlpha = Math.min(1, (now - s.from) / 120, (s.until - now) / 400); c.drawImage(s.pic, Math.max(4, Math.min(this.w - w - 4, p.x - w / 2)), Math.max(4, p.y - 30 - h), w, h); c.globalAlpha = 1; }
+        continue;
+      }
       if (!a.seen) continue;
-      const w = s.pic.width / this.dpr, h = s.pic.height / this.dpr, x = this.project(cam, a.x, a.tall * a.scale, a.z).x;
+      const x = this.project(cam, a.x, a.tall * a.scale, a.z).x;
       c.globalAlpha = Math.min(1, (now - s.from) / 120, (s.until - now) / 400);
       c.drawImage(s.pic, Math.max(4, Math.min(this.w - w - 4, x - w / 2)), Math.max(4, a.top - (a.hero && (a.hero.bot || a.hero.r > 0) ? 32 : 20) - h), w, h);
       c.globalAlpha = 1;

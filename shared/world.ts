@@ -3,10 +3,12 @@ import type { ClassId } from './data';
 // Zone layouts. Both sides build the same obstacles from the same seed, so the client can predict
 // movement and the server can enforce it.
 
-export type ZoneId = 'haven' | 'grove' | 'ashen' | 'rime' | 'gaol' | 'spire' | 'barrow' | 'deep' | 'sands' | 'sky';
+export type ZoneId = 'haven' | 'grove' | 'ashen' | 'rime' | 'gaol' | 'spire' | 'barrow' | 'deep' | 'sands' | 'sky' | 'keep' | 'muster';
 export type PropKind = 'tree' | 'pine' | 'rock' | 'column' | 'grave' | 'brazier' | 'statue' | 'house' | 'pillar' | 'crate' | 'forge' | 'stall' | 'vault' | 'gate' | 'well' | 'cart' | 'oak' | 'bush' | 'crystal' | 'lamp' | 'fence' | 'shrine' | 'crucible'
   | 'wall' | 'pier' | 'tomb' | 'ruin' | 'idol' | 'coral' | 'kelp' | 'shell' | 'vent' | 'dune' | 'cactus' | 'palm' | 'rib' | 'obelisk' | 'temple'
-  | 'elder' | 'stump' | 'toadstool' | 'menhir' | 'cage' | 'post' | 'stair' | 'skyrock';
+  | 'elder' | 'stump' | 'toadstool' | 'menhir' | 'cage' | 'post' | 'stair' | 'skyrock'
+  /** Open air on either side of a bridge, a wall with a gate in it, and the gate. */
+  | 'chasm' | 'rampart' | 'portcullis';
 
 export interface Circle { x: number; z: number; r: number; prop: PropKind; rot: number; s: number }
 export interface Box { x: number; z: number; hw: number; hd: number; prop: PropKind; rot: number; h: number }
@@ -17,7 +19,7 @@ export interface Portal {
   /** What a hero must have reached to climb it. */
   level?: number;
 }
-export interface Npc { id: 'forge' | 'shop' | 'vault' | 'oath' | 'crucible'; name: string; title: string; x: number; z: number; rot: number; /** Which figure to draw, when it is not the one in Haven. */ look?: string }
+export interface Npc { id: 'forge' | 'shop' | 'vault' | 'oath' | 'crucible' | 'herald' | 'widow'; name: string; title: string; x: number; z: number; rot: number; /** Which figure to draw, when it is not the one in Haven. */ look?: string }
 /** A lord that walks the far end of a zone, comes back a few minutes after it falls, and never strays outside `roam`. */
 export interface Lord { mob: string; at: [number, number][]; roam: { x: [min: number, max: number]; z: [min: number, max: number] }; wakes: string; falls: string }
 /** A doorway between two chambers. `wide` is the axis it opens along. */
@@ -109,6 +111,7 @@ function buildHaven(): Zone {
       { id: 'shop', name: 'Old Mirelle', title: 'Shopkeeper', x: 14, z: -16.6, rot: 0 },
       { id: 'vault', name: 'Keeper Oswin', title: 'Vault', x: -15.4, z: 12, rot: 1.57 },
       { id: 'oath', name: 'Sister Averil', title: 'Keeper of Oaths', x: 17.2, z: 15.3, rot: 0.35 },
+      { id: 'herald', name: 'Tamsin Larke', title: 'Herald', x: 8.6, z: 4.4, rot: 0.75 },
     ],
     camps: [],
     paths: [[[2, -30], [0, 0], [6, 14]], [[30, 6], [0, 0], [-16, 11]], [[-13, -10], [0, 0], [14, -15]], [[-30, -7], [-14, -4], [0, 0]], [[6, 14], [4.6, 19], [-2, 30]]],
@@ -581,15 +584,44 @@ function buildSpire(): Zone {
   };
 }
 
+/** A bridge over a drop, a gate, and the hall behind it. Heroes start at the near end and have to come all the way back. */
+function buildKeep(): Zone {
+  const sides = (x: number, z0: number, z1: number) => [-1, 1].map((s) => box('chasm', (s * (x + 60)) / 2, (z0 + z1) / 2, (60 - x) / 2, (z1 - z0) / 2, 0));
+  return {
+    id: 'keep', name: "Widow's Keep", safe: false, level: 15, shape: 'box', half: 54, spawn: { x: 0, z: 47 }, safeRadius: 6,
+    circles: [
+      ...([[-8.6, 41], [8.6, 41], [-17, -14.5], [17, -14.5], [-17, -49.5], [17, -49.5], [-4.6, -48.5], [4.6, -48.5]] as const).map(([x, z]) => circle('brazier', x, z, 0.7)),
+      ...[-19, -28.5, -38].flatMap((z) => [-10.5, 10.5].map((x) => circle('column', x, z, 1, 0, 1))),
+      ...([[-4.7, 25, 0.85, 0.9], [4.6, 13.5, 0.95, 1], [-4.4, 3, 0.8, 0.85], [-15.5, -24, 1, 1.1], [15.8, -35, 1.05, 1.15], [9.2, 51, 0.9, 1]] as const).map(([x, z, r, s], i) => circle('rock', x, z, r, i * 1.7, s)),
+    ],
+    boxes: [
+      ...sides(11, 38, 60), ...sides(6, -10, 38), ...sides(20, -60, -10),
+      ...[-1, 1].map((s) => box('rampart', s * 4.6, -8, 1.4, 2, 6)),
+      box('portcullis', 0, -8, 3.2, 0.9, 4.6),
+    ],
+    portals: [{ to: 'haven', x: -8.6, z: 47.5, name: 'Haven Citadel' }],
+    npcs: [{ id: 'widow', name: 'Lady Corisande', title: 'The Widow', x: 3.4, z: 50.2, rot: 2.9 }],
+    camps: [], paths: [[[0, 54], [0, -46]]],
+  };
+}
+
+/** A slab hanging in a storm. Its edges fall away while the fight goes on, so `half` shrinks in every room that shows it. */
+function buildMuster(): Zone {
+  return {
+    id: 'muster', name: 'Grey Muster', safe: false, level: 15, shape: 'box', half: 20, spawn: { x: 0, z: 0 }, safeRadius: 0,
+    circles: [], boxes: [], portals: [{ to: 'haven', x: 0, z: 0, name: 'Haven Citadel' }], npcs: [], camps: [], paths: [],
+  };
+}
+
 export const ZONES: Record<ZoneId, Zone> = {
-  haven: buildHaven(), grove: buildGrove(), ashen: buildAshen(), rime: buildRime(), gaol: buildGaol(), spire: buildSpire(), barrow: buildBarrow(), deep: buildDeep(), sands: buildSands(), sky: buildSky(),
+  haven: buildHaven(), grove: buildGrove(), ashen: buildAshen(), rime: buildRime(), gaol: buildGaol(), spire: buildSpire(), barrow: buildBarrow(), deep: buildDeep(), sands: buildSands(), sky: buildSky(), keep: buildKeep(), muster: buildMuster(),
 };
 /** A gate or a stair asks for a level. Riftblades slip through at two thirds of it. */
 export const needs = (level: number, cls: ClassId) => (cls === 'riftblade' ? Math.ceil((level * 2) / 3) : level);
 /** The level a hero of this class needs to enter a land. */
 export const entryLevel = (id: ZoneId, cls: ClassId) => needs(ZONES[id].level, cls);
 /** Lands with a smith, a shop and a vault. */
-export const isTown = (id: string) => isZone(id) && ZONES[id].npcs.length > 0;
+export const isTown = (id: string) => isZone(id) && ZONES[id].npcs.some((n) => n.id === 'forge');
 /** Where a hero of this class first wakes. */
 export const homeOf = (cls: ClassId): ZoneId => (cls === 'ranger' ? 'grove' : 'haven');
 /** Where the travel list leads, in the order heroes get there. */
@@ -769,12 +801,3 @@ function walk(zone: Zone, p: Vec, tx: number, tz: number, dist: number, radius: 
   }
   return false;
 }
-
-// ---------------------------------------------------------------- Crimson Spire schedule
-
-export function spireWindow(now: number, periodMs: number, openMs: number) {
-  const start = Math.floor(now / periodMs) * periodMs;
-  const open = now < start + openMs;
-  return { open, closesAt: start + openMs, nextAt: open ? start : start + periodMs, cycle: start };
-}
-export const SPIRE_WAVES = 7;

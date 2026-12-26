@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { ZONES, pathDistance, rng, type PropKind, type Zone, type ZoneId } from '../../shared/world';
+import type { EventView } from '../../shared/protocol';
 import type { Particles } from './fx';
 import { birds, blownSand, bubbles, dust, fireflies, flames, ground, lava, leaves, mist, sigil, sky, snowfall, stardust, water } from './ground';
 import { Crucible } from './crucible';
 import { GROVE_GATE, PLAINS_GATE, RIME_GATE, SPIRE_GATE, gate, gateFor } from './gate';
 import { gaol } from './gaol';
+import { Slab, Storm, keep, rain } from './halls';
 import { grove } from './grove';
 import { heaven } from './heaven';
 import { Kit, mat4 } from './kit';
@@ -38,11 +40,15 @@ export const MOODS: Record<ZoneId, Mood> = {
   sands: { day: true, fog: '#b39a72', near: 20, far: 54, hemi: ['#c8d4e4', '#8a6a44', 1.25], key: ['#ffeccb', 4.3], fire: '#ffa040', mist: ['#c8ab7c', 0.26], sky: ['#c8ab7c', '#6f8fae', '#fff4d8'], env: ['#b8b4a0', '#8a6a3c', '#fff6dc', '#d8985a'] },
   // The hour when the light comes from underneath.
   sky: { fog: '#4a4470', near: 24, far: 64, hemi: ['#a8b0e8', '#c88a7a', 1.3], key: ['#ffe2c4', 3.8], fire: '#ffb870', mist: ['#6e66a8', 0.3], sky: ['#6a5a90', '#1a1c40', '#ffe8d0'], env: ['#6a74b4', '#b87c70', '#fff0dc', '#c890c0'] },
+  // Rain over a gorge, and a moon that finds its way through.
+  keep: { fog: '#121a26', near: 21, far: 56, hemi: ['#8ea6c6', '#343c48', 1.05], key: ['#c8daf4', 3.2], fire: '#ffa04a', mist: ['#2c3a4c', 0.34], sky: ['#1a2434', '#060a12', '#d4e2f8'], env: ['#3c5070', '#1c2028', '#c8dcff', '#d89a5a'] },
+  // The eye of a storm that is not going anywhere.
+  muster: { fog: '#1a1630', near: 26, far: 66, hemi: ['#b0aad8', '#54467c', 1.1], key: ['#e2dcf6', 3.3], fire: '#b69cff', mist: ['#3a3060', 0], sky: ['#2a2248', '#0a0816', '#e4dcff'], env: ['#5a5088', '#3a2c60', '#e4dcff', '#a88cf0'] },
   spire: { fog: '#1a0607', near: 24, far: 68, hemi: ['#a0626c', '#5a1a10', 0.8], key: ['#ffc0b0', 2.6], fire: '#ff4a26', mist: ['#2c0a0a', 0.3], sky: ['#2a080a', '#0c0204', '#ff9a84'], env: ['#4a161a', '#5a1608', '#ff9a88', '#ff4a1a'] },
 };
 
 /** The lands past the first gates build themselves. */
-const LANDS: Partial<Record<ZoneId, (s: Stage, zone: Zone) => void>> = { grove, gaol, barrow, deep, sands, sky: heaven };
+const LANDS: Partial<Record<ZoneId, (s: Stage, zone: Zone) => void>> = { grove, gaol, barrow, deep, sands, sky: heaven, keep, muster: () => {} };
 /** What hangs in the air there. */
 const AIR: Partial<Record<ZoneId, (low: boolean) => THREE.Points>> = { grove: (low) => fireflies(low ? 60 : 130), barrow: (low) => dust(low ? 90 : 200), deep: (low) => bubbles(low ? 90 : 220), sands: (low) => blownSand(low ? 110 : 260), sky: (low) => stardust(low ? 70 : 160) };
 
@@ -59,11 +65,19 @@ export class Scenery {
   thin() { const g = this.grass?.geometry as THREE.InstancedBufferGeometry | undefined; if (g) g.instanceCount = g.userData.full >> 1; }
   /** Whatever the wind carries here, snow or leaves. */
   private flakes: THREE.Points[] = [];
-  /** Things that follow the hero about, like shoals and shafts of light. */
+  /** The ground of the Grey Muster, which does not last. */
+  private slab: Slab | null = null;
+  storm: Storm | null = null;
+  private wet: { value: number } | null = null;
+  /** Climbs to 1 when the sword is back in the Widow's hands: the rain stops and the sun comes up. */
+  dawn = 0;
+  private rising = false;
 
   constructor(public zoneId: ZoneId, private low: boolean, mood = MOODS[zoneId]) {
     const zone = ZONES[zoneId], kit = new Kit();
     world.uSnow.value = zoneId === 'rime' ? 1 : 0;
+    // The keep's gatehouse is as tall as a house, and people fight right behind it.
+    world.uPeek.value = zoneId === 'keep' ? 2.1 : 1;
     world.uSea.value = zoneId === 'deep' ? 1 : 0;
     this.day = !!mood.day;
     this.group.add(ground(zone), sky(...mood.sky));
@@ -80,9 +94,12 @@ export class Scenery {
     else if (zoneId === 'ashen') this.plains(kit, zone);
     else if (zoneId === 'rime') this.rime(kit, zone);
     else this.arena(kit, zone);
+    if (zoneId === 'muster') this.slab = new Slab({ kit, group: this.group, fires: this.fires, low });
+    if (zoneId === 'keep' || zoneId === 'muster') this.storm = new Storm();
+    if (zoneId === 'keep') { const fall = rain(low ? 420 : 1000, 'w.y > 38.0 ? abs(w.x) < 11.0 && w.y < 54.0 : w.y > -10.0 ? abs(w.x) < 6.0 : abs(w.x) < 20.0 && w.y > -54.0'); this.wet = fall.dry; this.group.add(...fall.parts); }
     const pot = zone.circles.find((c) => c.prop === 'crucible');
     if (pot) this.crucible = new Crucible(kit, this.group, this.fires, pot.x, pot.z, pot.rot);
-    kit.build(this.group, zone.rooms || zone.floors || zoneId === 'grove' || zoneId === 'sky' ? 36 : 0);
+    kit.build(this.group, zone.rooms || zone.floors || zoneId === 'grove' || zoneId === 'sky' || zoneId === 'keep' ? 36 : 0);
     if (mood.day) for (const f of this.fires) f.power *= 0.4;
     const burning = this.fires.filter((f) => f.size > 0);
     if (burning.length) this.group.add(flames(burning, mood.fire));
@@ -284,10 +301,21 @@ export class Scenery {
     this.group.add(sig);
   }
 
+  /** How the event in this hall is going, as far as it shows on the hall itself. */
+  contest(e: EventView | null, first: boolean, now: number) {
+    this.slab?.contest(e, first, now);
+    this.rising = this.zoneId === 'keep' && e?.phase === 'won';
+    if (first && this.rising) this.dawn = 1;
+  }
+
   /** Feeds sparks and drifting motes into the shared particle pool around the camera target. */
   update(dt: number, p: Particles, x: number, z: number, fire: THREE.Color, scale: number) {
     this.fog.position.set(x, 0.55, z);
     for (const f of this.flakes) { const u = (f.material as THREE.ShaderMaterial).uniforms; u.c.value.set(x, 0, z); u.px.value = scale; }
+    this.slab?.update(dt);
+    this.storm?.update(this.dawn > 0.2 ? 0 : dt);
+    if (this.rising) this.dawn = Math.min(1, this.dawn + dt / 5);
+    if (this.wet) this.wet.value = Math.min(1, this.dawn * 1.6);
     const pot = this.crucible;
     pot?.update(dt, p, Math.abs(pot.x - x) + Math.abs(pot.z - z) < 30);
     this.emberAt += dt * (this.low ? 22 : 44);

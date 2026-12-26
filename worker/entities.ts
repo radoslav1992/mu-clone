@@ -15,7 +15,14 @@ import type { Deal } from './social';
 export interface Pending { gold: number; hpPot: number; mpPot: number; pts: number }
 const noPending = (): Pending => ({ gold: 0, hpPot: 0, mpPot: 0, pts: 0 });
 
+/** What everyone in the muster looks like to everyone else. Only the weapon in hand gives anything away. */
+const MASKED = 'Grey fighter';
+const TABARD: Appearance = { helmet: null, armor: null, weapon: [2, 0], gloves: null, pants: null, boots: null, offhand: null, wings: null, wingUp: 0, aura: null, pet: false, veil: 1 };
+
 const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Whoever a hero can strike: a monster, or in the muster another hero. */
+export type Foe = Mob | Hero;
 
 export abstract class Body {
   x = 0;
@@ -25,10 +32,23 @@ export abstract class Body {
   dead = false;
   moving = false;
   radius = 0.45;
+  stunUntil = 0;
+  slowUntil = 0;
+  /** Until then its armour is broken. */
+  brokenUntil = 0;
+  poison: { by: number; per: number; left: number; next: number } | null = null;
+  /** Out of reach on its wings. */
+  aloft = false;
   private last: Update | null = null;
   constructor(public id: number) {}
   abstract maxHp(): number;
   abstract flags(now: number): number;
+  /** Too heavy to be dragged about, and hard to stun. */
+  get steady() { return false; }
+  stun(ms: number, now: number) { this.stunUntil = Math.max(this.stunUntil, now + (this.steady ? ms / 4 : ms)); }
+  protected ailments(now: number) {
+    return (now < this.stunUntil ? F.STUN : 0) | (now < this.slowUntil ? F.SLOW : 0) | (this.poison ? F.POISON : 0) | (now < this.brokenUntil ? F.BROKEN : 0);
+  }
 
   /** The wire update, or null when nothing visible changed since the last broadcast. */
   diff(now: number): Update | null {
@@ -83,6 +103,11 @@ export class Hero extends Body {
   /** Different attacks that landed in a row, for a knight's combo. */
   chain: string[] = [];
   chainAt = 0;
+  /** Carries the Dawnbrand. */
+  bearer = false;
+  /** Under the grey tabard, where nobody can tell who it is. */
+  masked = false;
+  private clearUntil = 0;
   /** Paying for a ride, so nothing else may take the hero away. */
   leaving = false;
   beast: Beast | null = null;
@@ -195,13 +220,21 @@ export class Hero extends Body {
 
   flags(now: number) {
     return (this.moving ? F.MOVING : 0) | (this.dead ? F.DEAD : 0) | (this.has('rage', now) ? F.RAGE : 0) | (this.has('shield', now) ? F.SHIELD : 0) |
-      (this.has('heal', now) ? F.HEAL : 0) | (this.has('vigor', now) ? F.VIGOR : 0) | (this.has('ward', now) ? F.WARD : 0) | (this.has('might', now) ? F.MIGHT : 0);
+      (this.has('heal', now) ? F.HEAL : 0) | (this.has('vigor', now) ? F.VIGOR : 0) | (this.has('ward', now) ? F.WARD : 0) | (this.has('might', now) ? F.MIGHT : 0) |
+      this.ailments(now) | (this.bearer ? F.BEARER : 0);
+  }
+  /** Heroes shake a stun off sooner, and are safe from the next one for a while. */
+  override stun(ms: number, now: number) {
+    if (now < this.clearUntil) return;
+    this.stunUntil = now + Math.min(ms, 700);
+    this.clearUntil = this.stunUntil + 3000;
   }
 
   spawnView(): HeroSpawn {
+    const at = { x: r2(this.x), z: r2(this.z), h: Math.round((this.hp / this.d.maxHp) * 100), f: this.flags(Date.now()) };
+    if (this.masked) return { k: 'p', id: this.id, n: MASKED, c: this.cls, l: 0, r: 0, a: { ...TABARD, ...(this.look.wc ? { wc: this.look.wc } : {}) }, ...at };
     return {
-      k: 'p', id: this.id, n: this.name, c: this.cls, l: this.level, r: this.resets, a: this.look,
-      x: r2(this.x), z: r2(this.z), h: Math.round((this.hp / this.d.maxHp) * 100), f: this.flags(Date.now()), ...(this.bot ? { bot: 1 as const } : {}),
+      k: 'p', id: this.id, n: this.name, c: this.cls, l: this.level, r: this.resets, a: this.look, ...at, ...(this.bot ? { bot: 1 as const } : {}),
     };
   }
 
@@ -263,14 +296,7 @@ export class Mob extends Body {
   nextAttack = 0;
   thinkAt = 0;
   wanderAt = 0;
-  stunUntil = 0;
-  slowUntil = 0;
-  /** Until then its armour is broken. */
-  brokenUntil = 0;
-  poison: { by: number; per: number; left: number; next: number } | null = null;
   returning = false;
-  /** Out of reach on its wings. */
-  aloft = false;
   /** Share of its speed at which it strolls. */
   pace = 0.45;
   /** The lord that called it, and how often this one has called. */
@@ -285,13 +311,11 @@ export class Mob extends Body {
     this.x = x;
     this.z = z;
     this.home = { x, z };
-    this.radius = 0.4 * def.scale + (def.boss ? 0.4 : 0);
+    this.radius = def.girth ?? 0.4 * def.scale + (def.boss ? 0.4 : 0);
   }
   maxHp() { return this.st.hp; }
-  flags(now: number) {
-    return (this.moving ? F.MOVING : 0) | (now < this.stunUntil ? F.STUN : 0) | (now < this.slowUntil ? F.SLOW : 0) |
-      (this.poison ? F.POISON : 0) | (now < this.brokenUntil ? F.BROKEN : 0) | (this.aloft ? F.ALOFT : 0);
-  }
+  override get steady() { return !!(this.def.boss || this.def.still); }
+  flags(now: number) { return (this.moving ? F.MOVING : 0) | this.ailments(now) | (this.aloft ? F.ALOFT : 0); }
   spawnView(): MobSpawn {
     return { k: 'm', id: this.id, m: this.def.id, l: this.level, x: r2(this.x), z: r2(this.z), h: Math.max(1, Math.round((this.hp / this.st.hp) * 100)), f: this.flags(Date.now()) };
   }

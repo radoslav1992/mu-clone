@@ -6,7 +6,7 @@ import { optWorth, readOpts } from './options';
  * and most of them take spare gear on top: the more it was worth, the better the chance. The client shows
  * the odds with these rules and the server rolls against them.
  */
-export type WorkId = 'weapon' | 'dusk' | 'seraph' | 'great' | 'fruit';
+export type WorkId = 'weapon' | 'dusk' | 'seraph' | 'great' | 'fruit' | 'veil' | 'tabard';
 type Piece = Pick<ItemRow, 'base_id' | 'upgrade' | 'opts'>;
 
 export interface Work {
@@ -63,6 +63,14 @@ export const WORKS: Work[] = [
     id: 'fruit', name: 'Fruit of the rift', short: 'Fruit', text: 'One of four. Eating it adds 1 to 3 points to a stat for good.',
     jewels: { jewel_rift: 1, jewel_verdant: 1 }, parts: [], gold: 40000, base: 0.9, perUp: 0, full: 1, most: 0.9,
   },
+  {
+    id: 'veil', name: ITEMS.ticket_keep.name, short: 'Veil', text: "Opens the Widow's Keep, once. The Widow lets nobody by who does not share her grief.",
+    jewels: { jewel_rift: 1 }, parts: ['part_elegy', 'part_clasp'], gold: 6000, base: 0.8, perUp: 0, full: 1, most: 0.8,
+  },
+  {
+    id: 'tabard', name: ITEMS.ticket_muster.name, short: 'Tabard', text: 'A place in the Grey Muster, for one fight. Once it is on, nobody can tell you from the rest.',
+    jewels: { jewel_rift: 1 }, parts: ['part_thread', 'part_seal'], gold: 6000, base: 0.8, perUp: 0, full: 1, most: 0.8,
+  },
 ];
 export const WORK = Object.fromEntries(WORKS.map((w) => [w.id, w])) as Record<WorkId, Work>;
 
@@ -81,7 +89,9 @@ export function workProblem(w: Work, core: Piece | undefined, fed: Piece[]): str
   if (fed.some((i) => !canFeed(i))) return 'Only gear can be fed to the crucible.';
   return w.feed?.must && !fed.some(w.feed.must) ? w.feed.ask! : null;
 }
-export const makes = (w: Work, cls: ClassId): string | null => (w.id === 'dusk' ? 'wings_dusk' : w.id === 'seraph' ? 'wings_seraph' : w.id === 'great' ? GREAT_WINGS[cls] : null);
+const MADE: Partial<Record<WorkId, string>> = { dusk: 'wings_dusk', seraph: 'wings_seraph', veil: 'ticket_keep', tabard: 'ticket_muster' };
+/** What a work turns out, when that is known beforehand. */
+export const makes = (w: Work, cls: ClassId): string | null => (w.id === 'great' ? GREAT_WINGS[cls] : MADE[w.id] ?? null);
 /** What is used up apart from gear, as it lies in the bag. */
 export const isPart = (id: string) => isJewel(id) || ITEMS[id].kind === 'part';
 

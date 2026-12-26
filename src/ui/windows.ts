@@ -8,6 +8,7 @@ import { PLACES, derive, expToNext, gearFrom, mainStat, setBonus, setSlots, upgr
 import { ADD_MAX, EXALTED, EXALTED_BASE, LUCK_FORGE, optLines, optWorth, pieceName, readOpts, takesOpts, writeOpts } from '../../shared/options';
 import type { CharacterView, ClientMsg, CrucibleResult, DealSide, DealView, ForgeResult } from '../../shared/protocol';
 import { BAR, CLASS_SKILLS, COMBO, SKILLS, buffPower, learned, rankSkill, type SkillDef } from '../../shared/skills';
+import { EVENT_LIST, EVENTS, bracketName, eventWindow, isEvent } from '../../shared/events';
 import { RAID_NAME, raidAt } from '../../shared/raids';
 import { PARTY_BONUS, PARTY_MAX, SHARE_RANGE, TRADE_ROWS } from '../../shared/social';
 import { BEARERS, TRIALS, canSwear, className, isGrown, pointsPerLevel, proofs, trialOf } from '../../shared/trials';
@@ -17,11 +18,11 @@ import { audio } from '../audio';
 import type { Actor } from '../gfx/actor';
 import { music } from '../music';
 import { isTouch, store } from '../state';
-import { h, num, pct } from './dom';
+import { clock, h, num, pct } from './dom';
 import { bagIcon, icon } from './icons';
 import { landPicture } from './minimap';
 
-export type WinId = 'bag' | 'hero' | 'forge' | 'shop' | 'vault' | 'oath' | 'crucible' | 'astral' | 'party' | 'trade' | 'travel' | 'menu' | 'account';
+export type WinId = 'bag' | 'hero' | 'forge' | 'shop' | 'vault' | 'oath' | 'crucible' | 'astral' | 'party' | 'trade' | 'travel' | 'events' | 'menu' | 'account';
 interface PieceOptions {
   quick?: (i: ItemRow) => void;
   /** Replaces selecting, and keeps the piece where it is. */
@@ -35,7 +36,7 @@ interface PieceOptions {
 type Landing = { loc: Loc | 'tray'; slot: number };
 
 const TITLE: Record<WinId, string> = {
-  bag: 'Bag', hero: 'Hero', forge: 'Forge', shop: 'Shop', vault: 'Vault', oath: 'Sister Averil', crucible: 'The Rift Crucible', astral: 'Astral shop', party: 'Party', trade: 'Trade', travel: 'Travel', menu: 'Menu', account: 'Create your account',
+  bag: 'Bag', hero: 'Hero', forge: 'Forge', shop: 'Shop', vault: 'Vault', oath: 'Sister Averil', crucible: 'The Rift Crucible', astral: 'Astral shop', party: 'Party', trade: 'Trade', travel: 'Travel', events: 'Events', menu: 'Menu', account: 'Create your account',
 };
 const TOWN: WinId[] = ['forge', 'shop', 'vault', 'oath', 'crucible'];
 /** The forge and the shop go by the name of whoever keeps them here. */
@@ -54,7 +55,7 @@ const nameColor = (i: Shown) => {
   return readOpts(i.opts).ex ? EXALTED : b.kind !== 'gear' || b.slot === 'wings' ? b.color : i.upgrade >= 9 ? '#ffb43c' : i.upgrade >= 7 ? '#ffe27a' : i.upgrade >= 5 ? '#8fb6ff' : i.upgrade >= 3 ? '#ff9a6a' : '#ece2cc';
 };
 const itemName = (i: Shown) => pieceName(i.base_id, i.upgrade, i.opts);
-const kindName = (id: string) => { const b = ITEMS[id]; return b.kind === 'jewel' ? 'Jewel' : b.kind === 'token' ? 'Proof' : b.kind === 'casket' ? 'Casket' : b.kind === 'part' ? 'Crucible part' : b.kind === 'fruit' ? 'Fruit' : b.kind === 'lesson' ? (b.cls === 'warlock' ? 'Scroll' : 'Orb') : b.slot === 'offhand' ? OFFHAND_NAME[b.cls!] : SLOT_NAME[b.slot!]; };
+const kindName = (id: string) => { const b = ITEMS[id]; return b.kind === 'jewel' ? 'Jewel' : b.kind === 'token' ? 'Proof' : b.kind === 'casket' ? 'Casket' : b.kind === 'part' ? 'Crucible part' : b.kind === 'fruit' ? 'Fruit' : b.kind === 'ticket' ? 'Lets you in once' : b.kind === 'relic' ? 'Relic' : b.kind === 'lesson' ? (b.cls === 'warlock' ? 'Scroll' : 'Orb') : b.slot === 'offhand' ? OFFHAND_NAME[b.cls!] : SLOT_NAME[b.slot!]; };
 const rareClass = (i: Shown) => (readOpts(i.opts).ex ? ' ex' : '');
 const cost = (s: SkillDef) => `${s.mana} mana, every ${s.cooldown / 1000} seconds`;
 const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -118,7 +119,9 @@ export class Windows {
     });
     store.on('deal', () => this.dealChanged());
     for (const t of ['party', 'people'] as const) store.on(t, () => { if (this.current === 'party') this.render(); });
-    store.on('zone', () => { if (this.current && TOWN.includes(this.current) && !ZONES[store.zone].npcs.some((n) => n.id === this.current)) this.close(); else if (this.current === 'travel') this.render(); });
+    store.on('zone', () => { if (this.current && TOWN.includes(this.current) && !ZONES[store.zone].npcs.some((n) => n.id === this.current)) this.close(); else if (this.current === 'travel' || this.current === 'events' || this.current === 'menu') this.render(); });
+    store.on('event', () => { if (this.current === 'events') this.render(); });
+    setInterval(() => this.tickHalls(), 500);
   }
 
   /** Forge, shop and vault are only for those who stand in front of them. */
@@ -232,6 +235,7 @@ export class Windows {
       case 'party': return this.party();
       case 'trade': return this.trade();
       case 'travel': return this.travel(c);
+      case 'events': return this.halls(c);
     }
   }
   private tabs(names: [id: string, label: string][]) {
@@ -283,7 +287,7 @@ export class Windows {
   /** The dark card that hangs beside an item while the mouse rests on it. */
   private showTip(el: HTMLElement, item: ItemRow, quick?: unknown, told?: string) {
     const b = ITEMS[item.base_id], kind = kindName(b.id);
-    const hint = told ? told : b.kind === 'jewel' || !quick ? null : this.current === 'vault' ? (item.location === 'vault' ? 'Double-click to take' : 'Double-click to store') : b.kind === 'lesson' ? 'Double-click to learn' : b.kind === 'fruit' ? 'Double-click to eat' : b.kind === 'part' ? null : b.kind === 'casket' ? 'Double-click to open' : item.location === 'equip' ? 'Double-click to take off' : 'Double-click to wear';
+    const hint = told ? told : b.kind === 'jewel' || !quick ? null : this.current === 'vault' ? (item.location === 'vault' ? 'Double-click to take' : 'Double-click to store') : b.kind === 'lesson' ? 'Double-click to learn' : b.kind === 'fruit' ? 'Double-click to eat' : b.kind === 'part' ? null : b.kind === 'ticket' ? 'Double-click to see when it opens' : b.kind === 'casket' ? 'Double-click to open' : item.location === 'equip' ? 'Double-click to take off' : 'Double-click to wear';
     this.tip.replaceChildren(h('strong', { style: `color:${nameColor(item)}` }, itemName(item)), h('span', { class: 'dim' }, kind), h('div', null, this.lines(item)), hint ? h('span', { class: 'dim' }, hint) : '');
     this.tip.hidden = false;
     const r = el.getBoundingClientRect(), t = this.tip.getBoundingClientRect();
@@ -415,7 +419,7 @@ export class Windows {
   /** Throws a piece on the ground. Anything hard to replace is asked about first. */
   private part(item: ItemRow, sure = false) {
     const b = ITEMS[item.base_id];
-    if (!sure && (b.kind === 'jewel' || b.kind === 'part' || b.kind === 'fruit' || b.slot === 'wings' || item.upgrade >= 3 || readOpts(item.opts).ex)) {
+    if (!sure && (b.kind === 'jewel' || b.kind === 'part' || b.kind === 'fruit' || b.kind === 'ticket' || b.slot === 'wings' || item.upgrade >= 3 || readOpts(item.opts).ex)) {
       this.picked = this.parting = item.id;
       return this.render();
     }
@@ -454,6 +458,9 @@ export class Windows {
   private lines(item: Shown) {
     const b = ITEMS[item.base_id], c = store.character!;
     if (b.kind === 'jewel') return [h('p', null, JEWEL_USE[b.id as JewelId])];
+    if (b.kind === 'ticket') { const e = EVENT_LIST.find((x) => x.ticket === b.id)!; return [h('p', null, `Opens ${e.name.replace('The ', 'the ')}, once.`), h('p', { class: this.wearer.level < entryLevel(e.id, c.class) ? 'bad' : 'dim' }, `Requires level ${entryLevel(e.id, c.class)}`)]; }
+    const into = b.kind === 'part' && WORKS.find((w) => w.parts.includes(b.id) && w.id !== 'great');
+    if (into) return [h('p', null, `Half of a ${into.name}. The other half is a ${ITEMS[into.parts.find((id) => id !== b.id)!].name}.`), h('p', { class: 'dim' }, 'Bring both to the Rift Crucible with a Rift Jewel. Monsters from about level 10 on drop them.')];
     if (b.kind === 'part') return [h('p', null, 'The Rift Crucible needs one for the last and strongest pair of wings.'), h('p', { class: 'dim' }, 'Winged beasts shed it, and great lords hoard it.')];
     if (b.kind === 'fruit') return [h('p', null, `Eating it adds 1 to 3 points of ${STAT_WORD[b.stat!]} for good.`), h('p', { class: 'dim' }, `You have eaten ${c.fruit ?? 0} of the ${fruitCap(this.wearer.level)} points a hero of your level can hold.`)];
     if (b.kind === 'casket') return [h('p', null, 'Sealed by raiders. It may hold a piece of gear, jewels or a heap of gold.'), h('p', { class: 'dim' }, `Filled for heroes of about level ${b.level}`)];
@@ -535,8 +542,8 @@ export class Windows {
 
   private bag(c: CharacterView) {
     const lesson = (i: ItemRow) => ITEMS[i.base_id].kind === 'lesson', wearable = (i: ItemRow) => ITEMS[i.base_id].kind === 'gear';
-    const sealed = (i: ItemRow) => ITEMS[i.base_id].kind === 'casket', edible = (i: ItemRow) => ITEMS[i.base_id].kind === 'fruit';
-    const quick = (i: ItemRow) => { if (sealed(i)) void this.unseal(i); else if (edible(i)) void this.eat(i); else if (lesson(i)) void this.learn(i); else if (wearable(i)) void this.move(i, i.location === 'equip' ? 'bag' : 'equip'); };
+    const sealed = (i: ItemRow) => ITEMS[i.base_id].kind === 'casket', pass = (i: ItemRow) => ITEMS[i.base_id].kind === 'ticket', edible = (i: ItemRow) => ITEMS[i.base_id].kind === 'fruit';
+    const quick = (i: ItemRow) => { if (pass(i)) this.open('events'); else if (sealed(i)) void this.unseal(i); else if (edible(i)) void this.eat(i); else if (lesson(i)) void this.learn(i); else if (wearable(i)) void this.move(i, i.location === 'equip' ? 'bag' : 'equip'); };
     return [
       h('div', { class: 'doll' }, EQUIP_SLOTS.map((s, n) => {
         const ghost = s === 'weapon' || s === 'offhand' ? `${s}_${CLASSES[c.class].arms[0]}_1` : s === 'wings' ? 'wings_dusk' : s === 'ring' ? 'ring_rime' : s === 'pendant' ? 'pendant_tide' : `${s}_1`;
@@ -547,7 +554,7 @@ export class Windows {
       this.grid(c, 'bag', { quick }),
       this.parting && this.parting === this.picked && this.find(c, this.parting) ? this.farewell(this.find(c, this.parting)!)
         : this.detail(this.find(c, this.picked), isTouch ? 'Tap a piece to see what it does, twice to wear it. Hold it to move it.' : 'Drag a piece to move it, or out of the window to drop it. Double-click to wear it.', (i) => [
-          sealed(i) ? this.button('Open', () => quick(i), { gold: true }) : edible(i) ? this.button('Eat', () => quick(i), { gold: true }) : lesson(i) ? this.button('Learn', () => quick(i), { gold: true, off: !!this.unlearnable(ITEMS[i.base_id]) }) : wearable(i) && (i.location === 'equip' ? this.button('Take off', () => quick(i)) : this.button('Wear', () => quick(i), { gold: true })),
+          pass(i) ? this.button('Use', () => quick(i), { gold: true }) : sealed(i) ? this.button('Open', () => quick(i), { gold: true }) : edible(i) ? this.button('Eat', () => quick(i), { gold: true }) : lesson(i) ? this.button('Learn', () => quick(i), { gold: true, off: !!this.unlearnable(ITEMS[i.base_id]) }) : wearable(i) && (i.location === 'equip' ? this.button('Take off', () => quick(i)) : this.button('Wear', () => quick(i), { gold: true })),
           this.button('Drop', () => this.part(i), { k: 'drop' })]),
       h('div', { class: 'carry' }, h('span', null, img('gold'), num(store.me?.gold ?? c.gold), h('small', null, 'gold')), c.forge_charms > 0 && h('span', null, img('forge_charm'), c.forge_charms, h('small', null, c.forge_charms === 1 ? 'charm' : 'charms')), this.tidyButton('bag')),
     ];
@@ -903,7 +910,7 @@ export class Windows {
     const verdict = made ? h('p', { class: `verdict ${won ? 'good' : 'bad'}`, role: 'status' }, won ? `You made ${pieceName(won.id, made.up, made.op)}. It is in your bag.` : made.core ? `It failed. ${ITEMS[made.core].name} came out at +0. The rest is gone.` : 'It failed. Everything you put in is gone.')
       : h('p', { class: 'dim say' }, problem ?? (w.core ? `If it fails, ${w.id === 'dusk' ? 'the weapon falls' : 'the wings fall'} to +0 and the rest is lost.` : 'If it fails, everything you put in is lost.'));
     const yields = h('div', { class: 'makes' }, (out ? [out] : w.id === 'fruit' ? FRUITS : RIFT_WEAPONS).map((id) => h('div', { class: 'pic', style: `--c:${ITEMS[id].color}`, title: ITEMS[id].name }, img(id))),
-      h('div', { class: 'info' }, h('h3', null, out ? ITEMS[out].name : w.name), h('p', null, w.text), out && h('p', { class: 'dim' }, `Damage +${ITEMS[out].dmgPct}%, damage taken -${ITEMS[out].absorbPct}%. Requires level ${ITEMS[out].level}.`)));
+      h('div', { class: 'info' }, h('h3', null, out ? ITEMS[out].name : w.name), h('p', null, w.text), out && ITEMS[out].kind === 'gear' && h('p', { class: 'dim' }, `Damage +${ITEMS[out].dmgPct}%, damage taken -${ITEMS[out].absorbPct}%. Requires level ${ITEMS[out].level}.`)));
     const can = (i: ItemRow) => !!w.core?.takes(i) || (!!w.feed && canFeed(i)), rank = (i: ItemRow) => (w.core?.takes(i) ? 0 : w.feed?.must?.(i) ? 1 : 2);
     const gear = bag.filter(can).sort((a, b) => rank(a) - rank(b) || feedWorth(b) - feedWorth(a));
     const pick = (i: ItemRow) => {
@@ -1077,6 +1084,38 @@ export class Windows {
     ];
   }
 
+  // ================================================================ events
+
+  /** Which halls stood open when the window was drawn. */
+  private doors = '';
+  private get openDoors() { const now = store.serverNow(); return EVENT_LIST.map((e) => eventWindow(now, store.config.hours[e.id]).open).join(); }
+  private when(id: string) { const e = EVENT_LIST.find((x) => x.id === id)!, now = store.serverNow(), w = eventWindow(now, store.config.hours[e.id]); return w.open ? `Open, closes in ${clock(w.closesAt - now)}` : `Opens in ${clock(w.nextAt - now)}`; }
+  /** The clocks run without drawing the window again, until a door opens or shuts. */
+  private tickHalls() {
+    if (this.current !== 'events' || !store.character) return;
+    if (this.openDoors !== this.doors) return this.render();
+    for (const el of this.root.querySelectorAll<HTMLElement>('[data-hall]')) el.textContent = this.when(el.dataset.hall!);
+  }
+  private halls(c: CharacterView): Node[] {
+    const me = this.wearer, now = store.serverNow(), held = (id: string) => c.items.filter((i) => i.location === 'bag' && i.base_id === id).reduce((n, i) => n + i.quantity, 0);
+    this.doors = this.openDoors;
+    return [
+      h('ul', { class: 'halls' }, EVENT_LIST.map((e) => {
+        const from = entryLevel(e.id, c.class), low = me.level < from, open = eventWindow(now, store.config.hours[e.id]).open, here = store.zone === e.id, away = isEvent(store.zone);
+        const work = WORKS.find((w) => e.ticket && makes(w, c.class) === e.ticket), mine = e.ticket ? held(e.ticket) : 0;
+        const no = here ? 'You are here' : away ? `Leave ${EVENTS[store.zone as 'keep'].name} first` : low ? `Opens at level ${from}` : !open ? 'Closed' : !mine ? `Needs a ${ITEMS[e.ticket ?? 'ticket_keep'].name}` : '';
+        return h('li', { class: `${open && !low ? 'lit' : ''}` }, landPicture(e.id, 84),
+          h('div', { class: 'info' }, h('h3', null, e.name), h('p', { class: open ? 'when good' : 'when', 'data-hall': e.id }, this.when(e.id)), h('p', null, e.text), h('p', { class: 'dim' }, e.pays)),
+          e.ticket && work && h('div', { class: 'pass' },
+            h('div', { class: `pic${mine ? '' : ' none'}`, style: `--c:${ITEMS[e.ticket].color}`, title: ITEMS[e.ticket].name }, img(e.ticket), mine > 0 && h('em', null, mine)),
+            h('p', null, mine ? `You carry ${mine === 1 ? 'a' : mine} ${ITEMS[e.ticket].name}${mine > 1 ? 's' : ''}. ${mine > 1 ? 'One' : 'It'} is used up at the door.` : `The Rift Crucible makes a ${ITEMS[e.ticket].name} from these:`),
+            !mine && h('ul', { class: 'bits' }, [...work.parts.map((id) => [id, held(id)] as const), ...(Object.keys(work.jewels) as JewelId[]).map((id) => [id, this.jewels(c, id)] as const)].map(([id, n]) => h('li', { class: n ? '' : 'bad', title: ITEMS[id].name }, img(id), h('span', null, ITEMS[id].name)))),
+            this.button(no || 'Enter', () => { this.hooks.send({ t: 'enter', to: e.id }); this.close(); }, { gold: !no, off: !!no, k: `enter-${e.id}` })));
+      })),
+      h('p', { class: 'dim' }, `At level ${me.level} you share the Keep and the Muster with heroes of ${bracketName(me.level)}.`),
+    ];
+  }
+
   private menu() {
     const u = store.user!;
     const keys = isTouch
@@ -1085,7 +1124,8 @@ export class Windows {
     return [
       h('div', { class: 'who' }, h('strong', null, u.guest ? 'Guest' : u.email), u.guest && h('span', { class: 'dim' }, 'Progress lives in this browser until you create an account.')),
       u.guest ? this.button('Create account', () => this.open('account'), { gold: true, cls: 'wide' }) : '',
-      store.zone === 'spire' ? '' : this.button('Travel', () => this.open('travel'), { cls: 'wide' }),
+      ...(isEvent(store.zone) ? [this.button('Leave for Haven Citadel', () => { this.hooks.send({ t: 'portal', to: 'haven' }); this.close(); }, { cls: 'wide', k: 'leave' })]
+        : [this.button('Travel', () => this.open('travel'), { cls: 'wide' }), this.button('Events', () => this.open('events'), { cls: 'wide' })]),
       this.button(audio.muted ? 'Turn sound on' : 'Turn sound off', () => { audio.toggle(); this.render(); }, { cls: 'wide', k: 'sound' }),
       this.button(music.on ? 'Turn music off' : 'Turn music on', () => { music.toggle(); this.render(); }, { cls: 'wide', k: 'music', off: audio.muted }),
       this.button('Change character', () => this.hooks.characterSelect(), { cls: 'wide' }),

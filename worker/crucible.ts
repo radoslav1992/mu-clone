@@ -15,6 +15,7 @@ const oneOf = <T>(list: T[]) => list[Math.floor(secureRandom() * list.length)];
 function yields(w: Work, cls: ClassId): { base: string; up: number; opts: string } {
   const a = secureRandom(), add = a < 0.7 ? 0 : a < 0.9 ? 1 : a < 0.98 ? 2 : 3, luck = secureRandom() < 0.25;
   if (w.id === 'fruit') return { base: oneOf(FRUITS), up: 0, opts: '' };
+  if (w.id === 'veil' || w.id === 'tabard') return { base: makes(w, cls)!, up: 0, opts: '' };
   if (w.id === 'weapon') {
     const own = secureRandom() < 0.6 ? CLASSES[cls].arms.map((arm) => `weapon_${arm}_rift`) : RIFT_WEAPONS;
     return { base: oneOf(own), up: Math.floor(secureRandom() * 5), opts: writeOpts({ luck, skill: secureRandom() < 0.5, add, ex: 0 }) };

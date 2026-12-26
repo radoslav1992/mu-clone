@@ -101,7 +101,7 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 ## The Rift Crucible
 
 - **Two of them**, north-west of the fountain in Haven with Ossian Quill, and by the water in Elmhallow with Isolde Fenwick. Both do the same work. The wings tab at the forge is gone.
-- **Five works.** The rules are in `shared/crucible.ts`, so the window shows the odds the server rolls against.
+- **Seven works.** The rules are in `shared/crucible.ts`, so the window shows the odds the server rolls against.
 
 | Work | Made from | Gold | Chance before gear is fed | Highest |
 | --- | --- | --- | --- | --- |
@@ -110,6 +110,8 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 | Astral Seraph Wings | Duskfeather Wings, 5 Ember, 5 Umbral, 2 Rift | 150,000 | 40% | 90% |
 | Great wings | Seraph Wings, 3 Umbral, 3 Rift, a Stormcrest Feather, one exalted piece for level 50 or higher | 600,000 | 20% | 90% |
 | Fruit | 1 Rift, 1 Verdant | 40,000 | 90% | 90% |
+| Mourning Veil | A Torn Elegy, a Bone Clasp, 1 Rift | 6,000 | 80% | 80% |
+| Grey Tabard | A Grey Thread, a Captain's Seal, 1 Rift | 6,000 | 80% | 80% |
 
 - **Feeding it:** up to eight pieces of gear raise the chance by what they are worth, counting upgrades and options. Each upgrade on the weapon or the wings in the middle adds 4% too.
 - **When it fails,** everything fed to it is lost, and the piece in the middle falls to +0. The classics destroy that piece as well. Keeping it seemed fairer in a game with fewer players to trade with.
@@ -117,7 +119,19 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 - **Rift weapons** need level 65, and what comes out is random among the three. Any of them can become wings.
 - **Fruit** adds 1, 2 or 3 points to one stat for good (50%, 35% and 15%). A hero can hold 10 points and 3 more for every ten levels. The points outlast an ascension.
 - **Where the parts fall:** the Verdant Jewel from half of all lords and 0.4% of monsters from level 60 up, a little more with each level. The Stormcrest Feather from a quarter of Scaurn's falls, 15% of lords from level 130, 0.8% of the flying hunters of the late lands, and some of the finest caskets.
-- **Left for later slices:** event tickets come with the events, and the flying mount with the companions. Upgrades past +11 are on the list for the seasons.
+- **Left for later slices:** the flying mount comes with the companions. Upgrades past +11 are on the list for the seasons.
+
+## Events
+
+- **Three halls on one clock.** The Crimson Spire opens every 10 minutes for 3. The Widow's Keep and the Grey Muster open every 20 minutes for 5, a quarter and three quarters of the way in, so something is always about to begin. All six numbers are in `wrangler.jsonc`.
+- **Tickets.** The Keep asks for a Mourning Veil and the Muster for a Grey Tabard. Monsters from level 10 up drop one of the four halves 1.6% of the time, and bosses 60%. The seat is kept before the ticket is torn, so a full or closed hall never costs one.
+- **Brackets.** Both halls take heroes from level 15 on, split at 50, 90, 140, 200 and 280. Each bracket is a room of its own (`keep:2`), so heroes far apart in level never meet. The classics have seven such squares; six fit our levels.
+- **The Widow's Keep** is five tasks in ten minutes, for one to eight heroes. The garrison grows with the number of heroes and takes the average level of the party. Latecomers get in until the bridge is taken. The fallen wake at the landing. Whoever carries the Dawnbrand drops it when they fall or leave, and most of the garrison goes for them. Bots do not help here. Everyone gets three quarters of a level and the jewels; the bearer gets a full level's worth and a Vital Jewel too.
+- **The Grey Muster** always has fourteen fighters. Seats without a player are filled by the muster's own dead, who use the skills of a real class at a level near the players'. Everyone wears the same veil and tabard and is called "Grey fighter", so nobody can tell who is a player. This is the one place where heroes hurt each other. Blows sometimes throw a fighter back, and over the edge counts as felled by whoever struck last. The slab shrinks after 45, 85 and 120 seconds, with eight seconds of warning, and the fight ends after 200.
+- **Fighters hurt each other for about a tenth of what they would do to a monster,** a little less at high levels, and one blow never takes more than a tenth of a fighter's health (`RIVAL` in `shared/data.ts`). Otherwise most bouts would end with one blow.
+- **Falling costs nothing** but the ticket. A hero sent home hears which place they took.
+- **Joining the Spire** still takes no ticket, as before.
+- **The look** is in `gfx/halls.ts` (both halls) and `gfx/oathless.ts` (the garrison, the grey fighters, the Widow, the herald and the tickets). In software rendering the Keep takes 86 to 94 draw calls with 0.5 million triangles on touch and 0.9 to 1.1 million on desktop, and the Muster 56 calls and 0.5 million on touch.
 
 ## Skills
 
@@ -162,7 +176,7 @@ The request was to feel more like MU Online without using its names, art or musi
 
 ## Music
 
-- **Original.** The eleven pieces (the title and one for each place) were written for this game. Nothing is quoted or transcribed from MU Online, whose soundtrack is under copyright.
+- **Original.** The pieces (the title and one for each place) were written for this game. Nothing is quoted or transcribed from MU Online, whose soundtrack is under copyright.
 - **Written as notes, played live.** `src/music.ts` holds each piece as melody lines and one chord a bar. Harp and lute are modelled strings, drums and bells are computed once, and the rest is oscillators through a shared hall reverb. No audio is downloaded.
 - **When it plays.** It starts with the first click or tap, because browsers block sound before that. It cross-fades between places, loops, and pauses in a hidden tab. The music switch is separate from the sound switch; turning sound off silences both.
 - **Phones** use fewer oscillators for each note and a shorter reverb.

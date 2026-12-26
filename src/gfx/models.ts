@@ -4,13 +4,14 @@ import type { Appearance } from '../../shared/protocol';
 import { B, P, Part, RigBuilder, type PartOpts } from './rig';
 import { chamferBox } from './kit';
 import { BELT, FLESH, GEMS, PI, TIERS, along, belt, cape, crest, cuisses, greathelm, greaves, head, human, lathe, mantle, mid, pauldrons, robeSkin, sabatons, shell, smooth, spines, vambraces, type Look } from './parts';
+import { greyFighter, herald, widow } from './oathless';
 import { RIFT_LOOK, keeper, riftAxe, riftBow, riftStaff } from './riftwork';
 import { Clay, blade, detail, drape, plate, skirt, tube, type ClayOpts, type V3 } from './sculpt';
 import { Skin } from './surfaces';
 
 const cache = new Map<string, THREE.BufferGeometry>();
 /** Puts a weapon in the hands: one of nine tiers, or one of the three made at the crucible. */
-const arm = (r: RigBuilder, cls: ArmsId, tier: number) => (cls === 'knight' ? (tier === RIFT_LOOK ? riftAxe(r) : greatsword(r, tier)) : cls === 'warlock' ? (tier === RIFT_LOOK ? riftStaff(r) : staff(r, tier)) : tier === RIFT_LOOK ? riftBow(r) : bow(r, tier));
+export const arm = (r: RigBuilder, cls: ArmsId, tier: number) => (cls === 'knight' ? (tier === RIFT_LOOK ? riftAxe(r) : greatsword(r, tier)) : cls === 'warlock' ? (tier === RIFT_LOOK ? riftStaff(r) : staff(r, tier)) : tier === RIFT_LOOK ? riftBow(r) : bow(r, tier));
 
 export function greatsword(r: RigBuilder, tier: number) {
   const t = TIERS[tier - 1], o = { slot: 1 }, steel = ['#a59a8e', '#d2d6dc', '#e0c4a4', '#b6c6ee', '#e6a8ae', '#a9c2b0', '#9fdcea', '#ffe0a0', '#e4e0ff'][tier - 1], n = Math.min(6, tier), gem = GEMS[tier - 1];
@@ -166,7 +167,7 @@ function tome(r: RigBuilder, tier: number, turn = 0.85) {
 }
 
 /** Every ranger has arrows. A quiver from the off-hand place replaces the plain one. */
-function quiver(r: RigBuilder, tier: number) {
+export function quiver(r: RigBuilder, tier: number) {
   const t = pal(tier), o = { slot: tier ? Part.offhand : 0 }, k = 1 + Math.min(6, tier) * 0.055, rot = [0.12, 0, 0.42] as V3;
   const trim = { c: tier ? t.trim : '#b08c58', metal: 0.85, layer: Skin.plate, ...o }, hide = { c: ['#5b3a22', '#6a4527', '#7a7462', '#5a2a1e', '#2a3458', '#5a1226', '#1f4236', '#14506a', '#9a5e18', '#c0c4de'][tier], metal: tier > 2 ? 0.55 : 0, layer: tier > 2 ? Skin.plate : Skin.leather, ...o };
   r.add(tube([[-0.02, 1.2, -0.35], [-0.21, 1.64, -0.34]], [0.05 * k, 0.062 * k, 0.066 * k], { seg: 10, steps: 4 }), B.torso, hide);
@@ -437,12 +438,12 @@ function raised(r: RigBuilder, cls: ClassId, a: Appearance) {
 
 const WORN = ['helmet', 'armor', 'weapon', 'gloves', 'pants', 'boots', 'offhand'] as const;
 export function heroGeometry(cls: ClassId, a: Appearance) {
-  const [arms, held] = [a.wc ?? CLASSES[cls].arms[0], a.oc ?? CLASSES[cls].arms[0]], key = `${cls}|${WORN.map((s) => a[s]?.[0] ?? 0).join()}|${arms}|${held}|${a.g ?? 0}`;
+  const [arms, held] = [a.wc ?? CLASSES[cls].arms[0], a.oc ?? CLASSES[cls].arms[0]], key = `${cls}|${WORN.map((s) => a[s]?.[0] ?? 0).join()}|${arms}|${held}|${a.g ?? 0}|${a.veil ?? 0}`;
   let g = cache.get(key);
   if (g) cache.delete(key);
   else {
     const r = new RigBuilder();
-    if (cls === 'knight') knight(r, a); else if (cls === 'warlock') warlock(r, a); else if (cls === 'ranger') ranger(r, a); else riftblade(r, a);
+    if (a.veil) greyFighter(r); else if (cls === 'knight') knight(r, a); else if (cls === 'warlock') warlock(r, a); else if (cls === 'ranger') ranger(r, a); else riftblade(r, a);
     if (a.g) raised(r, cls, a);
     const w = a.weapon?.[0], o = a.offhand?.[0];
     if (w) arm(r, arms, w);
@@ -625,6 +626,8 @@ export function npcGeometry(id: string) {
     else if (id === 'alder') ranger(r, outfit(3, { helmet: null, weapon: null }));
     else if (id === 'greywarden') knight(r, outfit(6, { helmet: [3, 0], weapon: [5, 0] }));
     else if (id === 'oath') sister(r);
+    else if (id === 'herald') herald(r);
+    else if (id === 'widow') widow(r);
     else if (id === 'crucible' || id === 'fenwick') keeper(r, id === 'crucible');
     else knight(r, outfit(4, { helmet: [4, 0] }));
     cache.set(key, (g = r.build()));

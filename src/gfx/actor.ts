@@ -5,6 +5,7 @@ import { shieldBubble, sigil, type Particles } from './fx';
 import { GAITS, kf, slither, type Stride } from './gaits';
 import { heroGeometry } from './models';
 import { mobGeometry } from './monsters';
+import { relicGeometry } from './relics';
 import { B, P, Part, Rig, RigBuilder, glowColor, rigMaterial } from './rig';
 import { Clay, tube } from './sculpt';
 import { sharedTime } from './shading';
@@ -16,14 +17,14 @@ export type ActKind = 'swing' | 'shoot' | 'cast' | 'spin' | 'slam' | 'buff' | 's
 const ACT_MS: Record<ActKind, number> = { swing: 520, shoot: 480, cast: 560, spin: 560, slam: 700, buff: 700, smash: 850, thrust: 460, rise: 600 };
 
 /** The colour a lord fights in: embers, blood, frost, grave fire, deep water or the sun. */
-export const bossColor = (m: MobDef) => ({ queen: '#6fd4ff', wraith: '#5affc0', hydra: '#4fe8e0', sunlord: '#ffb02a', treant: '#b8ff4a', fiend: '#ff6a1e', drake: m.skin === 3 ? '#ff5a1a' : '#b69aff' } as Record<string, string>)[m.model] ?? (m.skin ? '#ff2a3a' : '#ff7a1e');
+export const bossColor = (m: MobDef) => ({ queen: '#6fd4ff', wraith: '#5affc0', hydra: '#4fe8e0', sunlord: '#ffb02a', treant: '#b8ff4a', fiend: '#ff6a1e', drake: m.skin === 3 ? '#ff5a1a' : '#b69aff' } as Record<string, string>)[m.model] ?? (m.skin === 2 ? '#8fb0ff' : m.skin ? '#ff2a3a' : '#ff7a1e');
 
 const v = new THREE.Vector3(), c = new THREE.Color(), stride: Stride = { phase: 0, walk: 0, strike: -1, fallen: 0, t: 0, clock: 0 };
 
 /** Drakes hang in the air as it is. A raiding wyrm goes a little higher on the wing, no more than the picture can hold, and comes down until its claws touch the ground. */
 const LIFT = 1, LOW_DOWN = -1.25;
 
-const LOW = new Set<string>(['spider', 'hound', 'worm', 'hydra', 'harpy', 'drake', 'roc', 'treant', 'fiend', 'thornling']);
+const LOW = new Set<string>(['spider', 'hound', 'worm', 'hydra', 'harpy', 'drake', 'roc', 'treant', 'fiend', 'thornling', 'portcullis', 'reliquary']);
 
 /** Set in lands with no ground, where everybody flies. */
 let aloft = false;
@@ -57,6 +58,8 @@ export class Actor {
   lift = 0;
   /** Falls from 1 to 0 while something climbs out of the ground. */
   emerge = 0;
+  /** Seconds since the ground ran out under this hero, or -1. */
+  plunge = -1;
 
   private fx = 0; private fz = 0; private tx = 0; private tz = 0; private lt = 1;
   private act: ActKind | null = null;
@@ -69,6 +72,8 @@ export class Actor {
   /** The hero a beast belongs to. */
   master = 0;
   private pet: THREE.Group | null = null;
+  /** The sword out of the reliquary, slung across the back of whoever carries it. */
+  private brand: THREE.Mesh | null = null;
   private bubble: THREE.Mesh | null = null;
   private lookKey = '';
   private spark = 0;
@@ -161,6 +166,8 @@ export class Actor {
   face(x: number, z: number) { if (Math.hypot(x - this.x, z - this.z) > 0.05) this.facing = Math.atan2(x - this.x, z - this.z); }
   hit() { this.flash = 1; this.hurtAt = performance.now(); }
   die() { if (this.dying < 0) this.dying = 0; }
+  /** Over the edge, and down. */
+  drop(x: number, z: number) { this.target(x, z); this.face(x, z); this.die(); this.plunge = 0; }
 
   /** The kind of weapon in hand, which decides how a hero stands. */
   get arms() { return this.cls && (this.hero!.a.wc ?? CLASSES[this.cls].arms[0]); }
@@ -184,7 +191,8 @@ export class Actor {
     const vx = driven ? this.x - g.position.x : this.x - ox, vz = driven ? this.z - g.position.z : this.z - oz;
     const moving = !this.dead && (driven ? Math.hypot(vx, vz) > dt * 0.8 : (this.flags & F.MOVING) !== 0);
     if (moving && Math.hypot(vx, vz) > 0.004) this.facing = Math.atan2(vx, vz);
-    this.lift += ((this.dead || !this.wyrm ? 0 : this.flags & F.ALOFT ? LIFT : LOW_DOWN) - this.lift) * Math.min(1, dt * 2.6);
+    if (this.plunge < 0) this.lift += ((this.dead || !this.wyrm ? 0 : this.flags & F.ALOFT ? LIFT : LOW_DOWN) - this.lift) * Math.min(1, dt * 2.6);
+    if (this.plunge >= 0) { this.plunge += dt; this.lift = -Math.min(40, 9 * Math.max(0, this.plunge - 0.12) ** 2); }
     g.position.set(this.x, this.lift, this.z);
     let turn = this.facing - g.rotation.y;
     turn = Math.atan2(Math.sin(turn), Math.cos(turn));
@@ -193,6 +201,16 @@ export class Actor {
     this.hpShown += (this.hp - this.hpShown) * Math.min(1, dt * 10);
     this.flash = Math.max(0, this.flash - dt * 5);
     this.rig.u.uFlash.value = this.flash * 0.7;
+    const bearing = (this.flags & F.BEARER) !== 0 && !this.dead;
+    if (bearing !== !!this.brand) {
+      if (this.brand) { this.brand.removeFromParent(); this.brand = null; }
+      else {
+        this.brand = new THREE.Mesh(relicGeometry('dawnbrand'), rigMaterial().mat);
+        this.brand.scale.setScalar(1.72);
+        this.brand.position.set(0.02, 0.2, -0.27); this.brand.rotation.set(0.12, 0, Math.PI - 0.6);
+        this.rig.bones[B.torso].add(this.brand);
+      }
+    }
     const tint = this.rig.u.uTint.value.setRGB(0, 0, 0);
     if (this.flags & F.SLOW) tint.add(c.set('#2a6cff'));
     if (this.flags & F.STUN) tint.add(c.set('#6a5a10'));
@@ -407,6 +425,10 @@ export class Actor {
       }
       if (this.wings?.id.startsWith('skin_') && Math.random() < 0.3) {
         p.emit({ x: this.x + (Math.random() - 0.5) * 1.8, y: 1 + Math.random() * 1.3, z: this.z + (Math.random() - 0.5) * 1.2, vy: -0.4, life: 0.9, size: 0.1, color: c.set(ASTRAL_BY_SKU[this.wings.id].color) });
+      }
+      if (this.brand && Math.random() < 0.7) {
+        const o = Math.random() * 6.28;
+        p.emit({ x: this.x + Math.cos(o) * 0.5, y: 0.6 + Math.random() * 1.5, z: this.z + Math.sin(o) * 0.5, vy: 0.9, life: 0.9, size: 0.14, color: c.set('#ffd070') });
       }
       if (this.flags & F.HEAL && Math.random() < 0.6) {
         const o = Math.random() * 6.28;

@@ -135,4 +135,16 @@ const flier = (rest: number, keel: number, reach: number, slow: number) => (b: J
   b[B.cape].rotation.set(lift + wave(0) * 0.6 - keel * 0.6, wave(0.4), 0); b[B.cape2].rotation.set(lift * 0.7 + wave(1) * 0.8, wave(1.4) * 1.3, 0); b[B.cape3].rotation.set(lift * 0.4 + wave(2), wave(2.4) * 1.6, 0);
 };
 
-export const GAITS: Partial<Record<MobDef['model'], (b: Joints, s: Stride) => void>> = { spider, hound, worm, hydra, harpy: flier(1.42, 0.3, 0.7, 1.15), drake: flier(1.5, 0.02, 0.55, 0.82), roc: flier(1.5, 0.05, 0.6, 0.95) };
+/** Iron that takes a beating until something gives, and then goes over backwards. */
+const portcullis = (b: Joints, s: Stride) => {
+  const f = Math.min(1, s.fallen * 1.25), land = f * f;
+  b[B.hips].rotation.set(-1.52 * land, 0, 0);
+};
+/** The doors of the cage swing open, and what was inside is no longer there. */
+const reliquary = (b: Joints, s: Stride) => {
+  const f = s.fallen, open = f * (2 - f) * 1.9;
+  b[B.armL].rotation.set(0, open, 0); b[B.armR].rotation.set(0, -open, 0);
+  b[B.main].rotation.set(0, s.clock * 0.7, 0); b[B.main].position.y = 1.75 + sin(s.clock * 1.6) * 0.05 + f * 0.6; b[B.main].scale.setScalar(max(0.001, 1 - f * 1.4));
+};
+
+export const GAITS: Partial<Record<MobDef['model'], (b: Joints, s: Stride) => void>> = { spider, hound, worm, hydra, harpy: flier(1.42, 0.3, 0.7, 1.15), drake: flier(1.5, 0.02, 0.55, 0.82), roc: flier(1.5, 0.05, 0.6, 0.95), portcullis, reliquary };

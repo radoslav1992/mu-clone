@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { ASCEND_LEVEL, CLASSES, ITEMS, isJewel, isMelee, type ClassId } from '../shared/data';
-import { F, type AskView, type Appearance, type DropView, type GameEvent, type Me, type Personal, type ServerMsg } from '../shared/protocol';
+import { F, type AskView, type Appearance, type DropView, type EventView, type GameEvent, type Me, type Personal, type ServerMsg } from '../shared/protocol';
 import { EXALTED, pieceName, readOpts } from '../shared/options';
 import { WYRM } from '../shared/raids';
 import { CAST_GAP, SKILLS, needsAim } from '../shared/skills';
 import { className, pointsPerLevel, trialOf } from '../shared/trials';
-import { LOOT_RADIUS, NPC_RANGE, PORTAL_RADIUS, TRAVEL, ZONES, entryLevel, isTown, sees, spireWindow, step, type Npc, type Portal, type ZoneId } from '../shared/world';
+import { KEEP_STEPS, MUSTER_HALVES, eventWindow, isEvent, keepBoxes } from '../shared/events';
+import { LOOT_RADIUS, NPC_RANGE, PORTAL_RADIUS, TRAVEL, ZONES, entryLevel, isTown, sees, step, type Npc, type Portal, type ZoneId } from '../shared/world';
 import { Net } from './api';
 import { audio } from './audio';
 import { music } from './music';
@@ -167,10 +168,13 @@ export class Game {
 
   /** Pixels covered by one metre, one metre away. */
   private pxScale = 1;
+  private mood = NIGHT;
   private setZone(id: ZoneId) {
     this.clearZone();
     const night = this.mode === 'lobby', m = night ? NIGHT : MOODS[id];
     this.scenery = new Scenery(id, isTouch, m);
+    if (this.scenery.storm) this.scenery.storm.thunder = () => setTimeout(() => audio.rumble(0.35), 700 + Math.random() * 900);
+    this.mood = m;
     setAloft(!!ZONES[id].wings);
     if (this.sparse) this.scenery.thin();
     this.scene.add(this.scenery.group);
@@ -186,14 +190,14 @@ export class Game {
     this.scene.environmentIntensity = 0.55;
     const zone = ZONES[id];
     for (const n of zone.npcs) {
-      const a = new Actor({ k: 'p', id: -1, n: n.name, c: n.look === 'alder' ? 'ranger' : n.id === 'shop' || n.id === 'oath' ? 'warlock' : 'knight', l: 1, r: 0, a: BARE, x: n.x, z: n.z, h: 100, f: 0 });
+      const a = new Actor({ k: 'p', id: -1, n: n.name, c: n.look === 'alder' ? 'ranger' : n.id === 'shop' || n.id === 'oath' || n.id === 'herald' || n.id === 'widow' ? 'warlock' : 'knight', l: 1, r: 0, a: BARE, x: n.x, z: n.z, h: 100, f: 0 });
       a.rig.setGeometry(npcGeometry(n.look ?? n.id));
       a.facing = n.rot;
       this.scene.add(a.group);
       this.npcs.push({ npc: n, actor: a });
       this.overlay.labels.push({ x: n.x, y: 2.5, z: n.z, text: n.name, sub: n.title, color: '#ffd98a', size: 13, range: 26 });
     }
-    if (id !== 'spire') for (const p of zone.portals) this.overlay.labels.push({ x: p.x, y: p.land ? (p.level ? 4.4 : 2.2) : 6.6, z: p.z, text: p.name, color: `#${new THREE.Color(gateColor(id, p.to)).lerp(new THREE.Color('#fff'), 0.45).getHexString()}`, size: 14, range: 32 });
+    if (!isEvent(id) || id === 'keep') for (const p of zone.portals) this.overlay.labels.push({ x: p.x, y: p.land ? (p.level ? 4.4 : 2.2) : 6.6, z: p.z, text: p.name, color: `#${new THREE.Color(gateColor(id, p.to)).lerp(new THREE.Color('#fff'), 0.45).getHexString()}`, size: 14, range: 32 });
   }
   private clearZone() {
     this.actors.forEach((a) => a.dispose());
@@ -260,11 +264,13 @@ export class Game {
         this.net.keepAwake = !ZONES[m.zone].safe;
         const fresh = store.zone !== m.zone || !this.scenery || !store.me;
         store.zone = m.zone;
+        store.event = m.event;
+        this.shape(m.event);
         this.setZone(m.zone);
+        this.scenery?.contest(m.event, true, store.serverNow());
         music.play(m.zone);
         store.skew = m.now - Date.now();
         store.me = m.me;
-        store.spire = m.spire;
         this.timers(m.me);
         this.meId = m.you;
         m.ents.forEach((e) => this.spawn(e));
@@ -276,7 +282,7 @@ export class Game {
         this.prime();
         // A trade never outlasts the connection it was made on. A party does, and the server says so in a moment.
         store.deal = null;
-        store.emit('zone', 'me', 'spire', 'cooldown', 'deal', 'people', 'buffs');
+        store.emit('zone', 'me', 'event', 'cooldown', 'deal', 'people', 'buffs');
         if (fresh) this.hooks.banner(ZONES[m.zone].name, ZONE_TEXT[m.zone]);
         this.hooks.inventoryChanged();
         if (this.farewell) this.hooks.toast(this.farewell, 'bad');
@@ -298,7 +304,7 @@ export class Game {
         m.c.g?.forEach((id) => this.remove(id));
         m.c.dn?.forEach((d) => this.addDrop(d, false));
         m.c.dg?.forEach(([id, by]) => this.takeDrop(id, by));
-        if (m.c.sp) this.spire(m.c.sp);
+        if (m.c.sp) this.contest(m.c.sp);
         if (m.p) this.personal(m.p);
         return;
       case 'zone':
@@ -380,14 +386,61 @@ export class Game {
     if (a && !store.muted.has(a.name)) this.overlay.say(a.id, text, party);
   }
 
-  private spire(s: NonNullable<typeof store.spire>) {
-    const old = store.spire;
-    store.spire = s;
-    store.emit('spire');
-    if (old?.phase === s.phase && old.wave === s.wave) return;
-    if (s.phase === 'wave') { audio.horn(); this.hooks.banner(s.wave === s.waves ? 'The Crimson Warden comes' : `Wave ${s.wave} of ${s.waves}`); }
-    if (s.phase === 'victory') { audio.levelUp(); this.hooks.banner('The Spire is yours', 'Jewels and experience have been granted.'); }
-    if (s.phase === 'failed') this.hooks.banner('The Spire holds', 'You will be returned to Haven Citadel.');
+  /** Other heroes are fair game here, and nobody can be told from anybody else. */
+  get rivals() { return store.event?.id === 'muster' && store.event.phase === 'on'; }
+  foe(a: Actor) { return a.foe || (this.rivals && !!a.hero && a.id !== this.meId); }
+  /** Some events change the lie of the land while they last. The hero's own steps are worked out here, so this side has to know. */
+  private shape(e: EventView | null) {
+    if (e?.id === 'keep') ZONES.keep.boxes = keepBoxes(e.step >= 3);
+    if (e?.id === 'muster') ZONES.muster.half = e.half ?? MUSTER_HALVES[0];
+  }
+  private contest(e: EventView) {
+    const old = store.event, news = old?.phase !== e.phase || old.step !== e.step;
+    store.event = e;
+    this.shape(e);
+    this.overlay.rivals = this.rivals;
+    this.scenery?.contest(e, false, store.serverNow());
+    store.emit('event');
+    const say = this.hooks.banner;
+    if (e.id === 'keep' && e.who !== old?.who && e.phase === 'on') {
+      if (e.who) { audio.horn(); say(e.who === this.me?.name ? 'You carry the Dawnbrand' : `${e.who} carries the Dawnbrand`, e.who === this.me?.name ? 'Take it to Lady Corisande at the landing.' : 'Keep them alive until it is home.'); }
+      else if (old?.who) say('The Dawnbrand has fallen', 'Somebody has to pick it up.');
+    }
+    if (!news) {
+      if (e.id === 'muster' && e.phase === 'on' && e.half !== old?.half) { audio.rumble(1); this.shake = 0.8; }
+      return;
+    }
+    if (e.id === 'spire') {
+      if (e.phase === 'on') { audio.horn(); say(e.step === e.steps ? 'The Crimson Warden comes' : `Wave ${e.step} of ${e.steps}`); }
+      if (e.phase === 'won') { audio.levelUp(); say('The Spire is yours', 'Jewels and experience have been granted.'); }
+      if (e.phase === 'lost') say('The Spire holds', 'You will be returned to Haven Citadel.');
+    }
+    if (e.id === 'keep') {
+      const task = KEEP_STEPS[e.step - 1];
+      if (e.phase === 'on' && task) {
+        audio.horn();
+        const [t, s] = ({ bridge: ['The bell has rung', 'Clear the bridge.'], gate: ['The bridge is yours', 'Break the gate.'], hall: ['The gate is down', 'Clear the hall. The Castellan is in it.'], reliquary: ['The hall is empty', 'Break the reliquary behind the last braziers.'], carry: ['The reliquary is open', 'Pick up the Dawnbrand and take it back over the bridge.'] } as const)[task];
+        say(t, s);
+      }
+      if (e.phase === 'won') { audio.levelUp(); say('The Dawnbrand is home', 'Jewels and experience have been granted.'); }
+      if (e.phase === 'lost') say('The night keeps the Keep', 'You will be returned to Haven Citadel.');
+      this.widow();
+    }
+    if (e.id === 'muster') {
+      if (e.phase === 'on' && old?.phase !== 'on') { audio.horn(); say('Fight', 'The last one standing wins.'); }
+      else if (e.phase === 'on') { audio.rumble(1); this.shake = 0.8; }
+      if (e.phase === 'won') { const mine = e.who === store.character?.name; if (mine) audio.levelUp(); say(mine ? 'You are the last one standing' : `${e.who} is the last one standing`, mine ? 'The Casket and the jewels are yours.' : undefined); }
+    }
+  }
+  /** Lady Corisande says what she wants done next. */
+  private widow() {
+    const n = this.npcs.find((q) => q.npc.id === 'widow')?.npc, e = store.event;
+    if (!n || !e) return;
+    const task = KEEP_STEPS[e.step - 1];
+    const words = e.phase === 'won' ? 'It is warm. All these years I thought it would be cold.' : e.phase === 'lost' ? 'Morning, and still not mine. Go home, all of you.' : e.phase === 'on' && task
+      ? { bridge: 'They hold my bridge. Take it from them.', gate: 'My husband had that gate forged in one piece. Break it.', hall: 'The Castellan sits in my hall and calls it his. Clear it.', reliquary: 'He locked it in the reliquary, at the very end. Break that open too.', carry: 'Bring it to me. Into my hands, and nobody else\'s.' }[task]
+      : 'Wait for the bell. Then take my house back.';
+    this.overlay.say(-9, words, false, n);
   }
 
   /** How many of a raid are still standing in this land. */
@@ -404,9 +457,10 @@ export class Game {
         const vol = this.vol(a.x, a.z);
         if (a.mob?.bolt && t) {
           const color = a.mob.bolt;
-          a.play('cast');
-          setTimeout(() => shoot(this.fx, a, t, 'orb', color, 0.4 * a.scale), 260);
-          audio.cast(vol * 0.5);
+          const bow = a.mob.model === 'poacher';
+          a.play(bow ? 'shoot' : 'cast');
+          setTimeout(() => shoot(this.fx, a, t, bow ? 'arrow' : 'orb', color, bow ? 0.9 : 0.4 * a.scale), bow ? 160 : 260);
+          if (bow) audio.bow(vol * 0.6); else audio.cast(vol * 0.5);
         } else if (a.mob || isMelee(a.cls!)) {
           a.play(a.mob?.boss ? 'smash' : 'swing');
           const col = a.mob ? (a.mob.boss ? bossColor(a.mob) : '#c8b8b0') : a.cls === 'riftblade' ? '#8ff5e4' : (a.hero!.a.weapon?.[1] ?? 0) >= 9 ? '#ffc05a' : '#dfe8ff';
@@ -468,6 +522,27 @@ export class Game {
         a.level = e[2];
         this.fx.levelUp(a.x, a.z);
         if (e[1] === this.meId) { audio.levelUp(); { const c = store.character, t = c && trialOf(c.class, c.trial), land = c && TRAVEL.find((z) => z.level > 1 && entryLevel(z.id, c.class) === e[2]); this.hooks.banner(`Level ${e[2]}`, t?.level === e[2] ? 'Sister Averil in Haven Citadel has a trial for you.' : e[2] === ASCEND_LEVEL ? 'You may ascend now, or go on.' : land ? `${land.name} is open to you${land.wings ? ', as long as you wear wings' : ''}. ${isTouch ? 'Travel there from the menu.' : 'Press T to travel there.'}` : `You have ${c ? pointsPerLevel(c.class, c.trial) : 5} new stat points.`); } }
+        return;
+      }
+      case 'push': {
+        const [, id, x, z] = e, a = this.actors.get(id);
+        if (!a) return;
+        this.particles.burst(a.x, 0.3, a.z, 12, DUST, { speed: 2.6, life: 0.6, size: 0.24, up: 0.6, drag: 3 });
+        a.hit();
+        audio.shove(this.vol(a.x, a.z));
+        if (id === this.meId) { this.dash = { x, z, t: 0 }; this.srv = { x, z }; this.goal = this.errand = null; this.shake = Math.max(this.shake, 0.35); }
+        else a.target(x, z);
+        return;
+      }
+      case 'fall': {
+        const [, id, x, z] = e, a = this.actors.get(id);
+        if (!a || a.plunge >= 0) return;
+        a.drop(x, z);
+        audio.plunge(this.vol(x, z));
+        this.particles.burst(x, 0.2, z, 16, DUST, { speed: 2, life: 0.9, size: 0.26, up: 0.8, drag: 2 });
+        if (this.targetId === id) this.setTarget(0);
+        if (id === this.meId) { this.goal = this.errand = this.dash = null; this.setTarget(0); this.shake = 0.6; this.hooks.died(performance.now() + 4000); }
+        else setTimeout(() => { if (this.actors.get(id) === a) this.remove(id); }, 1800);
         return;
       }
       case 'rise': {
@@ -555,8 +630,8 @@ export class Game {
 
   private addDrop(d: DropView, quiet: boolean) {
     const b = d.b ? ITEMS[d.b] : null;
-    const jewel = !!d.b && isJewel(d.b), rare = !!readOpts(d.op).ex || b?.kind === 'lesson' || b?.kind === 'casket' || b?.kind === 'fruit' || b?.kind === 'part' || /_rift$/.test(d.b ?? ''), hue = readOpts(d.op).ex ? EXALTED : b?.color ?? '#ffcf4a';
-    const mesh = dropMesh(d.k === 'gold' ? 'gold' : jewel ? 'jewel' : 'gear', hue, d.b, !!readOpts(d.op).ex);
+    const jewel = !!d.b && isJewel(d.b), rare = !!readOpts(d.op).ex || b?.kind === 'lesson' || b?.kind === 'casket' || b?.kind === 'fruit' || b?.kind === 'part' || b?.kind === 'ticket' || b?.kind === 'relic' || /_rift$/.test(d.b ?? ''), hue = readOpts(d.op).ex ? EXALTED : b?.color ?? '#ffcf4a';
+    const mesh = dropMesh(d.k === 'gold' ? 'gold' : jewel ? 'jewel' : 'gear', hue, d.b, !!readOpts(d.op).ex || b?.kind === 'relic');
     mesh.position.set(d.x, 0, d.z);
     this.scene.add(mesh);
     this.drops.set(d.id, { ...d, mesh, born: this.time });
@@ -611,7 +686,7 @@ export class Game {
     const g = this.ground(cx, cy);
     if (!g) return false;
     // Townsfolk come first, because players crowd around them. Then other players, and then gates, which people stand in.
-    const thing = this.near(g.x, g.z, 2.6) ?? this.pickNpc(cx, cy), who = thing?.kind === 'npc' ? null : this.pickHero(cx, cy);
+    const thing = this.near(g.x, g.z, 2.6) ?? this.pickNpc(cx, cy), who = thing?.kind === 'npc' || store.event?.id === 'muster' ? null : this.pickHero(cx, cy);
     if (who) { this.hooks.met(who, cx, cy); return false; }
     if (thing) { this.approach(thing); return false; }
     this.walkTo(g.x, g.z);
@@ -632,13 +707,13 @@ export class Game {
   interact(i: Interactable) {
     this.errand = null;
     this.goal = null;
-    if (i.kind === 'npc') this.hooks.openNpc(i.npc.id);
+    if (i.kind === 'npc') { if (i.npc.id === 'widow') this.widow(); else this.hooks.openNpc(i.npc.id); }
     else {
-      const { spirePeriodMs, spireOpenMs } = store.config;
-      if (i.portal.to === 'spire' && !spireWindow(store.serverNow(), spirePeriodMs, spireOpenMs).open) return this.hooks.toast('The Crimson Spire is sealed. The timer above shows when it opens.', 'bad');
+      if (i.portal.to === 'spire' && !this.spireOpen) return this.hooks.toast('The Crimson Spire is sealed. The timer above shows when it opens.', 'bad');
       this.net.send({ t: 'portal', to: i.portal.to });
     }
   }
+  private get spireOpen() { return eventWindow(store.serverNow(), store.config.hours.spire).open; }
   private inReach(i: Interactable) {
     const p = i.kind === 'npc' ? i.npc : i.portal;
     return Math.hypot(p.x - this.pos.x, p.z - this.pos.z) < (i.kind === 'npc' ? NPC_RANGE - 1.2 : PORTAL_RADIUS);
@@ -647,12 +722,13 @@ export class Game {
     const zone = ZONES[store.zone];
     const npc = zone.npcs.find((n) => Math.hypot(n.x - x, n.z - z) < r * 0.6);
     if (npc) return { kind: 'npc', npc };
-    const portal = zone.id !== 'spire' && zone.portals.find((p) => Math.hypot(p.x - x, p.z - z) < r);
+    const portal = (!isEvent(zone.id) || zone.id === 'keep') && zone.portals.find((p) => Math.hypot(p.x - x, p.z - z) < r);
     return portal ? { kind: 'portal', portal } : null;
   }
 
   attack(id: number) {
-    if (!this.canAct() || !this.actors.get(id)?.foe) return;
+    const a = this.actors.get(id);
+    if (!this.canAct() || !a || !this.foe(a)) return;
     this.setTarget(id);
     this.goal = null;
     this.net.send({ t: 'atk', id });
@@ -722,7 +798,7 @@ export class Game {
   private nearestMob(r: number) {
     let best: Actor | null = null;
     for (const a of this.actors.values()) {
-      if (!a.foe || a.dead) continue;
+      if (!this.foe(a) || a.dead) continue;
       const d = Math.hypot(a.x - this.pos.x, a.z - this.pos.z);
       if (d < r && sees(ZONES[store.zone], this.pos, a)) { r = d; best = a; }
     }
@@ -734,7 +810,7 @@ export class Game {
   private pickMob(cx: number, cy: number) {
     let best: Actor | null = null, bd = 1;
     for (const a of this.actors.values()) {
-      if (!a.foe || a.dead || !a.seen) continue;
+      if (!this.foe(a) || a.dead || !a.seen) continue;
       const d = Math.hypot((cx - a.sx) * 1.25, cy - a.sy) / (a.sr * (isTouch ? 1.35 : 1));
       if (d < bd) { bd = d; best = a; }
     }
@@ -814,6 +890,13 @@ export class Game {
     this.view(dt);
     this.lights(now);
     this.scenery?.update(dt, this.particles, this.focus.x, this.focus.z, this.fire, this.pxScale);
+    const over = this.scenery?.storm && this.scenery;
+    if (over) {
+      const { hemi, key } = this.mood, up = over.dawn * over.dawn * (3 - 2 * over.dawn);
+      this.hemi.intensity = hemi[2] * (1 + over.storm!.flash * 1.5 + up * 0.35);
+      this.sun.color.set(key[0]).lerp(DAWN, up);
+      this.sun.intensity = key[1] * (1 + up * 0.55);
+    }
     this.fx.update(dt);
     this.particles.update(dt);
     this.shadeFeet();
@@ -834,7 +917,7 @@ export class Game {
   private predict(dt: number, now: number) {
     const me = this.me;
     if (!me || !store.me) return;
-    const cls = CLASSES[me.cls!], zone = ZONES[store.zone];
+    const cls = CLASSES[me.cls!], zone = ZONES[store.zone], pace = me.flags & F.STUN ? 0 : cls.speed * (me.flags & F.SLOW ? 0.6 : 1);
     const auto = !!store.me.auto && now > this.pausedAutoUntil && !this.stick.on;
 
     if (this.queued && now > this.queued.until) this.queued = null;
@@ -872,9 +955,9 @@ export class Game {
     } else {
       if (mob && !this.goal) {
         const d = Math.hypot(mob.x - this.pos.x, mob.z - this.pos.z) - 0.4 * mob.scale;
-        if (d > cls.range && !(mob.flags & F.ALOFT)) step(zone, this.pos, mob.x, mob.z, cls.speed * dt);
+        if (d > cls.range && !(mob.flags & F.ALOFT)) step(zone, this.pos, mob.x, mob.z, pace * dt);
         else me.face(mob.x, mob.z);
-      } else if (this.goal && step(zone, this.pos, this.goal.x, this.goal.z, cls.speed * dt)) this.goal = null;
+      } else if (this.goal && step(zone, this.pos, this.goal.x, this.goal.z, pace * dt)) this.goal = null;
       const moving = this.goal || Math.hypot(this.pos.x - ox, this.pos.z - oz) > 0.001;
       const ex = this.srv.x - this.pos.x, ez = this.srv.z - this.pos.z, err = Math.hypot(ex, ez);
       // While walking, the server trails by about one round trip. Only a larger gap is a real error.
@@ -908,7 +991,7 @@ export class Game {
   private reachable(): Interactable | null {
     const zone = ZONES[store.zone];
     for (const npc of zone.npcs) if (this.inReach({ kind: 'npc', npc })) return { kind: 'npc', npc };
-    if (zone.id !== 'spire') for (const portal of zone.portals) if (this.inReach({ kind: 'portal', portal })) return { kind: 'portal', portal };
+    if (!isEvent(zone.id) || zone.id === 'keep') for (const portal of zone.portals) if (this.inReach({ kind: 'portal', portal })) return { kind: 'portal', portal };
     return null;
   }
   /** Shows what Auto-Hunt is fighting, judged by which nearby mob was hurt most recently. */
@@ -965,8 +1048,7 @@ export class Game {
       l.intensity = 40 * n.f.power * (0.86 + Math.sin(now / 90 + i * 9) * 0.07 + Math.sin(now / 37 + i * 4) * 0.05);
     });
     if (store.zone === 'haven' && this.frames % 30 === 0) {
-      const { spirePeriodMs, spireOpenMs } = store.config;
-      setGateOpen(SPIRE_GATE, spireWindow(store.serverNow(), spirePeriodMs, spireOpenMs).open);
+      setGateOpen(SPIRE_GATE, this.spireOpen);
       setGateOpen(PLAINS_GATE, true);
     }
   }
@@ -1011,5 +1093,7 @@ const ZONE_TEXT: Record<ZoneId, string> = {
   sands: 'The sun has not set here since someone ate it.',
   sky: 'There is no floor here but the one your wings give you.',
   spire: 'Survive seven waves.',
+  keep: 'Lady Corisande wants her house back, and what is locked in it.',
+  muster: 'Fourteen in the same grey tabard, and no friends among them.',
 };
-const HIT = new THREE.Color('#ffb070'), SOUL = new THREE.Color('#7a9ab0'), HEALTH = new THREE.Color('#ff5a4a'), MANA = new THREE.Color('#5a8aff'), JEWEL = new THREE.Color();
+const HIT = new THREE.Color('#ffb070'), DUST = new THREE.Color('#8a8098'), SOUL = new THREE.Color('#7a9ab0'), HEALTH = new THREE.Color('#ff5a4a'), MANA = new THREE.Color('#5a8aff'), JEWEL = new THREE.Color(), DAWN = new THREE.Color('#ffd6a0');

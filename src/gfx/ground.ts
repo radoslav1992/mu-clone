@@ -49,7 +49,7 @@ function groundMask(zone: Zone) {
   return { mask: t, extent };
 }
 
-const FLOOR: Record<Exclude<ZoneId, 'sky'>, { a: SurfaceId; b: SurfaceId; sa: number; sb: number; wet: number; gain: number; ember: number; warp: number; tone: number }> = {
+const FLOOR: Record<Exclude<ZoneId, 'sky' | 'muster'>, { a: SurfaceId; b: SurfaceId; sa: number; sb: number; wet: number; gain: number; ember: number; warp: number; tone: number }> = {
   haven: { a: 'turf', b: 'cobble', sa: 0.25, sb: 0.19, wet: 0, gain: 1, ember: 0, warp: 3.4, tone: 0.7 },
   grove: { a: 'turf', b: 'dirt', sa: 0.23, sb: 0.2, wet: 0.08, gain: 0.94, ember: 0, warp: 6, tone: 0.75 },
   ashen: { a: 'ash', b: 'dirt', sa: 0.24, sb: 0.21, wet: 0.05, gain: 1.05, ember: 0, warp: 8, tone: 1 },
@@ -58,11 +58,12 @@ const FLOOR: Record<Exclude<ZoneId, 'sky'>, { a: SurfaceId; b: SurfaceId; sa: nu
   barrow: { a: 'crypt', b: 'crypt', sa: 0.115, sb: 0.15, wet: 0.24, gain: 0.98, ember: 0, warp: 5, tone: 0.8 },
   deep: { a: 'silt', b: 'mosaic', sa: 0.15, sb: 0.2, wet: 0, gain: 0.95, ember: 0, warp: 6, tone: 0.8 },
   sands: { a: 'sand', b: 'causeway', sa: 0.12, sb: 0.16, wet: 0, gain: 0.94, ember: 0, warp: 7, tone: 0.45 },
+  keep: { a: 'flag', b: 'crypt', sa: 0.19, sb: 0.14, wet: 0.34, gain: 0.82, ember: 0, warp: 3, tone: 0.8 },
   spire: { a: 'crimson', b: 'crimson', sa: 0.165, sb: 0.165, wet: 0.12, gain: 0.8, ember: 1, warp: 1.2, tone: 1 },
 };
 
 /** How far the edge of a path strays, which the grass has to follow. */
-export const edgeWarp = (id: ZoneId) => (id === 'sky' ? 0 : FLOOR[id].warp);
+export const edgeWarp = (id: ZoneId) => (id === 'sky' || id === 'muster' ? 0 : FLOOR[id].warp);
 
 /** Lays the zone's mask out for whatever has to know where its paths run. */
 function layMask(zone: Zone) {
@@ -86,9 +87,13 @@ function floors(zone: Zone) {
 export const shaft = (zone: Zone, floor: number) => (floor === zone.floors!.length - 1 ? 3.1 : 2.1);
 const WELL = [[0.75, -1.15], [3.05, -1.15], [3.05, 1.15], [0.75, 1.15]];
 
+/** Landing, bridge and hall of the Widow's Keep. Between them there is nothing to stand on. */
+const DECKS = [[0, 46.6, 22.8, 17], [0, 14.1, 12.8, 48.2], [0, -32.9, 42, 46]];
+
 export function ground(zone: Zone) {
   const extent = layMask(zone);
   if (zone.id === 'sky') return clouds();
+  if (zone.id === 'muster') return clouds(STORM);
   const f = FLOOR[zone.id], A = surface(f.a), B = surface(f.b);
   const m = lit(new THREE.MeshStandardMaterial(), 'ground', {
     uniforms: { aA: { value: A.a }, aB: { value: A.b }, bA: { value: B.a }, bB: { value: B.b }, uS: { value: new THREE.Vector4(f.sa, f.sb, extent, f.wet) }, uEmber: { value: f.ember }, uGain: { value: f.gain }, uWarp: { value: f.warp }, uTone: { value: f.tone }, uOpen: { value: zone.id === 'sands' || zone.id === 'grove' ? 1 : 0 } },
@@ -134,7 +139,7 @@ export function ground(zone: Zone) {
       }`,
     ao: 'reflectedLight.indirectDiffuse *= gB.a * gM.b; reflectedLight.indirectSpecular *= mix(gB.a * gB.a, 0.8, gPool) * gM.b; reflectedLight.directDiffuse *= mix(0.55, 1.0, gB.a) * mix(0.45, 1.0, gM.b);',
   });
-  const g = zone.floors ? floors(zone) : zone.shape === 'circle' ? new THREE.CircleGeometry(zone.half + 1, 96) : new THREE.PlaneGeometry(zone.half * 2 + 60, zone.half * 2 + 60);
+  const g = zone.id === 'keep' ? mergeGeometries(DECKS.map(([x, z, w, d]) => new THREE.PlaneGeometry(w, d).translate(x, -z, 0))) : zone.floors ? floors(zone) : zone.shape === 'circle' ? new THREE.CircleGeometry(zone.half + 1, 96) : new THREE.PlaneGeometry(zone.half * 2 + 60, zone.half * 2 + 60);
   const mesh = new THREE.Mesh(g.rotateX(-Math.PI / 2), m);
   mesh.receiveShadow = true;
   // Drawn after everything standing on it, so hidden ground is never shaded.
@@ -146,29 +151,32 @@ export function ground(zone: Zone) {
  * The top of the weather: a sheet of cloud that heaps up, sinks and drifts, and thins out under the old roads.
  * One grid of points follows the hero in whole steps, so the heaps stay put while they walk.
  */
-function clouds() {
+const FAIR = { y: -5.15, deep: ['0.006, 0.010, 0.050', '0.050, 0.045, 0.150'], lit: ['0.075, 0.075, 0.210', '0.460, 0.330, 0.370'], rim: '0.55, 0.28, 0.12', far: '0.050, 0.045, 0.145', bolts: 0.8, haste: 1 };
+/** The same sheet over the Grey Muster: lower, darker, quicker and never quiet. */
+const STORM: typeof FAIR = { y: -12.5, deep: ['0.008, 0.006, 0.022', '0.040, 0.030, 0.085'], lit: ['0.062, 0.050, 0.120', '0.250, 0.215, 0.370'], rim: '0.22, 0.17, 0.40', far: '0.038, 0.030, 0.082', bolts: 0.55, haste: 3.4 };
+function clouds(o = FAIR) {
   const span = 88, n = 150, step = span / n;
   const m = new THREE.ShaderMaterial({
     uniforms: { ...world },
     vertexShader: `uniform sampler2D uNoise, uMask; uniform float uTime, uMaskExt; uniform vec3 uHero; varying vec3 vP, vN; varying float vH;
-      float heap(vec2 w) { vec2 t = uTime * vec2(0.0016, 0.0009); float a = texture2D(uNoise, w * 0.013 + t).r, b = texture2D(uNoise, w * 0.037 - t * 1.7).g, c = texture2D(uNoise, w * 0.093 + t * 2.6).b;
+      float heap(vec2 w) { vec2 t = uTime * vec2(0.0016, 0.0009) * ${o.haste.toFixed(1)}; float a = texture2D(uNoise, w * 0.013 + t).r, b = texture2D(uNoise, w * 0.037 - t * 1.7).g, c = texture2D(uNoise, w * 0.093 + t * 2.6).b;
         // Folding the noise about its middle leaves round heaps with sharp creases between them, as cumulus has.
         float h = a * 1.05 + sqrt(abs(b * 2.0 - 1.0)) * 0.36 + sqrt(abs(c * 2.0 - 1.0)) * 0.13; h = smoothstep(0.42, 1.12, h); return h * (1.0 - 0.62 * texture2D(uMask, w / uMaskExt + 0.5).r); }
       void main() { vec2 w = position.xz + floor(uHero.xz / ${step.toFixed(4)} + 0.5) * ${step.toFixed(4)}; float e = 0.55, h = heap(w), k = 5.2;
-        vH = h; vN = normalize(vec3((h - heap(w + vec2(e, 0.0))) * k / e, 1.0, (h - heap(w + vec2(0.0, e))) * k / e)); vP = vec3(w.x, -5.15 + h * k, w.y); gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }`,
+        vH = h; vN = normalize(vec3((h - heap(w + vec2(e, 0.0))) * k / e, 1.0, (h - heap(w + vec2(0.0, e))) * k / e)); vP = vec3(w.x, ${o.y.toFixed(2)} + h * k, w.y); gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }`,
     fragmentShader: `varying vec3 vP, vN; varying float vH; uniform sampler2D uNoise, uBounce; uniform float uTime, uBounceExt;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float puff(vec2 p) { vec2 d = vec2(texture2D(uNoise, p).r, texture2D(uNoise, p * 2.3 + 0.4).g) * 2.0 - 1.0; return dot(sqrt(sqrt(d * d + 0.006)), vec2(0.7, 0.3)); }
       void main() {
         vec2 w = vP.xz; vec2 u = w * 0.085 + uTime * 0.0025; float p0 = puff(u); vec2 q = vec2(p0 - puff(u + vec2(0.030, 0.0)), p0 - puff(u + vec2(0.0, 0.030))); vec3 N = normalize(vN + vec3(q.x, 0.0, q.y) * 0.9);
         float s = dot(N, normalize(vec3(-18.0, 26.0, 13.0))) * 0.5 + 0.5, wisp = texture2D(uNoise, w * 0.31 - uTime * 0.006).b, top = smoothstep(0.10, 0.95, vH + (wisp - 0.5) * 0.12 + (p0 - 0.45) * 0.42);
-        vec3 deep = mix(vec3(0.006, 0.010, 0.050), vec3(0.050, 0.045, 0.150), smoothstep(0.0, 0.4, vH)), lit = mix(vec3(0.075, 0.075, 0.210), vec3(0.460, 0.330, 0.370), pow(s, 3.0));
-        vec3 c = mix(deep, lit, top) + vec3(0.55, 0.28, 0.12) * pow(s, 12.0) * top * 0.6;
+        vec3 deep = mix(vec3(${o.deep[0]}), vec3(${o.deep[1]}), smoothstep(0.0, 0.4, vH)), lit = mix(vec3(${o.lit[0]}), vec3(${o.lit[1]}), pow(s, 3.0));
+        vec3 c = mix(deep, lit, top) + vec3(${o.rim}) * pow(s, 12.0) * top * 0.6;
         // Weather under the weather: a cell lights up from inside, twice, and goes dark again.
-        for (int i = 0; i < 2; i++) { vec2 cell = floor(w / 17.0 + float(i) * 0.5), at = (cell + 0.5 - float(i) * 0.5) * 17.0; float beat = uTime * 0.37 + hash(cell) * 31.0, t = fract(beat), on = step(0.80, hash(cell + floor(beat)));
+        for (int i = 0; i < 2; i++) { vec2 cell = floor(w / 17.0 + float(i) * 0.5), at = (cell + 0.5 - float(i) * 0.5) * 17.0; float beat = uTime * 0.37 + hash(cell) * 31.0, t = fract(beat), on = step(${o.bolts.toFixed(2)}, hash(cell + floor(beat)));
           float f = on * (exp(-t * 26.0) + 0.7 * exp(-abs(t - 0.11) * 60.0)); float r = max(0.0, 1.0 - dot(w - at, w - at) / 72.0); c += vec3(0.30, 0.34, 1.10) * f * r * r * (0.2 + 0.9 * (1.0 - top)); }
         c += texture2D(uBounce, w / uBounceExt + 0.5).rgb * 0.45 * top;
-        float d = length(vP - cameraPosition); c = mix(c, vec3(0.050, 0.045, 0.145), smoothstep(26.0, 52.0, d) * 0.85);
+        float d = length(vP - cameraPosition); c = mix(c, vec3(${o.far}), smoothstep(26.0, 52.0, d) * 0.85);
         gl_FragColor = vec4(c, 1.0);
 #include <colorspace_fragment>
       }`,

@@ -1,8 +1,9 @@
 import { ITEMS, isJewel, type ItemRow } from '../shared/data';
 import { findRoom } from '../shared/bag';
 import type { AskKind, ClientMsg, DealPiece, DealSide, DealView, GameEvent, PartyView } from '../shared/protocol';
+import { zoneIn } from '../shared/events';
 import { ASK_MS, CHAT_MAX, PARTY_MAX, SHARE_RANGE, TRADE_LEASH, TRADE_RANGE, TRADE_ROWS } from '../shared/social';
-import type { Vec, ZoneId } from '../shared/world';
+import type { Vec } from '../shared/world';
 import type { Hero } from './entities';
 import type { Env } from './env';
 import type { Party, Who } from './party';
@@ -12,7 +13,8 @@ import { exchange } from './trade';
 export interface Room {
   readonly env: Env;
   readonly heroes: Map<number, Hero>;
-  zoneId(): ZoneId;
+  /** What this room is called, which is more than its zone where a zone has several. */
+  name(): string;
   tell(e: GameEvent): void;
   wait(work: Promise<unknown>): void;
   flush(h: Hero): Promise<void>;
@@ -31,7 +33,7 @@ const MAX_ASKS = 4;
 
 const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.z - b.z);
 const who = (h: Hero): Who => ({ charId: h.charId, name: h.name, cls: h.cls, level: h.level, ...(h.look.g ? { grown: 1 as const } : {}) });
-const partyView = (p: Party): PartyView => ({ lead: p.members[0].name, m: p.members.map((m) => ({ n: m.name, c: m.cls, l: m.level, z: m.zone, ...(m.grown ? { g: 1 as const } : {}) })) });
+const partyView = (p: Party): PartyView => ({ lead: p.members[0].name, m: p.members.map((m) => ({ n: m.name, c: m.cls, l: m.level, z: zoneIn(m.zone ?? ''), ...(m.grown ? { g: 1 as const } : {}) })) });
 
 /** Plain words only: no control or direction marks, no towers of accents, and no more than fits. */
 export function tidyWords(v: unknown) {
@@ -69,7 +71,7 @@ export class Social {
         const out = m.do === 'leave' ? h.charId : m.do === 'remove' ? p.members.find((k) => k.name === m.n)?.charId : undefined;
         if (!out) return true;
         if (out !== h.charId && p.members[0].charId !== h.charId) h.say('Only the leader can remove someone.');
-        else this.ask(h, this.hall.leave(out, h.charId, this.room.zoneId()), (r) => { if (r) this.partyChanged(r); });
+        else this.ask(h, this.hall.leave(out, h.charId, this.room.name()), (r) => { if (r) this.partyChanged(r); });
         return true;
       }
       case 'deal': if (h.deal) this.bargain(h, h.deal, m); return true;
@@ -89,7 +91,7 @@ export class Social {
     const p = h.party;
     if (!p) return h.say('You are not in a party.');
     this.partySay(p.id, h.name, text);
-    if (p.members.some((k) => k.zone && k.zone !== this.room.zoneId())) this.ask(h, this.hall.say(h.charId, text, this.room.zoneId()), () => {});
+    if (p.members.some((k) => k.zone && k.zone !== this.room.name())) this.ask(h, this.hall.say(h.charId, text, this.room.name()), () => {});
   }
   partySay(id: string, name: string, text: string) {
     for (const h of this.players()) if (h.party?.id === id) (h.out.say ??= []).push([name, text]);
@@ -142,7 +144,7 @@ export class Social {
     const no = this.trouble(from, h, k);
     if (no) { h.say(no); return from.say(no); }
     if (k === 'trade') return this.open(from, h);
-    this.ask(h, this.hall.join(who(from), who(h), this.room.zoneId()), (r) => {
+    this.ask(h, this.hall.join(who(from), who(h), this.room.name()), (r) => {
       if (r.party) return void this.partyChanged(r.party);
       for (const p of [h, from]) p.say(r.why ?? 'That did not work.');
     });
@@ -152,7 +154,7 @@ export class Social {
 
   /** Looks up the party of a hero who has arrived, or passes on that they gained a level. */
   enter(h: Hero) {
-    h.entered = this.hall.enter(who(h), this.room.zoneId()).then((p) => {
+    h.entered = this.hall.enter(who(h), this.room.name()).then((p) => {
       if (p) this.partyChanged(p, h);
       else { h.party = null; h.out.party = null; }
     }).catch((e) => console.error('Could not look up a party', e));
@@ -161,7 +163,7 @@ export class Social {
   /** Reports a hero who has left the zone. */
   async away(h: Hero) {
     await h.entered;
-    if (h.party) await this.hall.away(h.charId, this.room.zoneId()).catch((e) => console.error('Could not report a departure', e));
+    if (h.party) await this.hall.away(h.charId, this.room.name()).catch((e) => console.error('Could not report a departure', e));
   }
 
   /** Takes in the newest state of a party, and answers with everyone who is here. */

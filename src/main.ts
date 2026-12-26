@@ -59,7 +59,7 @@ let refetch = 0;
 game.hooks = {
   toast: (t, tone) => hud.toast(t, tone),
   banner: (t, s) => hud.showBanner(t, s),
-  openNpc: (id) => { if (windows.current !== id) windows.open(id as WinId); },
+  openNpc: (id) => { const w = (id === 'herald' ? 'events' : id) as WinId; if (windows.current !== w) windows.open(w); },
   prompt: (i) => hud.setPrompt(i),
   strayed: () => windows.leaveTown(),
   died: (until) => { hud.died(until); if (until) windows.close(); },

@@ -67,12 +67,14 @@ Sound and music have separate switches in the menu. Browsers only allow sound af
 | Sunscar Wastes | 204 to 285, opens at 190 | Gate at the far end of Thalmere |
 | The Firmament | 290 to 376, opens at 270, and only to heroes with wings | North-east gate of the Sunscar Wastes |
 | Crimson Spire | Matched to the party | East gate of Haven, every 10 minutes |
+| The Widow's Keep | From 15, in six brackets | Tamsin Larke in Haven, or Events in the menu, with a Mourning Veil |
+| The Grey Muster | From 15, in the same six brackets | The same, with a Grey Tabard |
 
 The travel list carries a hero to any land that is open to them, for gold. The ways to Haven and Elmhallow are free. A Riftblade gets into every land that opens at a level at two thirds of it.
 
 ## The Rift Crucible
 
-A great bronze bowl stands in Haven and another in Elmhallow. Talk to its keeper to turn gear and jewels into things nobody sells: rift weapons, wings and fruit that adds stat points. The window shows the exact chance, and spare gear fed to the bowl raises it. The longest road runs from a rift weapon through two pairs of wings to a last pair made for each class.
+A great bronze bowl stands in Haven and another in Elmhallow. Talk to its keeper to turn gear and jewels into things nobody sells: rift weapons, wings, fruit that adds stat points and the tickets to two of the events. The window shows the exact chance, and spare gear fed to the bowl raises it. The longest road runs from a rift weapon through two pairs of wings to a last pair made for each class.
 
 ## Raids
 
@@ -84,6 +86,18 @@ Every 12 minutes a raid comes and stays for 6. The timer is at the top left, and
 A casket holds gear, jewels or gold, and opens with a double-click in the bag. The lords of the lands mark the ground too, and call for help when they are losing.
 
 Set `RAID_PERIOD_MIN` and `RAID_OPEN_MIN` in `wrangler.jsonc` to change the times. A period of 0 turns raids off.
+
+## Events
+
+Three events run by the clock. Tamsin Larke, who stands south-east of the fountain in Haven, lists them, and so does Events in the menu. The next one to open is always shown at the top left.
+
+- **Crimson Spire**, every 10 minutes: seven waves in an arena. It needs no ticket.
+- **The Widow's Keep**, every 20 minutes, for up to eight heroes: take the bridge, break the gate, clear the hall, and carry the Dawnbrand back to the Widow within ten minutes.
+- **The Grey Muster**, every 20 minutes, for fourteen fighters who all look the same. Everyone fights everyone while the ground falls away from the edges, and the last one standing wins.
+
+Monsters from level 10 up drop the halves of the tickets. The Rift Crucible joins two halves and a Rift Jewel into one, four times out of five.
+
+The times are in `wrangler.jsonc` as `SPIRE_`, `KEEP_` and `MUSTER_`, each with `PERIOD_MIN` and `OPEN_MIN`.
 
 ## Growing beyond the start
 
@@ -139,6 +153,7 @@ shared/       Rules used by both sides: items, formulas, maps, movement, wire pr
 worker/       index.ts (REST routes), auth, characters, forge, crucible, shop, payments
               zone.ts (the authoritative Durable Object), entities.ts,
               arts.ts (what every skill does), raids.ts and lords.ts,
+              contest.ts with spire.ts, keep.ts and muster.ts (the events),
               social.ts and trade.ts (chat, invitations, trades), party.ts (all parties)
 src/          game.ts (rendering loop, prediction, events), api, input, audio, music
   gfx/        Surfaces, sculpted models, lighting, scenery, effects, item pictures

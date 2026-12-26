@@ -1,3 +1,4 @@
+import type { EventId, Hours, Timetable } from '../shared/events';
 import type { PartyHall } from './party';
 import type { ZoneRoom } from './zone';
 
@@ -10,6 +11,10 @@ export interface Env {
   PAYMENT_PROVIDER: string;
   SPIRE_PERIOD_MIN: string;
   SPIRE_OPEN_MIN: string;
+  KEEP_PERIOD_MIN: string;
+  KEEP_OPEN_MIN: string;
+  MUSTER_PERIOD_MIN: string;
+  MUSTER_OPEN_MIN: string;
   RAID_PERIOD_MIN: string;
   RAID_OPEN_MIN: string;
   JWT_SECRET?: string;
@@ -21,10 +26,16 @@ export interface Env {
   LEMONSQUEEZY_WEBHOOK_SECRET?: string;
 }
 
-export const spireTiming = (env: Env) => ({
-  periodMs: Math.max(1, Number(env.SPIRE_PERIOD_MIN) || 10) * 60_000,
-  openMs: Math.max(0.5, Number(env.SPIRE_OPEN_MIN) || 3) * 60_000,
-});
+/** When each event opens. The Keep and the Muster start a quarter and three quarters into their period, so something is always about to begin. */
+export function timetable(env: Env): Timetable {
+  const hours = (period: string, open: string, usual: [number, number], late: number): Hours => {
+    const periodMs = Math.max(1, Number(period) || usual[0]) * 60_000;
+    return { periodMs, openMs: Math.max(0.5, Number(open) || usual[1]) * 60_000, offsetMs: periodMs * late };
+  };
+  return {
+    spire: hours(env.SPIRE_PERIOD_MIN, env.SPIRE_OPEN_MIN, [10, 3], 0), keep: hours(env.KEEP_PERIOD_MIN, env.KEEP_OPEN_MIN, [20, 5], 0.25), muster: hours(env.MUSTER_PERIOD_MIN, env.MUSTER_OPEN_MIN, [20, 5], 0.75),
+  } satisfies Record<EventId, Hours>;
+}
 
 /** A period of 0 turns raids off. */
 export const raidTiming = (env: Env) => ({

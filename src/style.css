@@ -67,7 +67,7 @@
   .place { @apply flex items-baseline gap-2.5; }
   .coords { @apply tabular-nums; color: #c9bfa8; }
   .purse { @apply flex items-center gap-1 tabular-nums; img { width: 18px; } color: #f0cf7a; }
-  .spire { @apply px-2 py-0.5 tabular-nums; background: rgb(12 9 13 / .72); border-left: 3px solid #5a5058; color: #b9ab98; &.hot { border-color: #d8343a; color: #ffc2b4; } &.raid.hot { border-color: #ffc83a; color: #ffe6a8; } }
+  .spire { @apply px-2 py-0.5 text-left tabular-nums; background: rgb(12 9 13 / .72); border-left: 3px solid #5a5058; color: #b9ab98; &.hot { border-color: #d8343a; color: #ffc2b4; } &.raid.hot { border-color: #ffc83a; color: #ffe6a8; } }
   .top-right { @apply absolute flex items-start gap-1.5; right: calc(10px + var(--sr) + var(--dock, 0px)); top: calc(10px + var(--st)); }
   /* The round map hangs under the buttons. The iron ring is drawn over its rim. */
   .map {
@@ -314,9 +314,9 @@
   .charm { @apply flex items-center gap-2 p-2; background: rgb(0 0 0 / .26); img { width: 34px; } span { @apply mr-auto flex flex-col; } b { font-weight: normal; } small { color: #a2968a; } input { @apply h-5 w-5; accent-color: var(--color-candle); } }
   .verdict { @apply p-2 text-center; font-size: 15px; background: rgb(0 0 0 / .4); max-width: none !important; }
   .craft { @apply flex flex-wrap items-start gap-3 p-3; background: rgb(0 0 0 / .26); .cost { @apply w-full; } .btn { @apply w-full; } }
-  /* The crucible: five works to choose from, and a ring of iron with everything that goes in laid out around the odds. */
-  .works { @apply grid shrink-0 gap-1; grid-template-columns: repeat(5, 1fr); button { @apply flex flex-col items-center gap-1 px-0.5 pt-1 pb-1.5 text-center; font-size: 12px; line-height: 1.15; color: #a2968a; background: #0f0d12; box-shadow: inset 0 0 0 1px #453f42;
-    img { width: 44px; height: 44px; filter: saturate(.55) brightness(.8); } &:hover img { filter: none; } &[aria-selected=true] { color: #dffaf4; background: radial-gradient(ellipse at 50% 100%, rgb(46 230 200 / .34), #10151a 72%); box-shadow: inset 0 0 0 1px #3f9c8c; img { filter: none; } } } }
+  /* The crucible: seven works to choose from, and a ring of iron with everything that goes in laid out around the odds. */
+  .works { @apply grid shrink-0; gap: 3px; grid-template-columns: repeat(7, 1fr); button { @apply flex flex-col items-center gap-1 px-0.5 pt-1 pb-1.5 text-center; font-size: 12px; line-height: 1.15; color: #a2968a; background: #0f0d12; box-shadow: inset 0 0 0 1px #453f42;
+    img { width: min(42px, 100%); aspect-ratio: 1; filter: saturate(.55) brightness(.8); } &:hover img { filter: none; } &[aria-selected=true] { color: #dffaf4; background: radial-gradient(ellipse at 50% 100%, rgb(46 230 200 / .34), #10151a 72%); box-shadow: inset 0 0 0 1px #3f9c8c; img { filter: none; } } } }
   .makes { @apply flex shrink-0 items-start gap-1.5; .info { @apply ml-1.5; } p { font-size: 13px; line-height: 1.35; } .pic { width: 46px; height: 46px; } .pic:nth-child(n+2) { @apply max-[430px]:hidden; } }
   .kettle {
     --d: min(268px, 68vw); --r: calc(var(--d) * .305); --s: calc(var(--d) * .152);
@@ -337,7 +337,7 @@
   }
   .win.crucible .say, .win.crucible .verdict { @apply shrink-0 text-center; max-width: none !important; }
   /* On a phone held sideways the ring stands beside what goes into it. */
-  @media (max-height: 480px) { .win.crucible .body { @apply grid items-start gap-x-4; grid-template-columns: auto 1fr; grid-auto-rows: max-content; } .kettle { @apply sticky top-0; --d: 186px; grid-column: 1; grid-row: 3 / span 6; } .works, .makes { grid-column: 1 / -1; } .win.crucible .body > :not(.works, .makes, .kettle) { grid-column: 2; } .win.crucible .grid { grid-template-columns: repeat(6, 1fr); } .works img { width: 34px; height: 34px; } }
+  @media (max-height: 480px) { .win.crucible .body { @apply grid items-start gap-x-4; grid-template-columns: auto 1fr; grid-auto-rows: max-content; } .kettle { @apply sticky top-0; --d: 186px; grid-column: 1; grid-row: 3 / span 6; } .works, .makes { grid-column: 1 / -1; } .win.crucible .body > :not(.works, .makes, .kettle) { grid-column: 2; } .win.crucible .grid { grid-template-columns: repeat(6, 1fr); } .works img { width: 34px; } }
   /* What Sister Averil says, what a trial asks for, and the road so far. */
   .win.oath blockquote { @apply m-0 px-4 py-3; border-left: 3px solid var(--color-verdigris); background: rgb(79 138 123 / .13); font-size: 15px; line-height: 1.5; color: #e8dfc8; }
   .win.oath .cost { @apply gap-1.5; li { @apply px-2 py-1.5; background: rgb(0 0 0 / .26); } img { width: 32px; } small { max-width: 52%; text-align: right; line-height: 1.3; } .bad small { color: #d98a78; } }
@@ -350,6 +350,12 @@
     canvas { width: 62px; height: 62px; filter: drop-shadow(0 2px 3px #000); } .btn { min-width: 128px; } .here { box-shadow: inset 3px 0 0 #9fdc9a; } .far { h3 { color: #a2968a; } canvas { filter: grayscale(.85) brightness(.55); } .bad { color: #c79a86; } } }
   @media (max-height: 840px) { .lands { li { grid-template-columns: 50px 1fr; padding-block: 2px; } canvas { width: 48px; height: 48px; } .btn { padding-block: 5px; } } }
   @media (max-width: 400px) { .lands { li { padding-right: 6px; column-gap: 8px; > div { column-gap: 6px; } } .btn { min-width: 0; padding-inline: 8px; font-size: 12px; } } }
+  /* Halls that open by the clock. The one that stands open now is lit from within. */
+  .halls { @apply m-0 flex list-none flex-col gap-2 p-0; > li { @apply grid gap-x-3 gap-y-2; grid-template-columns: 84px 1fr; padding: 10px; background: rgb(0 0 0 / .26); border-left: 3px solid #453f42; }
+    > .lit { border-color: var(--color-candle); background: linear-gradient(90deg, rgb(224 166 75 / .16), rgb(0 0 0 / .26) 55%); } canvas { width: 84px; height: 84px; filter: drop-shadow(0 2px 3px #000); } > li:not(.lit) canvas { filter: saturate(.4) brightness(.7); }
+    h3 { color: #f0dfb6; } p { font-size: 13px; line-height: 1.4; } .when { @apply mb-1 tabular-nums; } .when:not(.good) { color: #c9b48a; }
+    .pass { @apply col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-2; border-top: 1px solid #38333a; > p { @apply min-w-0 flex-1; } .btn { @apply w-full; } .pic { @apply relative h-11 w-11; em { @apply absolute not-italic tabular-nums; right: 2px; bottom: 0; font-size: 12px; font-weight: bold; text-shadow: 0 0 3px #000, 0 1px 1px #000; } } .none img { opacity: .35; filter: grayscale(1); } }
+    .bits { @apply m-0 flex w-full list-none flex-wrap gap-x-4 gap-y-1 p-0; li { @apply flex items-center gap-1.5; font-size: 13px; color: #a9d6a0; } img { width: 26px; } .bad { color: #a2968a; img { opacity: .45; filter: grayscale(.8); } } } }
   .goods { @apply flex flex-col gap-1; li { @apply flex items-center gap-3 p-2; background: rgb(0 0 0 / .26); } .btn { min-width: 96px; } p { font-size: 12px; } }
   .bundles { @apply grid grid-cols-2 gap-2; li { @apply flex flex-col items-center gap-1 p-3 text-center; background: radial-gradient(ellipse at 50% 20%, rgb(60 130 150 / .35), rgb(0 0 0 / .32) 70%); box-shadow: inset 0 0 0 1px #453f42; } .heap { @apply flex h-14 items-end justify-center; img { width: 46px; margin: 0 -9px; } } .btn { @apply mt-1 w-full; } }
   .sandbox { @apply p-2; background: repeating-linear-gradient(135deg, #6a5310 0 10px, #56430c 10px 20px); color: #fff3c8; max-width: none !important; }
@@ -440,6 +446,8 @@
   .classes { @apply grid grid-cols-4 gap-1.5; button { @apply flex flex-col items-center gap-1 px-1 py-2 text-center; line-height: 1.2; background: rgb(0 0 0 / .3); box-shadow: inset 0 0 0 1px #453f42; img { width: 48px; } &[aria-checked=true] { box-shadow: inset 0 0 0 2px var(--color-candle); background: rgb(224 166 75 / .14); } } }
   .skills { @apply flex flex-col gap-1.5; li { @apply flex items-center gap-2; } img { width: 36px; box-shadow: 0 0 0 1px #6b6055; } b { @apply block font-normal; } small { @apply block; color: #a2968a; line-height: 1.3; } }
   @media (orientation: portrait) and (max-width: 700px) {
+    /* The map is round and stands right next to it. */
+    .top-left .spire { max-width: calc(100vw - 134px); }
     .screen.title { left: 24px; right: 24px; top: auto; bottom: calc(28px + var(--sb)); width: auto; @apply text-center; h1 { font-size: 21vw; } }
     .screen.panel { left: 0; right: 0; top: auto; bottom: 0; transform: none; width: auto; max-height: 74%; border-width: 20px 18px; border-image: none; padding-bottom: var(--sb); &.make { max-height: 72%; } }
   }

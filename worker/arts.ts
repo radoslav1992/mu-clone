@@ -5,7 +5,7 @@ import {
   BUFF_MS, CAST_GAP, COMBO, SKILLS, buffPower, isAttack, needsAim, uses, type BuffId, type SkillDef,
 } from '../shared/skills';
 import { resolve, sees, step, type Vec, type Zone } from '../shared/world';
-import { Beast, type Hero, type Mob } from './entities';
+import { Beast, type Foe, type Hero, type Mob } from './entities';
 
 /** What the skills need from the room they are cast in. */
 export interface Ground {
@@ -13,12 +13,17 @@ export interface Ground {
   mobs: Map<number, Mob>;
   beasts: Map<number, Beast>;
   zone(): Zone;
+  /** Everything this hero can strike, and one of them by its number. */
+  foes(h: Hero): Foe[];
+  foe(h: Hero, id: number): Foe | undefined;
+  /** Whether everyone here fights alone. */
+  solo(): boolean;
   tell(e: GameEvent): void;
   wait(ms: number, run: () => void): void;
   /** One blow with everything a hero's gear adds to it. */
-  hit(h: Hero, m: Mob, mult: number): void;
+  hit(h: Hero, m: Foe, mult: number): void;
   /** Plain damage in a hero's name. `src` is who is seen to deal it. */
-  harm(h: Hero, m: Mob, amount: number, how: 0 | 4, src?: number): void;
+  harm(h: Hero, m: Foe, amount: number, how: 0 | 4, src?: number): void;
   newId(): number;
   appear(b: Beast): void;
   vanish(id: number): void;
@@ -44,12 +49,14 @@ export class Arts {
     if (now < (h.cd[id] ?? 0) - 50 || now < h.nextCast - 50) return;
     if (h.mp < sk.mana) return h.say('Not enough mana.');
     if (this.at.zone().safe && sk.kind !== 'buff') return h.say('Weapons stay sheathed inside the citadel.');
+    if (now < h.stunUntil) return;
+    if (this.at.solo() && sk.kind === 'call') return h.say('No beast answers a call from here.');
 
-    let aim: Mob | null = null;
+    let aim: Foe | null = null;
     if (needsAim(sk)) {
-      const wanted = this.at.mobs.get(targetId) ?? this.at.mobs.get(h.target);
+      const wanted = this.at.foe(h, targetId) ?? this.at.foe(h, h.target);
       if (wanted && !wanted.aloft && dist(h, wanted) - wanted.radius <= sk.range && sees(this.at.zone(), h, wanted)) aim = wanted;
-      else aim = this.nearest(h, sk.range);
+      else aim = this.nearest(h, h, sk.range);
       if (!aim) {
         // Out of reach: walk to the chosen target and cast on arrival.
         if (wanted && !wanted.aloft) { h.target = wanted.id; h.queued = id; h.goal = null; }
@@ -69,20 +76,20 @@ export class Arts {
     else this.attack(h, sk, aim);
   }
 
-  private nearest(at: Vec, range: number) {
-    let best: Mob | null = null, bd = range;
-    for (const m of this.at.mobs.values()) {
+  private nearest(h: Hero, at: Vec, range: number) {
+    let best: Foe | null = null, bd = range;
+    for (const m of this.at.foes(h)) {
       const d = dist(at, m) - m.radius;
       if (d < bd && !m.aloft && sees(this.at.zone(), at, m)) { bd = d; best = m; }
     }
     return best;
   }
-  private within(at: Vec, r: number) { return [...this.at.mobs.values()].filter((m) => dist(at, m) - m.radius <= r && sees(this.at.zone(), at, m)); }
-  private sort(at: Vec, list: Mob[]) { return list.sort((a, b) => dist(a, at) - dist(b, at)); }
+  private within(h: Hero, at: Vec, r: number) { return this.at.foes(h).filter((m) => dist(at, m) - m.radius <= r && sees(this.at.zone(), at, m)); }
+  private sort<T extends Foe>(at: Vec, list: T[]) { return list.sort((a, b) => dist(a, at) - dist(b, at)); }
 
   /** Lands a skill on everything in the list, and carries a knight's combo on if it struck at all. */
-  private land(h: Hero, sk: SkillDef, list: Mob[], mult = sk.mult, before?: (m: Mob, now: number) => void) {
-    const now = Date.now(), live = list.filter((m) => this.at.mobs.has(m.id) && !m.aloft);
+  private land(h: Hero, sk: SkillDef, list: Foe[], mult = sk.mult, before?: (m: Foe, now: number) => void) {
+    const now = Date.now(), live = list.filter((m) => this.at.foe(h, m.id) && !m.aloft);
     if (!live.length || !this.at.heroes.has(h.id)) return;
     const spot = { x: live[0].x, z: live[0].z };
     for (const m of live) { before?.(m, now); this.at.hit(h, m, mult); }
@@ -100,22 +107,22 @@ export class Arts {
     if (h.chain.length < 3) return;
     h.chain = [];
     this.at.tell(['combo', h.id, spot.x, spot.z]);
-    for (const m of this.within(spot, COMBO.radius)) this.at.hit(h, m, COMBO.mult);
+    for (const m of this.within(h, spot, COMBO.radius)) this.at.hit(h, m, COMBO.mult);
   }
 
-  private attack(h: Hero, sk: SkillDef, aim: Mob | null) {
+  private attack(h: Hero, sk: SkillDef, aim: Foe | null) {
     const { wait, tell } = this.at, targets: number[] = aim ? [aim.id] : [];
     let spot: Vec = { x: h.x, z: h.z };
-    const slow = (ms: number) => (m: Mob, now: number) => { m.slowUntil = now + ms; };
-    const stun = (ms: number) => (m: Mob, now: number) => { m.stunUntil = Math.max(m.stunUntil, now + (m.def.boss ? ms / 4 : ms)); };
+    const slow = (ms: number) => (m: Foe, now: number) => { m.slowUntil = now + ms; };
+    const stun = (ms: number) => (m: Foe, now: number) => m.stun(ms, now);
     /** Several waves over one place. */
     const waves = (n: number, every: number, run: () => void) => { for (let i = 0; i < n; i++) wait(sk.delay + i * every, run); };
     switch (sk.id) {
       case 'spin': case 'quake': case 'inferno': case 'nova':
-        wait(sk.delay, () => this.land(h, sk, this.within(h, sk.radius)));
+        wait(sk.delay, () => this.land(h, sk, this.within(h, h, sk.radius)));
         break;
       case 'slam':
-        wait(sk.delay, () => this.land(h, sk, this.within(h, sk.radius), sk.mult, stun(1200)));
+        wait(sk.delay, () => this.land(h, sk, this.within(h, h, sk.radius), sk.mult, stun(1200)));
         break;
       case 'lunge': {
         // Lands an arm's length short of the enemy, on the near side.
@@ -132,13 +139,13 @@ export class Arts {
       case 'cleave': case 'fan': case 'rend': {
         const f = Math.atan2(aim!.x - h.x, aim!.z - h.z);
         spot = { x: aim!.x, z: aim!.z };
-        wait(sk.delay, () => this.land(h, sk, this.within(h, sk.range).filter((m) => m === aim || Math.abs(turn(Math.atan2(m.x - h.x, m.z - h.z) - f)) <= sk.radius)));
+        wait(sk.delay, () => this.land(h, sk, this.within(h, h, sk.range).filter((m) => m === aim || Math.abs(turn(Math.atan2(m.x - h.x, m.z - h.z) - f)) <= sk.radius)));
         break;
       }
       case 'wave': case 'pierce': {
         const d = dist(h, aim!) || 1, ux = (aim!.x - h.x) / d, uz = (aim!.z - h.z) / d, from = { x: h.x, z: h.z };
         spot = { x: h.x + ux * sk.range, z: h.z + uz * sk.range };
-        wait(sk.delay, () => this.land(h, sk, this.sort(from, [...this.at.mobs.values()].filter((m) => {
+        wait(sk.delay, () => this.land(h, sk, this.sort(from, this.at.foes(h).filter((m) => {
           const dx = m.x - from.x, dz = m.z - from.z, along = dx * ux + dz * uz;
           return along > -m.radius && along < sk.range + m.radius && Math.abs(dx * uz - dz * ux) <= sk.radius + m.radius;
         }))));
@@ -151,57 +158,57 @@ export class Arts {
         wait(sk.delay, () => {
           const at = { x: aim!.x, z: aim!.z };
           this.land(h, sk, [aim!]);
-          this.land(h, sk, this.within(at, sk.radius).filter((m) => m !== aim), sk.mult / 2);
+          this.land(h, sk, this.within(h, at, sk.radius).filter((m) => m !== aim), sk.mult / 2);
         });
         break;
       case 'bolt': {
-        const chain = this.sort(aim!, this.within(aim!, sk.radius).filter((m) => m !== aim)).slice(0, 2);
+        const chain = this.sort(aim!, this.within(h, aim!, sk.radius).filter((m) => m !== aim)).slice(0, 2);
         targets.push(...chain.map((m) => m.id));
         wait(sk.delay, () => { this.land(h, sk, [aim!]); this.land(h, sk, chain, sk.mult / 2); });
         break;
       }
       case 'triple': {
-        const others = this.sort(h, this.within(aim!, sk.radius).filter((m) => m !== aim)).slice(0, 2);
+        const others = this.sort(h, this.within(h, aim!, sk.radius).filter((m) => m !== aim)).slice(0, 2);
         targets.push(...others.map((m) => m.id));
         while (targets.length < 3) targets.push(aim!.id);
-        wait(sk.delay, () => targets.forEach((id) => { const m = this.at.mobs.get(id); if (m) this.land(h, sk, [m]); }));
+        wait(sk.delay, () => targets.forEach((id) => { const m = this.at.foe(h, id); if (m) this.land(h, sk, [m]); }));
         break;
       }
       case 'flock': {
-        const near = [aim!, ...this.sort(h, this.within(aim!, sk.radius).filter((m) => m !== aim))].slice(0, 6);
+        const near = [aim!, ...this.sort(h, this.within(h, aim!, sk.radius).filter((m) => m !== aim))].slice(0, 6);
         targets.length = 0;
         for (let i = 0; i < 6; i++) targets.push(near[i % near.length].id);
         // A bird whose prey has already fallen turns to another.
-        targets.forEach((id, i) => wait(sk.delay + i * 70, () => { const m = this.at.mobs.get(id) ?? this.nearest(h, sk.range); if (m) this.land(h, sk, [m]); }));
+        targets.forEach((id, i) => wait(sk.delay + i * 70, () => { const m = this.at.foe(h, id) ?? this.nearest(h, h, sk.range); if (m) this.land(h, sk, [m]); }));
         break;
       }
-      case 'tempest': waves(4, 240, () => this.land(h, sk, this.within(h, sk.radius))); break;
+      case 'tempest': waves(4, 240, () => this.land(h, sk, this.within(h, h, sk.radius))); break;
       case 'vortex': {
         const at = (spot = { x: aim!.x, z: aim!.z });
-        waves(3, 450, () => this.land(h, sk, this.within(at, sk.radius), sk.mult, (m) => {
+        waves(3, 450, () => this.land(h, sk, this.within(h, at, sk.radius), sk.mult, (m) => {
           const d = dist(m, at);
-          if (!m.def.boss && d > 0.8) { m.x += ((at.x - m.x) / d) * 0.8; m.z += ((at.z - m.z) / d) * 0.8; resolve(this.at.zone(), m, m.radius); }
+          if (!m.steady && d > 0.8) { m.x += ((at.x - m.x) / d) * 0.8; m.z += ((at.z - m.z) / d) * 0.8; resolve(this.at.zone(), m, m.radius); }
         }));
         break;
       }
       case 'venom': {
         const at = (spot = { x: aim!.x, z: aim!.z }), per = Math.max(1, ((h.d.atkMin + h.d.atkMax) / 2) * (1 + h.d.dmgPct / 100) * POISON.each);
-        wait(sk.delay, () => this.land(h, sk, this.within(at, sk.radius), sk.mult, (m, now) => { m.poison = { by: h.id, per, left: POISON.ticks, next: now + 1000 }; }));
+        wait(sk.delay, () => this.land(h, sk, this.within(h, at, sk.radius), sk.mult, (m, now) => { m.poison = { by: h.id, per, left: POISON.ticks, next: now + 1000 }; }));
         break;
       }
       case 'meteor': case 'winter': {
         const at = (spot = { x: aim!.x, z: aim!.z });
-        wait(sk.delay, () => this.land(h, sk, this.within(at, sk.radius), sk.mult, sk.id === 'winter' ? slow(3000) : undefined));
+        wait(sk.delay, () => this.land(h, sk, this.within(h, at, sk.radius), sk.mult, sk.id === 'winter' ? slow(3000) : undefined));
         break;
       }
       case 'blizzard': case 'rain': {
         const at = (spot = { x: aim!.x, z: aim!.z }), ice = sk.id === 'blizzard';
-        waves(ice ? 5 : 4, ice ? 400 : 260, () => this.land(h, sk, this.within(at, sk.radius), sk.mult, ice ? slow(1500) : undefined));
+        waves(ice ? 5 : 4, ice ? 400 : 260, () => this.land(h, sk, this.within(h, at, sk.radius), sk.mult, ice ? slow(1500) : undefined));
         break;
       }
       case 'spirits':
-        waves(4, 380, () => this.land(h, sk, this.within(h, sk.radius).map((m) => ({ m, r: Math.random() })).sort((a, b) => a.r - b.r).slice(0, 6).map((x) => x.m)));
-        targets.push(...this.sort(h, this.within(h, sk.radius)).slice(0, 6).map((m) => m.id));
+        waves(4, 380, () => this.land(h, sk, this.within(h, h, sk.radius).map((m) => ({ m, r: Math.random() })).sort((a, b) => a.r - b.r).slice(0, 6).map((x) => x.m)));
+        targets.push(...this.sort(h, this.within(h, h, sk.radius)).slice(0, 6).map((m) => m.id));
         break;
     }
     tell(['skill', h.id, sk.id, spot.x, spot.z, targets]);
@@ -226,7 +233,7 @@ export class Arts {
 
   private sing(h: Hero, id: BuffId, sk: SkillDef, now: number) {
     this.at.tell(['skill', h.id, sk.id, h.x, h.z, []]);
-    for (const a of sk.radius ? this.at.heroes.values() : [h]) {
+    for (const a of sk.radius && !this.at.solo() ? this.at.heroes.values() : [h]) {
       if (a.dead || dist(a, h) > sk.radius) continue;
       if (id === 'heal') { this.give(a, id, (a.d.maxHp * sk.mult) / (BUFF_MS.heal / 1000), now); continue; }
       this.give(a, id, id === 'rage' || id === 'shield' ? sk.mult : buffPower(id, h.stats), now);
@@ -285,7 +292,7 @@ export class Arts {
     if (!m && !h.dead && now > b.thinkAt) {
       b.thinkAt = now + 300;
       // First what its master fights, then whatever has turned on either of them, then the nearest.
-      const own = this.at.mobs.get(h.target), near = this.sort(b, this.within(b, 7).filter((q) => dist(q, h) < 11));
+      const own = this.at.mobs.get(h.target), near = this.sort(b, [...this.at.mobs.values()].filter((q) => dist(b, q) - q.radius <= 7 && sees(zone, b, q) && dist(q, h) < 11));
       m = (own && dist(own, h) < 12 ? own : null) ?? near.find((q) => q.target === h.id || q.target === b.id) ?? near[0] ?? null;
     }
     b.target = m?.id ?? 0;
@@ -309,7 +316,7 @@ export class Arts {
 
   // ================================================================ poison
 
-  tickPoison(m: Mob, now: number) {
+  tickPoison(m: Foe, now: number) {
     const p = m.poison;
     if (!p || now < p.next) return;
     const h = this.at.heroes.get(p.by);
@@ -321,7 +328,7 @@ export class Arts {
   // ================================================================ Auto-Hunt
 
   /** Picks something off the bar, for a hero who hunts on their own. True when a skill was cast. */
-  choose(h: Hero, m: Mob, d: number, now: number): boolean {
+  choose(h: Hero, m: Foe, d: number, now: number): boolean {
     const ready = h.bar.map((id) => SKILLS[id]).filter((s) => s && h.can(s.id) && now >= (h.cd[s.id] ?? 0) && h.mp >= s.mana);
     if (now < h.nextCast || !ready.length) return false;
     const spare = h.d.maxMp * 0.1;

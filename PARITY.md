@@ -15,8 +15,8 @@ Done means built, tested and in `NOTES.md`. The slices are worked through in ord
 | Lands | Dungeon, Noria, Lost Tower, Atlans, Tarkan, Icarus | A crypt (the Barrowdeep), a forest home for rangers (Elmhallow), a tower of seven floors (the Wyrmgaol), a drowned city (Thalmere), a desert (Sunscar Wastes) and a sky realm that needs wings (the Firmament). Monsters up to level 376, six lords, gear for levels 110, 170, 240 and 310, and a travel list | Done |
 | Monsters | About sixty kinds, golden invasions, the Red Dragon, Kundun's helpers | Seventy-four kinds, sixteen of them gilded. Eight lords who mark the ground and call for help, the Crimson Warden, the Gilded Host over three lands at a time, a red wyrm that hunts from the air, and caskets to open | Done |
 | Chaos machine | Chaos weapons, first and second wings, fruits | The Rift Crucible: three rift weapons, two shared pairs of wings and a last pair for each class, four fruits, the Verdant Jewel and the Stormcrest Feather | Done |
-| Events | Devil Square, Blood Castle, Chaos Castle, with tickets from the chaos machine | The Crimson Spire, close to Devil Square | To do, next |
-| Companions | Guardian Angel, Imp, Uniria, Dinorant, the last one from the chaos machine | A looting Imp | To do |
+| Events | Devil Square, Blood Castle, Chaos Castle, with tickets from the chaos machine | The Crimson Spire, the Widow's Keep and the Grey Muster. The last two take a ticket from the Rift Crucible and are split by level | Done |
+| Companions | Guardian Angel, Imp, Uniria, Dinorant, the last one from the chaos machine | A looting Imp | To do, next |
 | Rivalry | Player killing and outlaws, duels, guilds, guild war, Arena | None | To do |
 | Market | Personal stores | None | To do |
 
@@ -39,4 +39,5 @@ Every slice brings its own look. These stand on their own:
 - [x] The same for the forest, the tower and the sky realm
 - [x] Effects for every new skill
 - [x] Wings of a different shape for each class, with light running through them from +7
+- [x] Halls of their own for the events: a keep in the rain, and a slab over a storm that breaks away
 - [ ] Mounts that carry their rider

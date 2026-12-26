@@ -104,7 +104,7 @@ export interface ItemBase {
   id: string;
   name: string;
   /** Lessons are the orbs and scrolls that teach a skill. Tokens are proof for a trial. Parts go into the crucible. */
-  kind: 'gear' | 'jewel' | 'lesson' | 'token' | 'casket' | 'part' | 'fruit';
+  kind: 'gear' | 'jewel' | 'lesson' | 'token' | 'casket' | 'part' | 'fruit' | 'ticket' | 'relic';
   /** Lessons: the skill they teach. */
   skill?: string;
   /** Fruit: the stat it feeds. */
@@ -218,6 +218,12 @@ add({ id: 'jewel_rift', name: 'Rift Jewel', kind: 'jewel', tier: 3, level: 1, pr
 add({ id: 'jewel_vital', name: 'Vital Jewel', kind: 'jewel', tier: 4, level: 1, price: 4000, color: '#ff4f86', size: [1, 1] });
 add({ id: 'jewel_verdant', name: 'Verdant Jewel', kind: 'jewel', tier: 5, level: 1, price: 9000, color: '#8ee04a', size: [1, 1] });
 add({ id: 'feather_storm', name: 'Stormcrest Feather', kind: 'part', tier: 1, level: 1, price: 60000, color: '#9ad8ff', size: [1, 2] });
+/** Two halves of each ticket, and the tickets. See events.ts. */
+for (const [id, name, color] of [['part_elegy', 'Torn Elegy', '#b8a8d8'], ['part_clasp', 'Bone Clasp', '#e8dcc0'], ['part_thread', 'Grey Thread', '#a8b4c0'], ['part_seal', "Captain's Seal", '#c8a058']] as const) add({ id, name, kind: 'part', tier: 1, level: 1, price: 2400, color, size: [1, 1] });
+add({ id: 'ticket_keep', name: 'Mourning Veil', kind: 'ticket', tier: 1, level: 15, price: 12000, color: '#a890e0', size: [1, 1] });
+add({ id: 'ticket_muster', name: 'Grey Tabard', kind: 'ticket', tier: 1, level: 15, price: 12000, color: '#b8c4d0', size: [1, 1] });
+/** Never in anyone's bag: whoever picks it up carries it in plain sight. */
+add({ id: 'dawnbrand', name: 'Dawnbrand', kind: 'relic', tier: 1, level: 1, price: 0, color: '#ffd98a', size: [1, 3] });
 const FRUIT: [id: string, name: string, stat: StatId, color: string][] = [
   ['fruit_str', 'Ironbark Fig', 'str', '#d8563a'], ['fruit_agi', 'Swiftleaf Plum', 'agi', '#6fd05a'], ['fruit_vit', 'Heartroot Apple', 'vit', '#f0b43c'], ['fruit_ene', 'Moonpith Pear', 'ene', '#7a9cff'],
 ];
@@ -349,12 +355,17 @@ export const ASTRAL_BY_SKU: Record<string, AstralItem> = Object.fromEntries(ASTR
 
 /** Spire monsters match the party's level. They fall faster than wild ones and hit harder, so waves are lost to danger and not to the clock. */
 export const SPIRE_MOB = { hp: 0.5, atk: 1.35 };
+/** Those who hold the Widow's Keep. They come in greater numbers, so each is a little weaker. */
+export const KEEP_MOB = { hp: 0.42, atk: 1.15 };
+
+/** Heroes against each other: how much of a blow gets through, how much harder a player hits than the muster's own dead, and the most that one blow takes from full health. */
+export const RIVAL = { scale: (level: number) => 0.11 / (1 + level / 300), bot: 0.8, most: 0.1 };
 
 export interface MobDef {
   id: string;
   name: string;
   model: 'skeleton' | 'goblin' | 'darkknight' | 'boss' | 'mane' | 'golem' | 'queen' | 'spider' | 'wraith' | 'finned' | 'naga' | 'hydra' | 'hound' | 'worm' | 'sunlord'
-    | 'thornling' | 'poacher' | 'treant' | 'magus' | 'brute' | 'fiend' | 'harpy' | 'drake' | 'roc';
+    | 'thornling' | 'poacher' | 'treant' | 'magus' | 'brute' | 'fiend' | 'harpy' | 'drake' | 'roc' | 'portcullis' | 'reliquary';
   level: number;
   scale: number;
   hpMult: number;
@@ -370,6 +381,10 @@ export interface MobDef {
   boss?: boolean;
   /** One of the Gilded Host, plated in gold from head to foot. `lead` is its captain. */
   gilt?: 'rank' | 'lead';
+  /** Has no legs and no arms: a door or a chest that has to be broken. */
+  still?: boolean;
+  /** How far its edge is from its middle, when that has nothing to do with its size. */
+  girth?: number;
   /** How much more it pays than others of its level, in experience and gold. */
   worth?: number;
   /** Whom a lord calls when the fight turns, and what it shouts. */
@@ -441,6 +456,13 @@ export const MOBS: Record<string, MobDef> = {
   vaerisyx: { id: 'vaerisyx', name: 'Vaerisyx the Storm Wyrm', model: 'drake', level: 392, scale: 2.2, hpMult: 12, atkMult: 1.4, speed: 3.9, range: 4.8, attackMs: 1800, aggro: 13, skin: 2, boss: true, calls: { mob: 'harrier', cry: ['Storm, bring me your daughters.', 'The sky is mine to the last cloud!'] } },
   // Comes on its own wings, over whichever land it likes. Its level is that of the land.
   scaurn: { id: 'scaurn', name: 'Scaurn the Red Raider', model: 'drake', level: 46, scale: 2, hpMult: 11, atkMult: 1.35, speed: 4, range: 4.4, attackMs: 1800, aggro: 16, skin: 3, boss: true },
+  // The Widow's Keep. Their level is that of the heroes who come.
+  halberdier: { id: 'halberdier', name: 'Oathless Halberdier', model: 'skeleton', level: 60, scale: 1.14, hpMult: 1, atkMult: 1, speed: 3.5, range: 2.3, attackMs: 1450, aggro: 40, skin: 3 },
+  bowman: { id: 'bowman', name: 'Oathless Bowman', model: 'poacher', level: 60, scale: 1.08, hpMult: 0.8, atkMult: 0.9, speed: 3.4, range: 7, attackMs: 1750, aggro: 40, skin: 1, bolt: '#cfd8ff' },
+  oathknight: { id: 'oathknight', name: 'Oathless Knight', model: 'darkknight', level: 60, scale: 1.24, hpMult: 1.3, atkMult: 1.1, speed: 3.7, range: 2.4, attackMs: 1450, aggro: 40, skin: 7 },
+  castellan: { id: 'castellan', name: 'The Castellan', model: 'boss', level: 60, scale: 1.75, hpMult: 6, atkMult: 1.2, speed: 3.5, range: 3.3, attackMs: 1700, aggro: 60, skin: 2, boss: true },
+  portcullis: { id: 'portcullis', name: 'The Gate', model: 'portcullis', level: 60, scale: 1, hpMult: 9, atkMult: 0, speed: 0, range: 0, attackMs: 9999, aggro: 0, skin: 0, still: true, girth: 2.1, worth: 2 },
+  reliquary: { id: 'reliquary', name: 'The Reliquary', model: 'reliquary', level: 60, scale: 1, hpMult: 8, atkMult: 0, speed: 0, range: 0, attackMs: 9999, aggro: 0, skin: 0, still: true, girth: 1.3, worth: 2 },
   crimson_warden: { id: 'crimson_warden', name: 'The Crimson Warden', model: 'boss', level: 60, scale: 1.9, hpMult: 7, atkMult: 1.25, speed: 3.3, range: 3.4, attackMs: 1800, aggro: 40, skin: 1, boss: true },
 };
 

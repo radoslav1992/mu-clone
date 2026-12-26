@@ -1,11 +1,11 @@
-import type { CharacterView, DealView, Me, PartyView, ServerConfig, Session, SpireView, UserView } from '../shared/protocol';
+import type { CharacterView, DealView, EventView, Me, PartyView, ServerConfig, Session, UserView } from '../shared/protocol';
 import { EQUIP_SLOTS, ITEMS } from '../shared/data';
 import { readOpts } from '../shared/options';
 import { knows, readBar, type BuffId } from '../shared/skills';
 import { isGrown } from '../shared/trials';
 import type { ZoneId } from '../shared/world';
 
-type Topic = 'me' | 'character' | 'user' | 'spire' | 'zone' | 'cooldown' | 'party' | 'deal' | 'people' | 'buffs';
+type Topic = 'me' | 'character' | 'user' | 'event' | 'zone' | 'cooldown' | 'party' | 'deal' | 'people' | 'buffs';
 
 const WEAPON = EQUIP_SLOTS.indexOf('weapon');
 
@@ -19,11 +19,16 @@ function remembered(): string[] {
 class Store {
   user: UserView | null = null;
   characters: Session['characters'] = [];
-  config: ServerConfig = { sandbox: false, spirePeriodMs: 600_000, spireOpenMs: 180_000, raidPeriodMs: 720_000, raidOpenMs: 360_000, now: Date.now() };
+  config: ServerConfig = {
+    sandbox: false,
+    hours: { spire: { periodMs: 600_000, openMs: 180_000, offsetMs: 0 }, keep: { periodMs: 1_200_000, openMs: 300_000, offsetMs: 300_000 }, muster: { periodMs: 1_200_000, openMs: 300_000, offsetMs: 900_000 } },
+    raidPeriodMs: 720_000, raidOpenMs: 360_000, now: Date.now(),
+  };
   character: CharacterView | null = null;
   me: Me | null = null;
   zone: ZoneId = 'haven';
-  spire: SpireView | null = null;
+  /** The timed event this hero is in the middle of. */
+  event: EventView | null = null;
   party: PartyView | null = null;
   /** The trade that is open, as the server last described it. */
   deal: DealView | null = null;

@@ -12,7 +12,7 @@ const iron: PartOpts = { c: DARK, metal: 0.95, layer: Skin.plate, ...o }, trim: 
 const light = (glow = 1): PartOpts => ({ c: GLOW, glow: glow * 0.62, layer: Skin.bone, ...o });
 
 /** A flat shape with a ground edge, drawn as (along the haft, out from it) and laid in the plane of the blade. */
-function ground(draw: (s: THREE.Shape) => void, hole: THREE.Path | null, thick: number, bevel: number) {
+export function ground(draw: (s: THREE.Shape) => void, hole: THREE.Path | null, thick: number, bevel: number) {
   const s = new THREE.Shape();
   draw(s);
   if (hole) s.holes.push(hole);

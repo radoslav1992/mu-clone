@@ -244,8 +244,8 @@ const KINDS = {
     mat: shader(`float n = texture2D(uNoise, vec2(vUv.x * 2.0, vUv.y * 0.6 - uTime * 2.2)).r;
       gl_FragColor = vec4((c * smoothstep(0.3, 0.8, n) * 1.2 + mix(c, vec3(1.0), 0.6) * pow(vFace, 3.0) * 1.1) * smoothstep(k * 1.3 - 0.35, k * 1.3 + 0.1, vUv.y) * (1.0 - k) * vFace, 1.0);`),
   },
-  orb: { geo: () => new THREE.SphereGeometry(0.5, 10, 8), mat: shader('gl_FragColor = vec4(mix(c, vec3(1.0), 0.55) * 3.2, 1.0);') },
-  arrow: { geo: () => new THREE.CylinderGeometry(0.012, 0.035, 1, 5).rotateX(Math.PI / 2), mat: shader('gl_FragColor = vec4(mix(c, vec3(1.0), 0.5) * 2.4, 1.0);') },
+  orb: { geo: () => new THREE.SphereGeometry(0.5, 10, 8), mat: shader('float f = clamp(vFace, 0.0, 1.0); gl_FragColor = vec4(c * pow(f, 1.6) * 0.7 + mix(c, vec3(1.0), 0.6) * pow(f, 12.0) * 1.2, 1.0);') },
+  arrow: { geo: () => new THREE.CylinderGeometry(0.012, 0.035, 1, 5).rotateX(Math.PI / 2), mat: shader('gl_FragColor = vec4(mix(c, vec3(1.0), 0.5 * vUv.y) * (0.25 + 1.5 * vUv.y * vUv.y), 1.0);') },
   bolt: { geo: () => boltGeometry(), mat: shader('float e = 1.0 - abs(vUv.x * 2.0 - 1.0); gl_FragColor = vec4((c * pow(e, 2.6) * 1.3 + mix(c, vec3(1.0), 0.7) * smoothstep(0.80, 0.94, e) * 4.0) * (1.0 - k), 1.0);') },
 };
 type Kind = keyof typeof KINDS;
@@ -592,8 +592,8 @@ export function dropMesh(kind: 'gold' | 'jewel' | 'gear', color: string, id = ''
     // The piece itself, dropped where its owner fell.
     const wings = id.startsWith('wings'), m = new THREE.Mesh(relicGeometry(wings ? 'armor_4' : id), cached(rare ? 'rare' : 'gear', () => { const r = rigMaterial(); if (rare) r.u.uRare.value.fill(1); return r.mat; }));
     m.castShadow = true;
-    const weapon = id.startsWith('weapon'), helm = id.startsWith('helmet'), feather = id.startsWith('feather'), small = /^(ring|pendant|orb|token|fruit)/.test(id), chest = id.startsWith('casket'), off = id.startsWith('offhand');
-    m.scale.setScalar(weapon ? 1.25 : feather ? 0.75 : small ? 0.34 : helm || /^(gloves|boots)/.test(id) ? 0.62 : 0.95);
+    const weapon = id.startsWith('weapon'), helm = id.startsWith('helmet'), feather = id.startsWith('feather'), small = /^(ring|pendant|orb|token|fruit|part|ticket)/.test(id), sword = id === 'dawnbrand', chest = id.startsWith('casket'), off = id.startsWith('offhand');
+    m.scale.setScalar(weapon ? 1.25 : sword ? 1.7 : feather ? 0.75 : small ? 0.34 : helm || /^(gloves|boots)/.test(id) ? 0.62 : 0.95);
     if (weapon) m.rotation.set(0, Math.random() * 6, id.includes('ranger') ? 0 : Math.PI / 2 - 0.08, 'YXZ'); else m.rotation.set(helm ? 0.35 : -Math.PI / 2 + 0.25, Math.random() * 6, helm ? 0.4 : 0, 'YXZ');
     if (weapon && id.includes('ranger')) m.rotation.x = Math.PI / 2;
     // Shields lie on their backs, face up.

@@ -8,7 +8,8 @@ import { optWorth, readOpts } from '../shared/options';
 import { BAR, SKILLS, knows, learned, rankSkill, readBar, uses } from '../shared/skills';
 import type { Appearance, CasketResult, CharacterSummary, CharacterView, Look, UserView } from '../shared/protocol';
 import { className, isGrown, proofs, trialOf } from '../shared/trials';
-import { ZONES, homeOf, isTown, isZone, type ZoneId } from '../shared/world';
+import { zoneIn } from '../shared/events';
+import { ZONES, homeOf, isTown, type ZoneId } from '../shared/world';
 import type { UserRow } from './auth';
 import { rollCasket } from './spoils';
 import type { Env } from './env';
@@ -20,7 +21,8 @@ export interface CharacterRow {
   str: number; agi: number; vit: number; ene: number; stat_points: number;
   hp: number; mp: number; gold: number; hp_potions: number; mp_potions: number;
   forge_charms: number; bag_rows: number; wing_skin: string | null; aura_skin: string | null; pet_active: number;
-  zone: ZoneId; x: number; z: number; session_nonce: string | null; kit: number;
+  /** The room, which `zoneOf` turns into a land. */
+  zone: string; x: number; z: number; session_nonce: string | null; kit: number;
   skills: string; bar: string;
   calling: ClassId | null; trial: number; boon: number; fruit: number;
 }
@@ -79,7 +81,7 @@ export async function characterView(env: Env, user: UserRow, id: string): Promis
   const c = await loadCharacter(env, user, id);
   const items = await loadItems(env.DB, id);
   const { user_id, session_nonce, hp, mp, x, z, kit, calling, ...rest } = c;
-  return { ...rest, bag_rows: bagRows(c), items };
+  return { ...rest, zone: zoneOf(c), bag_rows: bagRows(c), items };
 }
 
 export async function userView(env: Env, userId: string): Promise<UserView> {
@@ -120,7 +122,7 @@ export async function characterList(env: Env, userId: string): Promise<Character
   ]);
   const gear = equips.results as (ItemRow & { character_id: string })[];
   return (chars.results as unknown as CharacterRow[]).map(asHero).map((c) => ({
-    id: c.id, name: c.name, class: c.class, level: c.level, resets: c.resets, zone: c.zone,
+    id: c.id, name: c.name, class: c.class, level: c.level, resets: c.resets, zone: zoneOf(c),
     look: appearance(c, gearFrom(gear.filter((g) => g.character_id === c.id))),
   }));
 }
@@ -473,4 +475,5 @@ export async function setCosmetics(env: Env, c: CharacterRow, owned: string[], b
   await syncAfter(env, c);
 }
 
-export const zoneOf = (c: CharacterRow): ZoneId => (isZone(c.zone) ? c.zone : 'haven');
+/** The zone a character is in. The column holds the name of the room, which for some events is a zone and a bracket. */
+export const zoneOf = (c: CharacterRow): ZoneId => zoneIn(c.zone) ?? 'haven';

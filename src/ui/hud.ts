@@ -1,7 +1,9 @@
 import { expToNext } from '../../shared/formulas';
 import { BAR, BUFF_MS, SKILLS } from '../../shared/skills';
 import { RAID_NAME, raidAt, raidPlaces } from '../../shared/raids';
-import { ZONES, spireWindow } from '../../shared/world';
+import { EVENTS, EVENT_LIST, KEEP_STEPS, MUSTER_WARNING, eventWindow, isEvent } from '../../shared/events';
+import type { EventView } from '../../shared/protocol';
+import { ZONES } from '../../shared/world';
 import { audio } from '../audio';
 import type { Game, Interactable } from '../game';
 import { isTouch, store } from '../state';
@@ -28,7 +30,9 @@ export class Hud {
   private shards = h('span');
   private zone = h('b');
   private coords = h('span', { class: 'coords' });
-  private spire = h('div', { class: 'spire', role: 'status' });
+  /** Which timed event is open or due, and inside one how it goes. Outside it opens the window with all of them. */
+  private event = press(h('button', { class: 'spire', 'data-k': 'events' }, h('span', { role: 'status' })), () => { if (!isEvent(store.zone)) this.openEvents(); });
+  private openEvents = () => {};
   private raid = h('div', { class: 'spire raid', role: 'status' });
   /** The raid that was still to come when we last looked, so its arrival can be announced. */
   private coming = -1;
@@ -76,7 +80,7 @@ export class Hud {
     this.map = new MiniMap(game);
     this.root = h('div', { id: 'hud', hidden: true },
       this.map.sheet,
-      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, h('div', { class: 'place' }, this.zone, this.coords), h('div', { class: 'purse' }, img('gold'), this.gold)), this.buffs, this.spire, this.raid, isTouch && social.doors, social.mates, isTouch && social.chat),
+      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, h('div', { class: 'place' }, this.zone, this.coords), h('div', { class: 'purse' }, img('gold'), this.gold)), this.buffs, this.event, this.raid, isTouch && social.doors, social.mates, isTouch && social.chat),
       !isTouch && social.chat,
       h('nav', { class: 'top-right', 'aria-label': 'Windows' },
         press(h('button', { class: 'nav shards', 'aria-label': 'Astral shop', title: isTouch ? null : 'Astral shop (B)' }, img('shard'), this.shards), () => open('astral')), isTouch && doors, this.map.el),
@@ -90,7 +94,8 @@ export class Hud {
     store.on('me', () => this.vitals());
     store.on('cooldown', () => this.vitals());
     store.on('zone', () => { this.zone.textContent = ZONES[store.zone].name; this.tickSlow(); this.died(0); });
-    store.on('spire', () => this.tickSlow());
+    store.on('event', () => this.tickSlow());
+    this.openEvents = () => open('events');
     store.on('user', () => { this.shards.textContent = num(store.user?.shards ?? 0); });
     store.on('character', () => this.setSkills());
     store.on('buffs', () => this.setBuffs());
@@ -172,28 +177,37 @@ export class Hud {
   private tickSlow() {
     if (this.root.hidden) return;
     this.tickBuffs();
-    const now = store.serverNow(), s = store.spire;
-    let text = '';
-    let hot = false;
-    if (store.zone === 'spire' && s) {
-      const t = s.until ? clock(s.until - now) : '';
-      if (s.phase === 'lobby') text = `First wave in ${t}`;
-      else if (s.phase === 'wave') { text = `Wave ${s.wave} of ${s.waves}. ${s.left} left. ${t}`; hot = true; }
-      else if (s.phase === 'victory') text = `Victory. Leaving in ${t}`;
-      else if (s.phase === 'failed') text = `Defeated. Leaving in ${t}`;
-    } else if (store.zone === 'haven') {
-      const { spirePeriodMs, spireOpenMs } = store.config, w = spireWindow(now, spirePeriodMs, spireOpenMs);
-      hot = w.open;
-      text = w.open ? `Crimson Spire open, closes in ${clock(w.closesAt - now)}` : `Crimson Spire opens in ${clock(w.nextAt - now)}`;
+    const now = store.serverNow(), e = store.event, inside = isEvent(store.zone);
+    let text = '', hot = false;
+    if (inside && e?.id === store.zone) { [text, hot] = this.course(e, now); }
+    else if (!inside) {
+      // The hall that is open longest comes first, and otherwise the one that opens next.
+      const all = EVENT_LIST.map((d) => ({ d, w: eventWindow(now, store.config.hours[d.id]) })), open = all.filter((x) => x.w.open).sort((a, b) => b.w.closesAt - a.w.closesAt)[0], next = all.sort((a, b) => a.w.nextAt - b.w.nextAt)[0];
+      hot = !!open;
+      text = open ? `${open.d.name} is open, closes in ${clock(open.w.closesAt - now)}` : `${next.d.name} opens in ${clock(next.w.nextAt - now)}`;
     }
-    this.spire.hidden = !text;
-    if (this.spire.textContent !== text) this.spire.textContent = text;
-    this.spire.classList.toggle('hot', hot);
+    this.event.hidden = !text;
+    this.event.toggleAttribute('data-inside', inside);
+    if (this.event.firstElementChild!.textContent !== text) this.event.firstElementChild!.textContent = text;
+    this.event.classList.toggle('hot', hot);
     this.tickRaid(now);
   }
 
+  /** How the event the hero is in is going, and whether it is pressing. */
+  private course(e: EventView, now: number): [string, boolean] {
+    const t = e.until ? clock(e.until - now) : '';
+    if (e.phase === 'lobby') return [e.id === 'spire' ? `First wave in ${t}` : e.id === 'keep' ? `The bell rings in ${t}` : `The horn sounds in ${t}. ${e.left} of ${EVENTS.muster.seats} here`, false];
+    if (e.phase === 'won') return [e.id === 'muster' ? `${e.who} won. Leaving in ${t}` : `Victory. Leaving in ${t}`, false];
+    if (e.phase === 'lost') return [`Defeated. Leaving in ${t}`, false];
+    if (e.phase !== 'on') return ['', false];
+    if (e.id === 'spire') return [`Wave ${e.step} of ${e.steps}. ${e.left} left. ${t}`, true];
+    if (e.id === 'keep') return [`${{ bridge: `Clear the bridge: ${e.left} left`, gate: 'Break the gate', hall: `Clear the hall: ${e.left} left`, reliquary: 'Break the reliquary', carry: e.who ? `${e.who === this.game.self?.name ? 'Carry' : `${e.who} carries`} the Dawnbrand to the Widow` : 'Pick up the Dawnbrand' }[KEEP_STEPS[e.step - 1]]}. ${t}`, true];
+    const falls = e.next ? e.next[1] - now : 0;
+    return [falls > 0 ? `${e.left} standing. The edge falls in ${clock(falls)}` : `${e.left} standing. ${t}`, falls > 0 && falls < MUSTER_WARNING];
+  }
+
   private tickRaid(now: number) {
-    const { raidPeriodMs, raidOpenMs } = store.config, r = store.zone === 'spire' ? null : raidAt(now, raidPeriodMs, raidOpenMs);
+    const { raidPeriodMs, raidOpenMs } = store.config, r = isEvent(store.zone) ? null : raidAt(now, raidPeriodMs, raidOpenMs);
     let text = '';
     if (r) {
       const here = r.lands.includes(store.zone), left = here && r.open ? this.game.raiders : 0;

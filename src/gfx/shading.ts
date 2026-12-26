@@ -16,6 +16,8 @@ export const world = {
   uMaskExt: { value: 100 },
   /** 1 where snow lies on everything that faces the sky. */
   uSnow: { value: 0 },
+  /** How much wider than usual the window onto the hero is. */
+  uPeek: { value: 1 },
   /** 1 under water, where the light comes down in a moving net. */
   uSea: { value: 0 },
   /** Chest of the hero the camera follows. Leaves thin out in front of it. */
@@ -63,7 +65,7 @@ export function lit<T extends THREE.Material>(m: T, key: string, h: Hooks = {}):
       .replace('#include <common>', `#include <common>\n${h.vPars ?? ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${h.vBegin ?? ''}`)
       .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>\n${h.vNormal ?? ''}`);
-    let f = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D uBounce, uNoise;\nuniform float uBounceExt, uTime, uSnow, uSea;\n${h.fPars ?? ''}`);
+    let f = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D uBounce, uNoise;\nuniform float uBounceExt, uTime, uSnow, uSea, uPeek;\n${h.fPars ?? ''}`);
     const put = (chunk: string, code?: string) => { if (code !== undefined) f = f.replace(`#include <${chunk}>`, code); };
     put('map_fragment', h.map);
     put('roughnessmap_fragment', h.rough);
@@ -96,10 +98,10 @@ export function lit<T extends THREE.Material>(m: T, key: string, h: Hooks = {}):
   return m;
 }
 
-/** Opens a dithered window, `wide` metres across, in whatever stands between the camera and the hero. Needs `uHero`. */
+/** Opens a dithered window, `wide` metres across, in whatever stands between the camera and the hero. What lies flat on the floor hides nobody. Needs `uHero`. */
 export const peek = (wide: number) => `{ vec3 eye = uHero - cameraPosition; float along = dot(vWorldP - cameraPosition, eye) / dot(eye, eye);
-  if (along < 0.97) {
-    float off = length(vWorldP - cameraPosition - eye * along) / along; vec2 px = mod(floor(gl_FragCoord.xy), 4.0);
+  if (along < 0.97 && vWorldP.y > 0.12) {
+    float off = length(vWorldP - cameraPosition - eye * along) / along / uPeek; vec2 px = mod(floor(gl_FragCoord.xy), 4.0);
     if (off < ${wide.toFixed(1)} && fract(px.x * 0.75 + px.y * 0.3125 + 0.03) > smoothstep(${(wide * 0.43).toFixed(2)}, ${wide.toFixed(1)}, off) + 0.06) discard;
   } }`;
 export const PEEK = peek(2.1);
