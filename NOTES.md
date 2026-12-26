@@ -67,7 +67,7 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 - **Blink** goes to the pointer, or straight ahead on a touch screen, up to 9 paces. It passes over walls but never ends inside one, and it does not work in Haven.
 - **The called beast** is the kind of monster that suits the ranger's level. It follows, fights, draws attacks, and earns its master the experience and loot. It stays until it falls or its master leaves the area, and catches up at once if it is left far behind.
 - **Auto-Hunt** uses only what is on the bar, so the player decides what it spends mana on.
-- **Balance:** worked out for one enemy at a time, a full bar at level 80 does 1.5 to 2 times the damage of the three starting skills, and costs two to three times the mana. To answer that, monsters above level 30 have more health, up to 30% more from level 80. Heroes from about level 50 therefore level faster than before if they learn what they find, and slower if they do not.
+- **Balance:** worked out for one enemy at a time, a full bar at level 80 does 1.5 to 2 times the damage of the three starting skills, and costs two to three times the mana. To answer that, monsters above level 30 have more health, up to 30% more from level 80. The Spire is left out, because its waves run against the clock. Heroes from about level 50 therefore level faster than before if they learn what they find, and slower if they do not.
 - **Adventurer bots** carry two attacks and one or two songs. They neither make combos nor call beasts, and they leave alone what a player is fighting.
 
 ## Playing together

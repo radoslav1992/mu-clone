@@ -3,7 +3,7 @@ import {
   CLASSES, ITEMS, MAX_LEVEL, MOBS, POINTS_PER_LEVEL, POTION_COOLDOWN, POTION_HEAL, SPIRE_MOB, VIP_EXP, VIP_JEWEL, type ItemRow,
 } from '../shared/data';
 import { sizeOf } from '../shared/bag';
-import { expFactor, expToNext, mitigate } from '../shared/formulas';
+import { expFactor, expToNext, mitigate, toughness } from '../shared/formulas';
 import type { ClientMsg, GameEvent, ServerMsg, Spawn, SpireView, Update } from '../shared/protocol';
 import {
   LOOT_RADIUS, PET_LOOT_RADIUS, PORTAL_RADIUS, SPIRE_WAVES, ZONES, isZone, resolve, spireWindow, step, type Vec, type Zone, type ZoneId,
@@ -997,7 +997,7 @@ export class ZoneRoom extends DurableObject<Env> {
           const { mob, level } = s.queue.shift()!;
           const a = Math.random() * Math.PI * 2;
           const m = this.spawnMob(mob, level, Math.cos(a) * 21.5, Math.sin(a) * 21.5, -1);
-          m.st = { ...m.st, hp: Math.round(m.st.hp * SPIRE_MOB.hp), atkMin: m.st.atkMin * SPIRE_MOB.atk, atkMax: m.st.atkMax * SPIRE_MOB.atk };
+          m.st = { ...m.st, hp: Math.round((m.st.hp * SPIRE_MOB.hp) / toughness(m.level)), atkMin: m.st.atkMin * SPIRE_MOB.atk, atkMax: m.st.atkMax * SPIRE_MOB.atk };
           m.hp = m.st.hp;
         }
         const left = this.mobs.size + s.queue.length;

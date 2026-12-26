@@ -120,14 +120,15 @@ export function derive(cls: ClassId, level: number, stats: Stats, gear: Gear): D
 
 export interface MobStats { hp: number; atkMin: number; atkMax: number; def: number; exp: number; gold: number }
 
+/** By level 30 most heroes have learned something, and by 80 they fight with a full bar. Monsters of the wilds answer with more health. */
+export const toughness = (level: number) => 1 + 0.3 * Math.min(1, Math.max(0, (level - 30) / 50));
+
 export function mobStats(def: MobDef, level = def.level): MobStats {
   // Heroes wear five pieces of armour now, so blows from deeper in the wilds land a little harder.
   const atk = (4 + 1.15 * level + 0.011 * level * level) * def.atkMult * (1 + Math.min(0.2, level / 400));
-  // By level 30 most heroes have learned something, and by 80 they fight with a full bar.
-  const tough = 1 + 0.3 * Math.min(1, Math.max(0, (level - 30) / 50));
   const exp = 10 + level * 6 + level * level * 0.45;
   return {
-    hp: Math.round((20 + 10 * level + 0.6 * level * level) * def.hpMult * tough),
+    hp: Math.round((20 + 10 * level + 0.6 * level * level) * def.hpMult * toughness(level)),
     atkMin: Math.round(atk * 0.8),
     atkMax: Math.round(atk * 1.2),
     def: Math.round(2 + 0.9 * level + 0.003 * level * level),
