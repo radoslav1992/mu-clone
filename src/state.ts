@@ -1,7 +1,8 @@
 import type { CharacterView, DealView, Me, PartyView, ServerConfig, Session, SpireView, UserView } from '../shared/protocol';
-import { EQUIP_SLOTS } from '../shared/data';
+import { EQUIP_SLOTS, ITEMS } from '../shared/data';
 import { readOpts } from '../shared/options';
 import { knows, readBar, type BuffId } from '../shared/skills';
+import { isGrown } from '../shared/trials';
 import type { ZoneId } from '../shared/world';
 
 type Topic = 'me' | 'character' | 'user' | 'spire' | 'zone' | 'cooldown' | 'party' | 'deal' | 'people' | 'buffs';
@@ -48,9 +49,9 @@ class Store {
   }
   /** The skills on the bar, five places long, with '' for an empty one. */
   get bar() { const c = this.character; return c ? readBar(c.bar, c.class) : []; }
-  /** Whether the weapon in hand carries a skill. */
-  get armed() { return readOpts(this.character?.items.find((i) => i.location === 'equip' && i.slot === WEAPON)?.opts).skill; }
-  can(id: string) { const c = this.character; return !!c && knows(c.class, c.skills, this.armed, id); }
+  /** Whose weapon is in hand, if it carries a skill. */
+  get armed() { const w = this.character?.items.find((i) => i.location === 'equip' && i.slot === WEAPON); return (w && readOpts(w.opts).skill && ITEMS[w.base_id].cls) || null; }
+  can(id: string) { const c = this.character; return !!c && knows(c.class, id, { skills: c.skills, armed: this.armed, grown: isGrown(c.class, c.trial) }); }
   serverNow() { return Date.now() + this.skew; }
 
   setSession(s: Session | (Omit<Session, 'user'> & { user: null })) {

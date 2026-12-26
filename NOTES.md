@@ -23,8 +23,8 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 
 ## Game rules I chose
 
-- **Levels:** the maximum is 100, with 5 stat points per level. In simulation, a solo hero on Auto-Hunt who always hunts at a suitable camp gets there in about 8 hours. That run assumes gear is upgraded along the way and potions never run out.
-- **Ascend:** returns the hero to level 1 with base stats and grants 120 bonus points for each reset so far. All gear is kept and can still be worn, whatever its level requirement.
+- **Levels:** the maximum is 400, with 5 stat points per level. Level 100 is where a hero may ascend. In simulation, a solo hero on Auto-Hunt who always hunts at a suitable camp gets there in about 8 hours. That run assumes gear is upgraded along the way and potions never run out.
+- **Ascend:** from level 100 on, returns the hero to level 1 with base stats. Each ascension leaves 120 stat points for good, and 2 more for every level above 100, so 720 at level 400. All gear, skills, trials and the second class are kept, and gear can still be worn, whatever its level requirement.
 - **Forge:** +1 to +6 always succeed. The chances for +7 to +11 are 75%, 65%, 55%, 45% and 35%. A failure costs 1 to 4 levels, and at +10 and +11 it can also destroy the item. A Forge Charm is used up only when an attempt fails, and then the item is untouched.
 - **Room in the bag:** a piece covers a block of squares, as in the classics. Jewels, rings and pendants take 1 square, books and quivers 1×2, helmets, gloves, trousers, boots and shields 2×2, armor 2×3, swords and staffs 1×3 up to 2×4, bows 2×3 or 2×4, and wings 3×2 or 4×2. The bag is 8 squares wide and 8 rows deep, and the vault has 15 rows.
 - **Moving pieces:** a piece can trade places with one other piece. If it would cover two or more, the move is refused. The client and the server work this out with the same code (`shared/bag.ts`), so the green or red outline under a dragged piece matches what the server will do.
@@ -54,9 +54,26 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 - **Heroes from before** get gloves, trousers and boots of the tier of the armor they wear, once, the next time their list of heroes is read (`kit` in `characters`).
 - **How options are stored:** a short string on the item, such as `La2x5` (`shared/options.ts`). Two pieces are the same exactly when their strings are, which keeps the checks in trades and drops simple.
 
+## Growth
+
+- **Beyond 100:** a hero can ascend at level 100 or go on to 400. Reaching level 150 takes about 3 times all the experience up to level 100, and level 400 about 100 times. The strongest monsters are at level 92 for now, so the least a kill can pay was raised from 10% to 30% of its experience. Lands for higher levels are the next slice.
+- **Sister Averil** stands by the bell shrine in the south-east of Haven and sets three trials. Each asks for a level, gold and proof, and leaves stat points that outlast every ascension.
+
+| Trial | Level | Proof | Gold | Reward |
+| --- | --- | --- | --- | --- |
+| The sealed writ | 80 | Sealed Writ | 20,000 | 10 points |
+| What was broken | 100 | Broken Oathblade, Cracked Soulglass or Frozen Moontear | 60,000 | 40 points, the second class and its skill |
+| Two crowns | 150 | Shard of the Ashen Crown and Heart of the Pale Queen | 150,000 | 50 points, and 6 points a level instead of 5 |
+
+- **Proof** drops only for a hero who is on that trial and has its level. Everyone who helped with the kill has their own chance, and so do party members close by. Writs come from monsters of level 65 and up (5%), the class keepsakes from level 70 and up (3%), and the crown and the heart always from Morgrath and Ysmira. It is an ordinary item that takes one square and can be traded.
+- **Second classes:** Iron Warlord, Astral Magister and Moon Warden. Each has a look that others can see (war cloak and fur, a small orrery, a moon and feathers) and one strong skill: Warlord's Tempest, Dying Star and Silver Flock. The four turns of the Tempest count as one step of a combo.
+- **Riftblade:** a fourth class, for accounts with a hero who has reached level 100 or has ascended. It gains 7 points a level, starts with 26 in every stat, uses the weapons and off-hands of knights and warlocks, and learns some of their skills. Its attack grows with strength while it holds a sword and with energy while it holds a staff. It wears no helmet, so its armour set is the other four pieces. It has no trials.
+- **Five heroes** for each account instead of three.
+- **Crimson Spire above level 100:** its monsters gain one level for every four of the party's, because gear stops at tier 5.
+
 ## Skills
 
-- **Ten for each class:** three from the start, six learned from orbs (knights and rangers) or scrolls (warlocks), and one that comes with the weapon. They are listed with their numbers in `shared/skills.ts`, which the client and the server both read.
+- **Ten for each of the first three classes:** three from the start, six learned from orbs (knights and rangers) or scrolls (warlocks), and one that comes with the weapon. The second class adds an eleventh. The Riftblade has two of its own and borrows the rest (see Growth). They are listed with their numbers in `shared/skills.ts`, which the client and the server both read.
 - **Learning** uses up the orb or scroll. Mirelle sells the ones up to level 32. The rest are found: 1.2% of kills and 60% of zone bosses leave one, more often than not for the hero it belongs to.
 - **Weapon skills:** 35% of the weapons that drop carry the skill of their class, and exalted ones always do. It can be cast only while that weapon is worn.
 - **The bar** has five places and is saved with the hero. A new skill takes the first free place. The skills page opens with `K`, by right-clicking a place, or by pressing an empty one.
@@ -126,6 +143,7 @@ Everything is still made in code at start-up. No model, texture or picture file 
 
 - `vaelmoor-db` was created in Eastern Europe (`EEUR`) and holds the schema from `0001_init.sql`. The migration is recorded in `d1_migrations`, so `npm run db:migrate:remote` will not apply it twice.
 - `0002_gear.sql` adds the options of items and the `kit` mark on heroes. It only adds columns, so the release before it keeps working on the new schema. The other way round does not work: **apply it before this version goes live**, or no hero can be loaded.
+- `0004_growth.sql` adds the calling, the trials passed and the lasting points of a hero (`calling`, `trial`, `boon`). It only adds columns too, and the same rule holds: **apply it before this version goes live**. `class` was created with a list of three classes, and changing that list would mean rebuilding a table that others refer to. So a Riftblade is stored as a knight with `calling = 'riftblade'`, and `asHero` in `worker/characters.ts` puts the right class back on every row it reads.
 - `0003_skills.sql` adds the learned skills and the bar to heroes. It only adds columns too, and the same rule holds: **apply it before this version goes live**. Heroes from before start with the three skills they had, in the same places.
 - Pieces that take several squares needed no migration. `slot` now means the top-left square, and `bag_rows` still counts from 4, with 4 more rows added in code (`BAG_EXTRA_ROWS`).
 - Bags filled before pieces had sizes are packed again the first time they are read. If everything no longer fits, the rest goes into shaded rows below the bag. Those pieces can be worn, sold, stored or moved up, and nothing is deleted.

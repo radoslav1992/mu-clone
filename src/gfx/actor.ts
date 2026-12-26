@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ASTRAL_BY_SKU, MOBS, type ClassId, type MobDef } from '../../shared/data';
+import { ASTRAL_BY_SKU, CLASSES, MOBS, type ClassId, type MobDef } from '../../shared/data';
 import { F, type Appearance, type HeroSpawn, type MobSpawn, type Spawn } from '../../shared/protocol';
 import { shieldBubble, sigil, type Particles } from './fx';
 import { heroGeometry, mobGeometry } from './models';
@@ -143,11 +143,14 @@ export class Actor {
   hit() { this.flash = 1; this.hurtAt = performance.now(); }
   die() { if (this.dying < 0) this.dying = 0; }
 
+  /** The kind of weapon in hand, which decides how a hero stands. */
+  get arms() { return this.cls && (this.hero!.a.wc ?? CLASSES[this.cls].arms[0]); }
+
   /** World position of a point between the grip and the tip of the weapon. */
   weaponPoint(t: number, out = new THREE.Vector3()) {
     const bow = this.cls === 'ranger';
     const b = this.rig.bones[bow ? B.off : B.main];
-    return b.localToWorld(bow ? out.set(0, 0.05, (t - 0.5) * 1.4) : out.set(0, 0, 0.15 + t * (this.cls === 'warlock' ? 1.05 : 1.5)));
+    return b.localToWorld(bow ? out.set(0, 0.05, (t - 0.5) * 1.4) : out.set(0, 0, 0.15 + t * (this.arms === 'warlock' ? 1.05 : 1.5)));
   }
 
   /** `driven` actors have their position written directly by the local prediction. */
@@ -209,14 +212,14 @@ export class Actor {
 
     // Resting arms depend on what they hold.
     let aRx: number, fRx: number, aLx: number, fLx: number, aRz = -0.08, aLz = 0.08;
-    if (this.cls === 'warlock') { aRx = -0.42; fRx = -1.02; aLx = -0.1; fLx = -0.35; aRz = -0.16; }
+    if (this.arms === 'warlock') { aRx = -0.42; fRx = -1.02; aLx = -0.1; fLx = -0.35; aRz = -0.16; }
     else if (this.cls === 'ranger') { aRx = 0.08; fRx = -0.4; aLx = -0.42; fLx = -0.72; }
-    else if (this.cls === 'knight') { aRx = -0.12; fRx = -0.98; aLx = 0; fLx = -0.45; aRz = -0.12; aLz = 0.13; }
+    else if (this.arms === 'knight') { aRx = -0.12; fRx = -0.98; aLx = 0; fLx = -0.45; aRz = -0.12; aLz = 0.13; }
     else if (m === 'boss' || m === 'darkknight') { aRx = -0.2; fRx = -0.7; aLx = -0.1; fLx = -0.6; aRz = -0.2; aLz = 0.2; }
     else if (m === 'queen') { aRx = -0.4; fRx = -0.98; aLx = -0.12; fLx = -0.5; aRz = -0.2; aLz = 0.22; }
     else if (m === 'mane' || m === 'golem') { aRx = -0.12; fRx = -0.42; aLx = -0.02; fLx = -0.5; aRz = -0.14; aLz = 0.16; }
     else { aRx = -0.3; fRx = -0.75; aLx = -0.35; fLx = -0.6; aRz = -0.13; aLz = 0.13; }
-    const grip = this.cls === 'warlock' ? 0.35 : 1;
+    const grip = this.arms === 'warlock' ? 0.35 : 1;
     aRx += s * 0.42 * w * grip + idle * 0.03;
     aLx += -s * 0.62 * w - idle * 0.03;
 

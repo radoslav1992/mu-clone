@@ -1,11 +1,15 @@
 // Game rules shared by the Worker (authority) and the client (display and prediction).
 
-import { LESSONS, LESSON_SHOP_LEVEL, lessonId } from './skills';
+import { LESSONS, LESSON_SHOP_LEVEL, lessonId, uses } from './skills';
 
-export const MAX_LEVEL = 100;
-export const POINTS_PER_LEVEL = 5;
+export const MAX_LEVEL = 400;
+/** From this level on a hero may ascend. Going on instead makes the next ascension worth more. */
+export const ASCEND_LEVEL = 100;
+/** Stat points every ascension leaves behind for good. */
 export const ASCEND_BONUS_POINTS = 120;
-export const MAX_CHARACTERS = 3;
+/** What an ascension is worth on top of that, for each level above the lowest. */
+export const ascendExtra = (level: number) => 2 * Math.max(0, Math.min(level, MAX_LEVEL) - ASCEND_LEVEL);
+export const MAX_CHARACTERS = 5;
 export const BAG_COLS = 8;
 export const BAG_MAX_ROWS = 12;
 /** Rows every bag has on top of the `bag_rows` column. The column starts at 4, from when each piece took a single square. */
@@ -16,16 +20,27 @@ export const MAX_POTIONS = 999;
 
 // ---------------------------------------------------------------- classes
 
-export type ClassId = 'knight' | 'warlock' | 'ranger';
+/** The classes that have weapons of their own. */
+export type ArmsId = 'knight' | 'warlock' | 'ranger';
+export type ClassId = ArmsId | 'riftblade';
 export type StatId = 'str' | 'agi' | 'vit' | 'ene';
 export type Stats = Record<StatId, number>;
 
 export interface ClassDef {
   id: ClassId;
   name: string;
+  /** What the class is called after the second trial. See trials.ts. */
+  grown?: string;
   blurb: string;
   base: Stats;
+  /** Stat points for each level. */
+  points: number;
+  /** The stat that drives its attack. A weapon from another class brings its own. */
   primary: StatId;
+  /** Whose weapons and off-hands it can use. */
+  arms: ArmsId[];
+  /** Goes without a helmet. */
+  bare?: boolean;
   hp: number;
   hpPerLevel: number;
   hpPerVit: number;
@@ -39,27 +54,39 @@ export interface ClassDef {
 
 export const CLASSES: Record<ClassId, ClassDef> = {
   knight: {
-    id: 'knight', name: 'Iron Knight',
+    id: 'knight', name: 'Iron Knight', grown: 'Iron Warlord', points: 5, arms: ['knight'],
     blurb: 'Plate and greatsword. Stands in the middle of the pack and swings.',
     base: { str: 28, agi: 20, vit: 25, ene: 10 }, primary: 'str',
     hp: 60, hpPerLevel: 5, hpPerVit: 3, mp: 25, mpPerLevel: 1, mpPerEne: 1,
     range: 2.3, attackMs: 850, speed: 6.2,
   },
   warlock: {
-    id: 'warlock', name: 'Arcane Warlock',
+    id: 'warlock', name: 'Arcane Warlock', grown: 'Astral Magister', points: 5, arms: ['warlock'],
     blurb: 'Fragile and far away. Burns whole camps with vortex and lightning.',
     base: { str: 15, agi: 18, vit: 16, ene: 32 }, primary: 'ene',
     hp: 45, hpPerLevel: 3, hpPerVit: 2, mp: 45, mpPerLevel: 2, mpPerEne: 2,
     range: 9, attackMs: 1000, speed: 6,
   },
   ranger: {
-    id: 'ranger', name: 'Sylvan Ranger',
+    id: 'ranger', name: 'Sylvan Ranger', grown: 'Moon Warden', points: 5, arms: ['ranger'],
     blurb: 'Quick bow, long reach, and a healing song for the party.',
     base: { str: 18, agi: 30, vit: 18, ene: 16 }, primary: 'agi',
     hp: 50, hpPerLevel: 4, hpPerVit: 2, mp: 35, mpPerLevel: 1, mpPerEne: 2,
     range: 9.5, attackMs: 800, speed: 6.6,
   },
+  riftblade: {
+    id: 'riftblade', name: 'Riftblade', points: 7, arms: ['knight', 'warlock'], bare: true,
+    blurb: 'Sword or staff, steel or fire. Grows by 7 points a level and wears no helmet.',
+    base: { str: 26, agi: 26, vit: 26, ene: 26 }, primary: 'str',
+    hp: 55, hpPerLevel: 4, hpPerVit: 2, mp: 40, mpPerLevel: 1, mpPerEne: 2,
+    range: 2.3, attackMs: 820, speed: 6.4,
+  },
 };
+export const ARMS: ArmsId[] = ['knight', 'warlock', 'ranger'];
+/** A Riftblade answers only to accounts that already have a hero of this level, or one who has ascended. */
+export const RIFTBLADE_LEVEL = 100;
+/** Up close with a blade, or from afar. */
+export const isMelee = (cls: ClassId) => CLASSES[cls].range < 5;
 
 export const POTION_COOLDOWN = 1500;
 export const POTION_HEAL = 0.4;
@@ -76,12 +103,12 @@ export type JewelId = 'jewel_ember' | 'jewel_umbral' | 'jewel_rift' | 'jewel_vit
 export interface ItemBase {
   id: string;
   name: string;
-  /** Lessons are the orbs and scrolls that teach a skill. */
-  kind: 'gear' | 'jewel' | 'lesson';
+  /** Lessons are the orbs and scrolls that teach a skill. Tokens are proof for a trial. */
+  kind: 'gear' | 'jewel' | 'lesson' | 'token';
   /** Lessons: the skill they teach. */
   skill?: string;
   slot?: EquipSlot;
-  cls?: ClassId;
+  cls?: ArmsId;
   tier: number;
   level: number;
   atkMin?: number;
@@ -117,23 +144,23 @@ const BOOT_DEF = [2, 6, 12, 19, 30];
 const SHIELD_DEF = [4, 10, 18, 30, 46], SHIELD_BLOCK = [6, 8, 10, 12, 15];
 const OFF_ATK: [number, number][] = [[2, 3], [5, 8], [10, 14], [17, 24], [27, 37]], TOME_MP = [5, 8, 11, 14, 18], QUIVER_SPD = [3, 4, 5, 6, 8];
 
-const WEAPONS: Record<ClassId, string[]> = {
+const WEAPONS: Record<ArmsId, string[]> = {
   knight: ['Rusted Cleaver', 'Gravewarden Blade', 'Cinderbrand', 'Dreadfang Greatsword', 'Worldsplitter'],
   warlock: ['Crooked Branch', 'Whisperwood Staff', 'Emberglass Staff', 'Voidcaller', 'Starless Scepter'],
   ranger: ["Hunter's Shortbow", 'Thornwood Bow', 'Ashwing Recurve', 'Nightstalker Longbow', 'Moonpiercer'],
 };
 /** Better weapons are longer, so a good find also costs more room. */
-const WEAPON_SIZE: Record<ClassId, [number, number][]> = {
+const WEAPON_SIZE: Record<ArmsId, [number, number][]> = {
   knight: [[1, 3], [1, 3], [1, 4], [1, 4], [2, 4]],
   warlock: [[1, 3], [1, 4], [1, 4], [1, 4], [2, 4]],
   ranger: [[2, 3], [2, 3], [2, 3], [2, 4], [2, 4]],
 };
-const OFFHANDS: Record<ClassId, string[]> = {
+const OFFHANDS: Record<ArmsId, string[]> = {
   knight: ['Splintered Buckler', 'Bonesteel Kite', 'Cinderplate Shield', 'Dreadsteel Bulwark', 'Wyrmscar Aegis'],
   warlock: ['Frayed Primer', 'Whisperwood Codex', 'Emberglass Grimoire', 'Voidbound Tome', 'Starless Testament'],
   ranger: ['Hide Quiver', 'Thornwood Quiver', 'Ashwing Quiver', 'Nightstalker Quiver', 'Moonpiercer Quiver'],
 };
-const OFFHAND_SIZE: Record<ClassId, [number, number]> = { knight: [2, 2], warlock: [1, 2], ranger: [1, 2] };
+const OFFHAND_SIZE: Record<ArmsId, [number, number]> = { knight: [2, 2], warlock: [1, 2], ranger: [1, 2] };
 const HELMETS = ['Worn Cap', 'Bonesteel Helm', 'Cinderplate Helm', 'Dreadsteel Helm', 'Wyrmscar Helm'];
 const ARMORS = ['Worn Jerkin', 'Bonesteel Cuirass', 'Cinderplate Armor', 'Dreadsteel Armor', 'Wyrmscar Armor'];
 const GLOVES = ['Worn Gloves', 'Bonesteel Gauntlets', 'Cinderplate Gauntlets', 'Dreadsteel Gauntlets', 'Wyrmscar Gauntlets'];
@@ -152,7 +179,7 @@ for (let t = 0; t < 5; t++) {
   add({ id: `gloves_${t + 1}`, name: GLOVES[t], slot: 'gloves', def: GLOVE_DEF[t], size: [2, 2], ...common, price: Math.round(common.price * 0.7) });
   add({ id: `pants_${t + 1}`, name: PANTS[t], slot: 'pants', def: PANTS_DEF[t], size: [2, 2], ...common, price: Math.round(common.price * 0.9) });
   add({ id: `boots_${t + 1}`, name: BOOTS[t], slot: 'boots', def: BOOT_DEF[t], size: [2, 2], ...common, price: Math.round(common.price * 0.7) });
-  for (const cls of Object.keys(WEAPONS) as ClassId[]) {
+  for (const cls of ARMS) {
     add({
       id: `offhand_${cls}_${t + 1}`, name: OFFHANDS[cls][t], slot: 'offhand', cls, size: OFFHAND_SIZE[cls], ...common, price: Math.round(common.price * 0.8),
       ...(cls === 'knight' ? { def: SHIELD_DEF[t], block: SHIELD_BLOCK[t] } : { atkMin: OFF_ATK[t][0], atkMax: OFF_ATK[t][1], ...(cls === 'warlock' ? { mpPct: TOME_MP[t] } : { spdPct: QUIVER_SPD[t] }) }),
@@ -174,11 +201,23 @@ add({ id: 'jewel_umbral', name: 'Umbral Jewel', kind: 'jewel', tier: 2, level: 1
 add({ id: 'jewel_rift', name: 'Rift Jewel', kind: 'jewel', tier: 3, level: 1, price: 6000, color: '#2ee6c8', size: [1, 1] });
 add({ id: 'jewel_vital', name: 'Vital Jewel', kind: 'jewel', tier: 4, level: 1, price: 4000, color: '#ff4f86', size: [1, 1] });
 
+/** What the trials ask for. Each lies on the ground only for heroes who still need it. */
+const TOKENS: [id: string, name: string, color: string, cls?: ArmsId][] = [
+  ['token_writ', 'Sealed Writ', '#e0b060'], ['token_knight', 'Broken Oathblade', '#ff9a5a', 'knight'], ['token_warlock', 'Cracked Soulglass', '#b48aff', 'warlock'],
+  ['token_ranger', 'Frozen Moontear', '#9ae6ff', 'ranger'], ['token_crown', 'Shard of the Ashen Crown', '#ff7a3a'], ['token_heart', 'Heart of the Pale Queen', '#8fe0ff'],
+];
+for (const [id, name, color, cls] of TOKENS) add({ id, name, kind: 'token', tier: 1, level: 1, price: 400, color, cls, size: [1, 1] });
+
 for (const s of LESSONS) add({
-  id: lessonId(s.id), name: `${s.cls === 'warlock' ? 'Scroll' : 'Orb'} of ${s.name}`, kind: 'lesson', skill: s.id, cls: s.cls, tier: 1 + Math.floor(s.level / 20), level: s.level,
+  id: lessonId(s.id), name: `${s.cls === 'warlock' ? 'Scroll' : 'Orb'} of ${s.name}`, kind: 'lesson', skill: s.id, cls: s.cls as ArmsId, tier: 1 + Math.floor(s.level / 20), level: s.level,
   price: 400 + Math.round((s.level * s.level * 14) / 100) * 100, color: s.color, size: s.cls === 'warlock' ? [1, 2] : [1, 1],
 });
 
+/** Whether heroes of a class can put an item to use at all. */
+export const suits = (cls: ClassId, b: ItemBase) => (b.kind === 'lesson' ? uses(cls, b.skill!) : !(b.slot === 'helmet' && CLASSES[cls].bare) && (!b.cls || CLASSES[cls].arms.includes(b.cls)));
+const article = (s: string) => `${/^[AEIOU]/.test(s) ? 'an' : 'a'} ${s}`;
+/** The classes an item is for, as in "an Iron Knight or a Riftblade". */
+export const usersOf = (b: ItemBase) => (Object.keys(CLASSES) as ClassId[]).filter((c) => suits(c, b)).map((c) => article(CLASSES[c].name)).join(' or ');
 /** Pieces with an upgrade level. */
 export const canTemper = (id: string) => ITEMS[id].kind === 'gear' && !ITEMS[id].plain;
 export const isJewel = (id: string): id is JewelId => ITEMS[id]?.kind === 'jewel';
@@ -243,12 +282,12 @@ export function goldShop(cls: ClassId): GoldOffer[] {
     { sku: 'mp10', name: 'Mana Potion', text: 'Ten draughts. Each restores 40% mana.', price: 150, potions: 'mp', qty: 10 },
   ];
   for (const t of [1, 2, 3]) {
-    for (const id of [`weapon_${cls}_${t}`, `offhand_${cls}_${t}`, ...['helmet', 'armor', 'gloves', 'pants', 'boots'].map((k) => `${k}_${t}`)]) {
+    for (const id of [...CLASSES[cls].arms.flatMap((a) => [`weapon_${a}_${t}`, `offhand_${a}_${t}`]), ...['helmet', 'armor', 'gloves', 'pants', 'boots'].map((k) => `${k}_${t}`)]) {
       const b = ITEMS[id];
-      out.push({ sku: id, name: b.name, text: `Requires level ${b.level}.`, price: b.price, item: id, qty: 1 });
+      if (suits(cls, b)) out.push({ sku: id, name: b.name, text: `Requires level ${b.level}.`, price: b.price, item: id, qty: 1 });
     }
   }
-  for (const b of Object.values(ITEMS)) if (b.cls === cls && isSold(b)) out.push({ sku: b.id, name: b.name, text: `Requires level ${b.level}.`, price: b.price, item: b.id, qty: 1 });
+  for (const b of Object.values(ITEMS)) if (isSold(b) && suits(cls, b)) out.push({ sku: b.id, name: b.name, text: `Requires level ${b.level}.`, price: b.price, item: b.id, qty: 1 });
   return out;
 }
 

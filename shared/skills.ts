@@ -1,8 +1,8 @@
-import type { ClassId } from './data';
+import type { ArmsId, ClassId } from './data';
 
 /**
- * Every skill in the game. A hero is born with three, learns six from orbs and scrolls, and borrows one
- * from a weapon that carries it. Five at a time go on the bar.
+ * Every skill in the game. A hero is born with three, learns six from orbs and scrolls, borrows one from
+ * a weapon that carries it, and is given one more with the second class. Five at a time go on the bar.
  */
 export type SkillKind = 'self-aoe' | 'target-aoe' | 'single' | 'multi' | 'cone' | 'line' | 'dash' | 'buff' | 'blink' | 'call';
 export type BuffId = 'rage' | 'shield' | 'heal' | 'vigor' | 'ward' | 'might';
@@ -24,7 +24,7 @@ export interface SkillDef {
   /** Milliseconds between the cast and the damage landing. */
   delay: number;
   /** Where a hero gets it. */
-  from: 'birth' | 'lesson' | 'weapon';
+  from: 'birth' | 'lesson' | 'weapon' | 'rank';
   /** The level an orb or scroll asks for. */
   level: number;
 }
@@ -42,6 +42,7 @@ const BOOK: Record<ClassId, Row[]> = {
     ['thrust', 'Grave Thrust', 45, 'single', 6000, 18, 3.6, 3.2, 0, 240, '360% damage to one enemy. Breaks its armour, so it has 30% less defence for 6 seconds.'],
     ['quake', 'Worldbreaker', 60, 'self-aoe', 9000, 28, 3.4, 0, 6.4, 420, 'Splits the ground around you for 340% damage.'],
     ['winter', 'Winterfall', 78, 'target-aoe', 8000, 30, 3, 8, 4, 340, 'Brings down a field of ice for 300% damage and slows for 3 seconds.'],
+    ['tempest', "Warlord's Tempest", -2, 'self-aoe', 9000, 36, 1.2, 0, 5.6, 180, 'You become a storm of steel. Four turns of the blade, 120% damage each, to everything around you.'],
   ],
   warlock: [
     ['vortex', 'Shadow Vortex', 0, 'target-aoe', 4000, 14, 0.7, 10, 4.2, 250, 'Drags enemies together and hits three times for 70% damage.'],
@@ -54,6 +55,7 @@ const BOOK: Record<ClassId, Row[]> = {
     ['spirits', 'Restless Spirits', 45, 'self-aoe', 6000, 30, 0.8, 0, 7.5, 200, 'The dead fly out around you. Four waves of 80% damage, each on up to six enemies.'],
     ['inferno', 'Hellmouth', 60, 'self-aoe', 8000, 40, 3.8, 0, 5.8, 420, 'A ring of fire bursts from the ground around you for 380% damage.'],
     ['blizzard', "Winter's Wrath", 78, 'target-aoe', 10000, 45, 0.75, 10.5, 5, 300, 'Five waves of falling ice for 75% damage each. Slows everything in it.'],
+    ['nova', 'Dying Star', -2, 'self-aoe', 13000, 70, 6.5, 0, 8.5, 1050, 'Gathers light for a second, then lets it go: 650% damage in a wide circle around you.'],
   ],
   ranger: [
     ['triple', 'Triple Shot', 0, 'multi', 2200, 7, 1.3, 10.5, 7, 260, 'Three arrows at up to three targets, 130% damage each.'],
@@ -66,23 +68,37 @@ const BOOK: Record<ClassId, Row[]> = {
     ['rain', 'Rain of Arrows', 42, 'target-aoe', 6500, 22, 0.75, 11, 4, 420, 'Four volleys from the sky for 75% damage each.'],
     ['fan', 'Fivefold Volley', 58, 'cone', 4500, 24, 2.1, 10, 0.62, 260, 'Five arrows in a fan, 210% damage to everything in front of you.'],
     ['moonfall', 'Moonfall Arrow', 75, 'single', 7000, 30, 3.8, 11.5, 3.2, 380, '380% damage, and half of that to everything around the target.'],
+    ['flock', 'Silver Flock', -2, 'multi', 8000, 36, 1.2, 12, 9, 340, 'Six birds of light that each seek an enemy, 120% damage apiece. With fewer enemies they share them out.'],
+  ],
+  riftblade: [
+    ['rend', 'Rift Slash', 0, 'cone', 2600, 8, 1.8, 6.4, 0.75, 190, 'Throws the edge of the blade forward for 180% damage to everything in front of you.'],
+    ['brand', 'Burning Brand', 0, 'single', 5500, 14, 2.7, 2.9, 0, 220, '270% damage. Burns through armour, so the enemy has 30% less defence for 6 seconds.'],
   ],
 };
 
 const COLOR: Record<string, string> = {
   spin: '#ffd9a0', slam: '#ff9a4a', rage: '#ff4a2a', lunge: '#ffcf8a', cleave: '#ff6a3a', vigor: '#ffb84a', fang: '#fff0b8', thrust: '#ff3a3a', quake: '#ff8a2a', winter: '#9ae0ff',
   vortex: '#8a3cff', bolt: '#9ad0ff', shield: '#6a8aff', wave: '#6ad8ff', venom: '#8ae04a', blink: '#c08aff', meteor: '#ff7a2a', spirits: '#8affd8', inferno: '#ff5a1a', blizzard: '#b8e8ff',
+  tempest: '#ffc46a', nova: '#a9c4ff', flock: '#d6f4ff', rend: '#4af0d0', brand: '#ff6a2a',
   triple: '#d8ff9a', frost: '#8adcff', heal: '#5dffa0', pierce: '#ffe27a', ward: '#6ab0ff', might: '#ff8a5a', call: '#c8e0f0', rain: '#b8f07a', fan: '#ffd24a', moonfall: '#dce8ff',
 };
 export const SKILLS: Record<string, SkillDef> = {};
-/** The skills of each class: the three it is born with, the one its weapons carry, then those it can learn. */
+/** What a Riftblade takes from the other two: a warlock's lightning, the skill of whichever weapon it holds, and six lessons. */
+const BORROWED: Partial<Record<ClassId, string[]>> = { riftblade: ['bolt', 'lunge', 'wave', 'venom', 'cleave', 'meteor', 'spirits', 'inferno', 'blizzard'] };
+/** The skills of each class: the three it is born with, what its weapons carry, those it can learn, and the one that comes with rank. */
 export const CLASS_SKILLS = {} as Record<ClassId, SkillDef[]>;
 for (const cls of Object.keys(BOOK) as ClassId[]) {
   CLASS_SKILLS[cls] = BOOK[cls].map(([id, name, level, kind, cooldown, mana, mult, range, radius, delay, text]) =>
-    (SKILLS[id] = { id, cls, name, text, color: COLOR[id], kind, cooldown, mana, mult, range, radius, delay, from: level < 0 ? 'weapon' : level ? 'lesson' : 'birth', level: Math.max(1, level) }));
+    (SKILLS[id] = { id, cls, name, text, color: COLOR[id], kind, cooldown, mana, mult, range, radius, delay, from: level === -1 ? 'weapon' : level < 0 ? 'rank' : level ? 'lesson' : 'birth', level: Math.max(1, level) }));
 }
+for (const cls of Object.keys(BORROWED) as ClassId[]) CLASS_SKILLS[cls].push(...BORROWED[cls]!.map((id) => SKILLS[id]));
+/** Whether a skill belongs to a class, learned or not. */
+export const uses = (cls: ClassId, id: string) => CLASS_SKILLS[cls].includes(SKILLS[id]);
 export const LESSONS = Object.values(SKILLS).filter((s) => s.from === 'lesson');
-export const weaponSkill = (cls: ClassId) => CLASS_SKILLS[cls].find((s) => s.from === 'weapon')!;
+/** The skill that a class's weapons can carry. */
+export const weaponSkill = (arms: ArmsId) => CLASS_SKILLS[arms].find((s) => s.from === 'weapon')!;
+/** The skill that comes with the second class, if there is one. */
+export const rankSkill = (cls: ClassId) => CLASS_SKILLS[cls].find((s) => s.from === 'rank');
 
 /** Lessons up to this level are for sale. The rest are only found. */
 export const LESSON_SHOP_LEVEL = 32;
@@ -108,14 +124,22 @@ export const COMBO = { level: 50, window: 4000, mult: 1.5, radius: 3.4 };
 export const BAR = 5;
 const list = (s: string | null | undefined) => (s ? s.split(',') : []);
 /** Skills learned from lessons, as stored. The ones a hero is born with are not listed. */
-export const learned = (skills: string | null | undefined, cls: ClassId) => list(skills).filter((id) => SKILLS[id]?.cls === cls && SKILLS[id].from === 'lesson');
-/** Whether a hero can use a skill now. `armed` says that the weapon in hand carries one. */
-export const knows = (cls: ClassId, skills: string | null | undefined, armed: boolean, id: string) => {
+export const learned = (skills: string | null | undefined, cls: ClassId) => list(skills).filter((id) => uses(cls, id) && SKILLS[id].from === 'lesson');
+/** What decides which skills a hero can use. */
+export interface Learned {
+  skills: string | null | undefined;
+  /** Whose weapon is in hand, if it carries a skill. */
+  armed: ArmsId | null;
+  /** Holds the second class. */
+  grown: boolean;
+}
+/** Whether a hero can use a skill now. */
+export const knows = (cls: ClassId, id: string, k: Learned) => {
   const s = SKILLS[id];
-  return !!s && s.cls === cls && (s.from === 'birth' || (s.from === 'weapon' ? armed : learned(skills, cls).includes(id)));
+  return !!s && uses(cls, id) && (s.from === 'birth' || (s.from === 'weapon' ? k.armed === s.cls : s.from === 'rank' ? k.grown : learned(k.skills, cls).includes(id)));
 };
 /** The bar as stored, always five places long. A hero who never touched it has the three skills they were born with. */
 export function readBar(bar: string | null | undefined, cls: ClassId): string[] {
   const out = bar ? bar.split(',') : CLASS_SKILLS[cls].filter((s) => s.from === 'birth').map((s) => s.id);
-  return Array.from({ length: BAR }, (_, i) => (SKILLS[out[i]]?.cls === cls && out.indexOf(out[i]) === i ? out[i] : ''));
+  return Array.from({ length: BAR }, (_, i) => (uses(cls, out[i]) && out.indexOf(out[i]) === i ? out[i] : ''));
 }

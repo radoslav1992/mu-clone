@@ -288,6 +288,49 @@ const SKILL: Record<string, (c: C) => void> = {
   },
 };
 
+// Skills that came with the second class and the Riftblade.
+Object.assign(SKILL, {
+  tempest(c) {
+    tile(c, '#ffa83a');
+    halo(c, 48, 50, 48, '#ffb04a', 0.6);
+    for (const [y, r, w] of [[80, 13, 5], [64, 22, 6], [46, 31, 7], [26, 38, 8]]) line(c, `M${48 - r} ${y}C${48 - r} ${y + r * 0.42} ${48 + r} ${y + r * 0.42} ${48 + r} ${y - 2}`, y > 60 ? '#ffb85a' : '#ffe2b0', w, 10);
+    c.save(); c.translate(48, 44); c.rotate(0.35); shape(c, 'M-5 -30 0 -40 5 -30V16H-5z', '#e4e8f0', { line: 2, a: [-5, 0], b: [5, 0] }); shape(c, 'M-14 16h28v6h-28zM-3 22h6v13h-6z', '#c89a4a', { line: 2 }); c.restore();
+  },
+  nova(c) {
+    tile(c, '#5a7cff');
+    halo(c, 48, 48, 50, '#7c9cff', 0.9);
+    line(c, 'M48 8a40 40 0 1 0 .01 0', '#8aa8ff', 3, 10);
+    line(c, 'M20 20l10 10M76 20 66 30M20 76l10-10M76 76 66 66', '#c4d6ff', 3.5, 8);
+    shape(c, 'M48 4 55 38 92 48 55 58 48 92 41 58 4 48 41 38z', '#dbe6ff', { hi: 0.9, lo: 0.35, line: 2 });
+    halo(c, 48, 48, 18, '#ffffff', 1);
+  },
+  flock(c) {
+    tile(c, '#8ad0f0');
+    halo(c, 52, 40, 44, '#c4ecff', 0.55);
+    for (const [x, y, k, a] of [[60, 30, 1, -0.35], [30, 46, 0.72, -0.2], [66, 68, 0.62, -0.3]]) {
+      c.save(); c.translate(x, y); c.rotate(a); c.scale(k, k);
+      shape(c, 'M26 -4 14 -6C6 -8 0 -4 -4 2L-28 4l12 5-6 7 14-4C2 14 12 8 14 -1z', '#eaf8ff', { hi: 0.8, lo: 0.25, line: 2.5 });
+      shape(c, 'M4 -4C0 -20 -12 -26 -28 -26c6 6 8 12 10 18 4 8 10 12 16 12z', '#d6f0ff', { hi: 0.8, lo: 0.3, line: 2.5 });
+      c.restore();
+    }
+  },
+  rend(c) {
+    tile(c, '#2ac8b0');
+    halo(c, 40, 56, 48, '#4af0d0', 0.6);
+    line(c, 'M14 26C44 12 82 30 86 78', '#4af0d0', 11, 16);
+    line(c, 'M14 26C44 12 82 30 86 78', '#e8fffa', 4);
+    line(c, 'M18 46C40 38 62 52 64 84', '#2aa898', 6, 10);
+    c.save(); c.translate(30, 66); c.rotate(0.72); shape(c, 'M-5 -34 0 -44 5 -34V10H-5z', '#dfe8ee', { line: 2, a: [-5, 0], b: [5, 0] }); shape(c, 'M-13 10h26v5h-26zM-3 15h6v12h-6z', '#a8874a', { line: 2 }); c.restore();
+  },
+  brand(c) {
+    tile(c, '#ff6a2a');
+    halo(c, 48, 46, 46, '#ff6a2a', 0.75);
+    shape(c, 'M48 6c4 16 24 20 24 44 0 8-3 14-7 19H31c-4-5-7-11-7-19 0-12 7-17 9-28 5 3 7 8 7 13 5-8 9-16 8-29z', '#ff6a2a', { a: [48, 70], b: [48, 6], hi: 0.55 });
+    line(c, 'M48 30v30M36 40h24M40 60l8-8 8 8', '#fff0c0', 5, 10);
+    shape(c, 'M45 66h6v26h-6zM36 66h24v6H36z', '#8f8a90', { line: 2 });
+  },
+} satisfies Record<string, (c: C) => void>);
+
 const MISC: Record<string, (c: C) => void> = {
   hp: (c) => flask(c, '#d8302a'),
   mp: (c) => flask(c, '#2f6ae0'),

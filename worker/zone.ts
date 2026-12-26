@@ -1,17 +1,18 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  CLASSES, ITEMS, MAX_LEVEL, MOBS, POINTS_PER_LEVEL, POTION_COOLDOWN, POTION_HEAL, SPIRE_MOB, VIP_EXP, VIP_JEWEL, type ItemRow,
+  CLASSES, ITEMS, MAX_LEVEL, MOBS, POTION_COOLDOWN, POTION_HEAL, SPIRE_MOB, VIP_EXP, VIP_JEWEL, isMelee, type ItemRow,
 } from '../shared/data';
 import { sizeOf } from '../shared/bag';
-import { expFactor, expToNext, mitigate, toughness } from '../shared/formulas';
+import { expFactor, expToNext, mitigate, spireLevel, toughness } from '../shared/formulas';
 import type { ClientMsg, GameEvent, ServerMsg, Spawn, SpireView, Update } from '../shared/protocol';
 import {
   LOOT_RADIUS, PET_LOOT_RADIUS, PORTAL_RADIUS, SPIRE_WAVES, ZONES, isZone, resolve, spireWindow, step, type Vec, type Zone, type ZoneId,
 } from '../shared/world';
 import { PARTY_BONUS } from '../shared/social';
 import { SKILLS } from '../shared/skills';
+import { BEARERS, pointsPerLevel, proofs, trialOf } from '../shared/trials';
 import { Arts } from './arts';
-import { bagInsert, type CharacterRow } from './characters';
+import { asHero, bagInsert, type CharacterRow } from './characters';
 import { Beast, Hero, Mob, dropView, makeBot, type Drop } from './entities';
 import { spireTiming, type Env } from './env';
 import { isAssertFailure, isUniqueFailure, secureRandom } from './http';
@@ -168,7 +169,7 @@ export class ZoneRoom extends DurableObject<Env> {
         db.prepare('SELECT c.*, u.vip_until FROM characters c JOIN users u ON u.id = c.user_id WHERE c.id = ?').bind(a.charId),
         db.prepare(`SELECT * FROM inventory_items WHERE character_id = ? AND location = 'equip'`).bind(a.charId),
       ]);
-      const c = row.results[0] as unknown as CharacterRow & { vip_until: number };
+      const c = asHero((row.results[0] ?? null) as unknown as (CharacterRow & { vip_until: number }) | null);
       if (!c) throw new Error('character vanished');
       h = new Hero(this.nextId++);
       h.charId = c.id;
@@ -349,10 +350,15 @@ export class ZoneRoom extends DurableObject<Env> {
       db.prepare('SELECT c.*, u.vip_until FROM characters c JOIN users u ON u.id = c.user_id WHERE c.id = ?').bind(h.charId),
       db.prepare(`SELECT * FROM inventory_items WHERE character_id = ? AND location = 'equip'`).bind(h.charId),
     ]);
-    const c = row.results[0] as unknown as CharacterRow & { vip_until: number };
+    const c = asHero((row.results[0] ?? null) as unknown as (CharacterRow & { vip_until: number }) | null);
     if (!c || !this.heroes.has(h.id)) return;
     h.apply(c, equips.results as unknown as ItemRow[], c.vip_until, false);
     this.added.push(h);
+    if (!h.rose) return;
+    this.events.push(['rise', h.id, h.rose]);
+    h.hp = h.d.maxHp;
+    h.mp = h.d.maxMp;
+    h.rose = 0;
   }
 
   // ================================================================ input
@@ -514,7 +520,10 @@ export class ZoneRoom extends DurableObject<Env> {
         this.gainExp(h, Math.max(1, Math.round(pool * (h.level / levels) * expFactor(h.level, m.level) * bonus)));
       }
     }
-    if (best) this.loot(m, best, now);
+    if (!best) return;
+    this.loot(m, best, now);
+    // Everyone who had a hand in it may find the proof they are looking for.
+    for (const h of new Set([...this.heroes.values()].filter((h) => m.damage.has(h.id)).concat(this.social.near(best, m)))) this.proof(m, h, now);
   }
 
   private gainExp(h: Hero, xp: number) {
@@ -525,8 +534,9 @@ export class ZoneRoom extends DurableObject<Env> {
     while (h.level < MAX_LEVEL && h.exp >= expToNext(h.level)) {
       h.exp -= expToNext(h.level);
       h.level++;
-      h.pts += POINTS_PER_LEVEL;
-      h.pend.pts += POINTS_PER_LEVEL;
+      const pts = pointsPerLevel(h.cls, h.trial);
+      h.pts += pts;
+      h.pend.pts += pts;
       up = true;
     }
     if (!up) return;
@@ -581,18 +591,28 @@ export class ZoneRoom extends DurableObject<Env> {
 
   // ================================================================ loot
 
+  private lay(m: Mob, k: Drop['k'], q: number, b: string | undefined, up: number, op: string, to: Hero, now: number) {
+    const a = Math.random() * Math.PI * 2, r = rnd(0.4, m.def.boss ? 3 : 1.3);
+    const d: Drop = {
+      id: this.nextId++, k, b, up, op, q, x: m.x + Math.cos(a) * r, z: m.z + Math.sin(a) * r, o: to.id,
+      ownerUntil: now + DROP_OWNER_MS, expires: now + DROP_LIFE_MS, claimed: false,
+    };
+    resolve(this.zone, d, 0.3);
+    this.drops.set(d.id, d);
+    this.dropsAdded.push(d);
+  }
+  /** What Sister Averil asks for lies only in front of heroes who are ready for that trial. */
+  private proof(m: Mob, h: Hero, now: number) {
+    const t = h.bot ? null : trialOf(h.cls, h.trial);
+    if (!t || h.level < t.level) return;
+    for (const id of proofs(h.cls, h.trial)) {
+      const b = BEARERS[id];
+      if ((b.mob ? b.mob === m.def.id : m.level >= b.level!) && secureRandom() < b.chance) this.lay(m, 'item', 1, id, 0, '', h, now);
+    }
+  }
   /** The spoils of a kill. In a party, pieces go to the members close by in turn. */
   private loot(m: Mob, owner: Hero, now: number) {
-    const spawn = (k: Drop['k'], q: number, b?: string, up = 0, op = '', to = k === 'item' ? this.social.turn(owner, m) : owner) => {
-      const a = Math.random() * Math.PI * 2, r = rnd(0.4, m.def.boss ? 3 : 1.3);
-      const d: Drop = {
-        id: this.nextId++, k, b, up, op, q, x: m.x + Math.cos(a) * r, z: m.z + Math.sin(a) * r, o: to.id,
-        ownerUntil: now + DROP_OWNER_MS, expires: now + DROP_LIFE_MS, claimed: false,
-      };
-      resolve(this.zone, d, 0.3);
-      this.drops.set(d.id, d);
-      this.dropsAdded.push(d);
-    };
+    const spawn = (k: Drop['k'], q: number, b?: string, up = 0, op = '', to = k === 'item' ? this.social.turn(owner, m) : owner) => this.lay(m, k, q, b, up, op, to, now);
     const lv = m.level;
     const boss = !!m.def.boss;
     const jewelRate = (1 + lv / 150) * (now < owner.vipUntil ? VIP_JEWEL : 1) * (this.zone.id === 'spire' ? 2 : 1);
@@ -782,7 +802,7 @@ export class ZoneRoom extends DurableObject<Env> {
           if (now >= h.nextAttack) {
             h.nextAttack = now + c.attackMs / (1 + h.d.spd / 100);
             this.events.push(['atk', h.id, m.id]);
-            this.wait(h.cls === 'knight' ? 220 : 280, () => this.hit(h, m, 1));
+            this.wait(isMelee(h.cls) ? 220 : 280, () => this.hit(h, m, 1));
           }
         }
       }
@@ -1025,7 +1045,7 @@ export class ZoneRoom extends DurableObject<Env> {
 
   private beginWave(n: number, now: number) {
     const heroes = this.players().filter((h) => !h.dead);
-    const base = n === 1 ? Math.round(heroes.reduce((a, h) => a + h.level, 0) / heroes.length) : this.spire.level;
+    const base = n === 1 ? spireLevel(heroes.reduce((a, h) => a + h.level, 0) / heroes.length) : this.spire.level;
     const level = Math.max(1, base - 3 + n);
     const kinds = [['rattlebone'], ['rattlebone', 'goblin'], ['warden', 'goblin'], ['reaver', 'warden'], ['reaver', 'dread'], ['dread', 'champion'], ['champion']][n - 1];
     const count = 4 + n + heroes.length * 2;

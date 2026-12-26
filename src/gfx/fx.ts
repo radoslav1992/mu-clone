@@ -573,7 +573,7 @@ export function dropMesh(kind: 'gold' | 'jewel' | 'gear', color: string, id = ''
     // The piece itself, dropped where its owner fell.
     const wings = id.startsWith('wings'), m = new THREE.Mesh(relicGeometry(wings ? 'armor_4' : id), cached(rare ? 'rare' : 'gear', () => { const r = rigMaterial(); if (rare) r.u.uRare.value.fill(1); return r.mat; }));
     m.castShadow = true;
-    const weapon = id.startsWith('weapon'), helm = id.startsWith('helmet'), small = /^(ring|pendant|orb)/.test(id), off = id.startsWith('offhand');
+    const weapon = id.startsWith('weapon'), helm = id.startsWith('helmet'), small = /^(ring|pendant|orb|token)/.test(id), off = id.startsWith('offhand');
     m.scale.setScalar(weapon ? 1.25 : small ? 0.34 : helm || /^(gloves|boots)/.test(id) ? 0.62 : 0.95);
     if (weapon) m.rotation.set(0, Math.random() * 6, id.includes('ranger') ? 0 : Math.PI / 2 - 0.08, 'YXZ'); else m.rotation.set(helm ? 0.35 : -Math.PI / 2 + 0.25, Math.random() * 6, helm ? 0.4 : 0, 'YXZ');
     if (weapon && id.includes('ranger')) m.rotation.x = Math.PI / 2;

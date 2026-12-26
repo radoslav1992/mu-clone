@@ -1,4 +1,4 @@
-import { BAG_COLS, CLASSES, EQUIP_SLOTS, ITEMS, isJewel, type ClassId, type ItemRow } from './data';
+import { BAG_COLS, CLASSES, EQUIP_SLOTS, ITEMS, isJewel, suits, usersOf, type ClassId, type ItemRow } from './data';
 
 /**
  * How pieces lie in a bag or vault. Each covers a block of squares, and its slot is the top-left one.
@@ -71,7 +71,8 @@ export function planTidy(items: ItemRow[]): ItemRow[] | null {
 export function wearProblem(who: Wearer, base: string, slot: number): string | null {
   const b = ITEMS[base];
   if (b.kind !== 'gear' || EQUIP_SLOTS[slot] !== b.slot) return `${b.name} does not go in that slot.`;
-  if (b.cls && b.cls !== who.class) return `Only ${b.cls === 'ranger' ? 'a' : 'an'} ${CLASSES[b.cls].name} can use ${b.name}.`;
+  if (b.slot === 'helmet' && CLASSES[who.class].bare) return `A ${CLASSES[who.class].name} wears no helmet.`;
+  if (!suits(who.class, b)) return `Only ${usersOf(b)} can use ${b.name}.`;
   // Ascended characters keep the right to wear what they have earned.
   return who.level < b.level && !who.resets ? `${b.name} requires level ${b.level}.` : null;
 }

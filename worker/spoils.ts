@@ -1,4 +1,4 @@
-import { CLASSES, ITEMS, TIER_LEVEL, isSold, type ClassId } from '../shared/data';
+import { ARMS, CLASSES, ITEMS, TIER_LEVEL, isSold, suits, type ClassId } from '../shared/data';
 import { takesOpts, writeOpts } from '../shared/options';
 import { secureRandom } from './http';
 
@@ -28,7 +28,7 @@ export function rollGear(level: number, cls: ClassId, exalted: number, best: boo
   let tier = 1;
   TIER_LEVEL.forEach((l, i) => { if (level + 5 >= l) tier = i + 1; });
   if (!best && tier > 1 && secureRandom() < 0.35) tier--;
-  const who = secureRandom() < 0.6 ? cls : (Object.keys(CLASSES) as ClassId[])[Math.floor(secureRandom() * 3)];
+  const own = secureRandom() < 0.6 ? CLASSES[cls].arms : ARMS, who = own[Math.floor(secureRandom() * own.length)];
   let at = secureRandom() * 100, slot = SHARES.find(([, n]) => (at -= n) < 0)?.[0] ?? 'weapon';
   if (slot === 'jewellery') {
     const near = JEWELLERY.filter((i) => i.level <= level + 5).slice(0, 4);
@@ -45,7 +45,7 @@ export function rollGear(level: number, cls: ClassId, exalted: number, best: boo
 const LESSONS = Object.values(ITEMS).filter((i) => i.kind === 'lesson').sort((a, b) => b.level - a.level);
 /** An orb or scroll a monster of this level can carry. The ones nobody sells come up more often. */
 export function rollLesson(level: number, cls: ClassId): string | null {
-  const own = secureRandom() < 0.6, near = LESSONS.filter((i) => i.level <= level + 5 && (!own || i.cls === cls)).slice(0, own ? 3 : 9);
+  const own = secureRandom() < 0.6, near = LESSONS.filter((i) => i.level <= level + 5 && (!own || suits(cls, i))).slice(0, own ? 3 : 9);
   if (!near.length) return null;
   const weight = (i: (typeof near)[number]) => (isSold(i) ? 1 : 3);
   let at = secureRandom() * near.reduce((n, i) => n + weight(i), 0);

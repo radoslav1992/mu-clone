@@ -1,10 +1,11 @@
 import {
-  CLASSES, POINTS_PER_LEVEL, TIER_LEVEL, type ClassId, type ItemRow, type MobDef, type Stats,
+  ARMS, CLASSES, ITEMS, TIER_LEVEL, type ClassId, type ItemRow, type MobDef, type Stats,
 } from '../shared/data';
 import { derive, gearFrom, mobStats, type Derived, type Gear, type MobStats } from '../shared/formulas';
 import { readOpts } from '../shared/options';
 import { F, type Appearance, type DropView, type HeroSpawn, type Me, type MobSpawn, type Personal, type Update } from '../shared/protocol';
-import { CLASS_SKILLS, COMBO, SKILLS, isAttack, knows, readBar, type BuffId } from '../shared/skills';
+import { CLASS_SKILLS, COMBO, isAttack, knows, readBar, uses, type BuffId } from '../shared/skills';
+import { isGrown } from '../shared/trials';
 import type { Vec } from '../shared/world';
 import { appearance, bagRows, type CharacterRow } from './characters';
 import type { Party } from './party';
@@ -49,6 +50,10 @@ export class Hero extends Body {
   level = 1;
   exp = 0;
   resets = 0;
+  /** Trials behind them. See trials.ts. */
+  trial = 0;
+  /** The trial they have just finished, until the zone has been told. */
+  rose = 0;
   stats: Stats = { str: 0, agi: 0, vit: 0, ene: 0 };
   gear: Gear = {};
   d!: Derived;
@@ -123,6 +128,8 @@ export class Hero extends Body {
       this.exp = row.exp;
       this.resets = row.resets;
     }
+    if (!fresh && row.trial > this.trial) this.rose = row.trial;
+    this.trial = row.trial;
     this.stats = { str: row.str, agi: row.agi, vit: row.vit, ene: row.ene };
     this.gold = row.gold + this.pend.gold;
     this.pts = row.stat_points + this.pend.pts;
@@ -151,7 +158,10 @@ export class Hero extends Body {
     d.dmgPct += k('might');
   }
   /** Whether a skill can be used with what the hero knows and holds. */
-  can(id: string) { return this.bot ? SKILLS[id]?.cls === this.cls : knows(this.cls, this.skills, readOpts(this.gear.weapon?.opts).skill, id); }
+  can(id: string) {
+    const w = this.gear.weapon;
+    return this.bot ? uses(this.cls, id) : knows(this.cls, id, { skills: this.skills, armed: (w && readOpts(w.opts).skill && ITEMS[w.base_id].cls) || null, grown: isGrown(this.cls, this.trial) });
+  }
   has(id: BuffId, now: number) { return now < (this.buffs.get(id)?.until ?? 0); }
   /** Ends what has run out. */
   fade(now: number) {
@@ -313,25 +323,25 @@ export function makeBot(id: number, taken: Set<string>, level: number): Hero {
   h.bot = true;
   const names = BOT_NAMES.filter((n) => !taken.has(n));
   h.name = names[Math.floor(Math.random() * names.length)] ?? 'Wanderer';
-  h.cls = (Object.keys(CLASSES) as ClassId[])[Math.floor(Math.random() * 3)];
+  h.cls = level >= 50 && Math.random() < 0.15 ? 'riftblade' : ARMS[Math.floor(Math.random() * 3)];
   h.level = level;
   const c = CLASSES[h.cls];
-  const points = (level - 1) * POINTS_PER_LEVEL;
+  const points = (level - 1) * c.points, arms = c.arms[Math.floor(Math.random() * c.arms.length)];
   h.stats = { ...c.base };
-  h.stats[c.primary] += Math.round(points * 0.65);
+  h.stats[CLASSES[arms].primary] += Math.round(points * 0.65);
   h.stats.vit += Math.round(points * 0.35);
   let tier = 1;
   TIER_LEVEL.forEach((l, i) => { if (level >= l) tier = i + 1; });
   const up = () => Math.min(11, Math.floor(Math.random() * (3 + level / 6)));
   const wear = (base_id: string) => ({ base_id, upgrade: up(), opts: Math.random() < 0.05 ? 'x4' : '' });
   h.gear = {
-    weapon: wear(`weapon_${h.cls}_${tier}`), armor: wear(`armor_${tier}`), pants: wear(`pants_${tier}`), boots: wear(`boots_${tier}`),
-    gloves: level > 4 ? wear(`gloves_${tier}`) : null, helmet: level > 6 ? wear(`helmet_${tier}`) : null,
-    offhand: level > 10 && Math.random() < 0.7 ? wear(`offhand_${h.cls}_${tier}`) : null,
+    weapon: wear(`weapon_${arms}_${tier}`), armor: wear(`armor_${tier}`), pants: wear(`pants_${tier}`), boots: wear(`boots_${tier}`),
+    gloves: level > 4 ? wear(`gloves_${tier}`) : null, helmet: level > 6 && !c.bare ? wear(`helmet_${tier}`) : null,
+    offhand: level > 10 && Math.random() < 0.7 ? wear(`offhand_${arms}_${tier}`) : null,
     wings: level > 32 ? { base_id: level > 60 ? 'wings_seraph' : 'wings_dusk', upgrade: 0, opts: '' } : null,
   };
   h.bar = botBar(h.cls, level);
-  h.look = appearance({ wing_skin: null, aura_skin: null, pet_active: 0 }, h.gear);
+  h.look = appearance({ class: h.cls, trial: 0, wing_skin: null, aura_skin: null, pet_active: 0 }, h.gear);
   h.recalc();
   h.hp = h.d.maxHp;
   h.mp = h.d.maxMp;
@@ -340,7 +350,7 @@ export function makeBot(id: number, taken: Set<string>, level: number): Hero {
 
 /** What an adventurer of this level has on the bar: two attacks and two ways to help. No called beasts, which would take kills from players. */
 function botBar(cls: ClassId, level: number): string[] {
-  const can = CLASS_SKILLS[cls].filter((s) => s.kind !== 'blink' && s.kind !== 'call' && s.from !== 'weapon' && (s.from === 'birth' || s.level <= level)).sort((a, b) => b.level - a.level);
+  const can = CLASS_SKILLS[cls].filter((s) => s.kind !== 'blink' && s.kind !== 'call' && s.from !== 'weapon' && s.from !== 'rank' && (s.from === 'birth' || s.level <= level)).sort((a, b) => b.level - a.level);
   const calm = can.filter((s) => !isAttack(s));
   return [...new Set([...can.filter(isAttack).slice(0, 2), ...calm.slice(0, 1), ...calm.slice(-1)])].map((s) => s.id);
 }

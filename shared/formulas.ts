@@ -47,9 +47,11 @@ export interface Derived {
   setPct: number;
 }
 
+/** The pieces a class needs for a set. Those who wear no helmet do without it. */
+export const setSlots = (cls: ClassId) => SET_SLOTS.filter((s) => s !== 'helmet' || !CLASSES[cls].bare);
 /** A full set of one tier adds to defence, and more once every piece is at least +10. */
-export function setBonus(gear: Gear): { set: number; setPct: number } {
-  const all = SET_SLOTS.map((s) => gear[s]), tier = all[0] ? ITEMS[all[0].base_id].tier : 0;
+export function setBonus(gear: Gear, cls: ClassId): { set: number; setPct: number } {
+  const all = setSlots(cls).map((s) => gear[s]), tier = all[0] ? ITEMS[all[0].base_id].tier : 0;
   if (!tier || !all.every((g) => g && ITEMS[g.base_id].tier === tier)) return { set: 0, setPct: 0 };
   const low = Math.min(...all.map((g) => g!.upgrade));
   return { set: tier, setPct: 6 + (low >= 11 ? 10 : low >= 10 ? 5 : 0) };
@@ -66,9 +68,11 @@ export function pieceStats(g: GearPiece) {
   };
 }
 
+/** The stat behind a hero's attack. The weapon in hand decides: a sword asks for strength, a staff for energy. */
+export const mainStat = (cls: ClassId, gear: Gear) => CLASSES[(gear.weapon && ITEMS[gear.weapon.base_id].cls) || cls].primary;
+
 export function derive(cls: ClassId, level: number, stats: Stats, gear: Gear): Derived {
-  const c = CLASSES[cls];
-  const primary = stats[c.primary];
+  const c = CLASSES[cls], primary = stats[mainStat(cls, gear)];
   let atkMin = primary / 5 + 1;
   let atkMax = primary / 3 + 3;
   let def = stats.agi / 6 + level / 4;
@@ -99,7 +103,7 @@ export function derive(cls: ClassId, level: number, stats: Stats, gear: Gear): D
       if (has(e.gold)) goldPct += EX_VALUE.gold;
     }
   }
-  const { set, setPct } = setBonus(gear);
+  const { set, setPct } = setBonus(gear, cls);
   return {
     maxHp: Math.round((c.hp + level * c.hpPerLevel + stats.vit * c.hpPerVit) * (1 + hpPct / 100)),
     maxMp: Math.round((c.mp + level * c.mpPerLevel + stats.ene * c.mpPerEne) * (1 + mpPct / 100)),
@@ -123,6 +127,9 @@ export interface MobStats { hp: number; atkMin: number; atkMax: number; def: num
 /** By level 30 most heroes have learned something, and by 80 they fight with a full bar. Monsters of the wilds answer with more health. */
 export const toughness = (level: number) => 1 + 0.3 * Math.min(1, Math.max(0, (level - 30) / 50));
 
+/** The level of the Spire's monsters for heroes of this level. Past 100 heroes gain points but no better gear, so the Spire climbs more slowly than they do. */
+export const spireLevel = (heroes: number) => Math.round(heroes <= 100 ? heroes : 100 + (heroes - 100) * 0.25);
+
 export function mobStats(def: MobDef, level = def.level): MobStats {
   // Heroes wear five pieces of armour now, so blows from deeper in the wilds land a little harder.
   const atk = (4 + 1.15 * level + 0.011 * level * level) * def.atkMult * (1 + Math.min(0.2, level / 400));
@@ -140,6 +147,6 @@ export function mobStats(def: MobDef, level = def.level): MobStats {
 /** Attack against defence. Never reaches zero, so weak hits still register. */
 export const mitigate = (atk: number, def: number) => Math.max(1, (atk * atk) / (atk + def));
 
-/** Hunting far below your level pays less. */
+/** Hunting far below your level pays less, but never next to nothing: the strongest heroes have outgrown every monster. */
 export const expFactor = (heroLevel: number, mobLevel: number) =>
-  Math.max(0.1, Math.min(1, 1 - (heroLevel - mobLevel - 15) * 0.04));
+  Math.max(0.3, Math.min(1, 1 - (heroLevel - mobLevel - 15) * 0.04));

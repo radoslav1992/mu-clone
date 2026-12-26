@@ -2,7 +2,7 @@ import { MOBS } from '../shared/data';
 import { mitigate } from '../shared/formulas';
 import type { GameEvent } from '../shared/protocol';
 import {
-  BUFF_MS, CAST_GAP, COMBO, SKILLS, buffPower, isAttack, needsAim, type BuffId, type SkillDef,
+  BUFF_MS, CAST_GAP, COMBO, SKILLS, buffPower, isAttack, needsAim, uses, type BuffId, type SkillDef,
 } from '../shared/skills';
 import { resolve, step, type Vec, type Zone } from '../shared/world';
 import { Beast, type Hero, type Mob } from './entities';
@@ -39,7 +39,7 @@ export class Arts {
 
   cast(h: Hero, id: string, targetId: number, now: number, to?: Vec) {
     const sk = SKILLS[id];
-    if (!sk || !h.can(id)) return sk?.from === 'weapon' && sk.cls === h.cls ? h.say(`${sk.name} needs a weapon that carries it.`) : undefined;
+    if (!sk || !h.can(id)) return sk?.from === 'weapon' && uses(h.cls, id) ? h.say(`${sk.name} needs a weapon that carries it.`) : undefined;
     // A little slack absorbs network jitter. The server clock still sets the pace.
     if (now < (h.cd[id] ?? 0) - 50 || now < h.nextCast - 50) return;
     if (h.mp < sk.mana) return h.say('Not enough mana.');
@@ -92,6 +92,8 @@ export class Arts {
   /** Three different attacks in a row end in a burst. */
   private link(h: Hero, id: string, spot: Vec, now: number) {
     if (h.bot || h.cls !== 'knight' || (h.level < COMBO.level && !h.resets)) return;
+    // The four turns of a tempest are one attack.
+    if (id === 'tempest' && h.chain.at(-1) === id) return;
     if (now - h.chainAt > COMBO.window || h.chain.includes(id)) h.chain = [];
     h.chain.push(id);
     h.chainAt = now;
@@ -109,7 +111,7 @@ export class Arts {
     /** Several waves over one place. */
     const waves = (n: number, every: number, run: () => void) => { for (let i = 0; i < n; i++) wait(sk.delay + i * every, run); };
     switch (sk.id) {
-      case 'spin': case 'quake': case 'inferno':
+      case 'spin': case 'quake': case 'inferno': case 'nova':
         wait(sk.delay, () => this.land(h, sk, this.within(h, sk.radius)));
         break;
       case 'slam':
@@ -127,7 +129,7 @@ export class Arts {
         wait(sk.delay, () => this.land(h, sk, [aim!]));
         break;
       }
-      case 'cleave': case 'fan': {
+      case 'cleave': case 'fan': case 'rend': {
         const f = Math.atan2(aim!.x - h.x, aim!.z - h.z);
         spot = { x: aim!.x, z: aim!.z };
         wait(sk.delay, () => this.land(h, sk, this.within(h, sk.range).filter((m) => m === aim || Math.abs(turn(Math.atan2(m.x - h.x, m.z - h.z) - f)) <= sk.radius)));
@@ -143,7 +145,7 @@ export class Arts {
         break;
       }
       case 'fang': wait(sk.delay, () => this.land(h, sk, [aim!], sk.mult, stun(1000))); break;
-      case 'thrust': wait(sk.delay, () => this.land(h, sk, [aim!], sk.mult, (m, now) => { m.brokenUntil = now + 6000; })); break;
+      case 'thrust': case 'brand': wait(sk.delay, () => this.land(h, sk, [aim!], sk.mult, (m, now) => { m.brokenUntil = now + 6000; })); break;
       case 'frost': wait(sk.delay, () => this.land(h, sk, [aim!], sk.mult, slow(3000))); break;
       case 'moonfall':
         wait(sk.delay, () => {
@@ -165,6 +167,15 @@ export class Arts {
         wait(sk.delay, () => targets.forEach((id) => { const m = this.at.mobs.get(id); if (m) this.land(h, sk, [m]); }));
         break;
       }
+      case 'flock': {
+        const near = [aim!, ...this.sort(h, this.within(aim!, sk.radius).filter((m) => m !== aim))].slice(0, 6);
+        targets.length = 0;
+        for (let i = 0; i < 6; i++) targets.push(near[i % near.length].id);
+        // A bird whose prey has already fallen turns to another.
+        targets.forEach((id, i) => wait(sk.delay + i * 70, () => { const m = this.at.mobs.get(id) ?? this.nearest(h, sk.range); if (m) this.land(h, sk, [m]); }));
+        break;
+      }
+      case 'tempest': waves(4, 240, () => this.land(h, sk, this.within(h, sk.radius))); break;
       case 'vortex': {
         const at = (spot = { x: aim!.x, z: aim!.z });
         waves(3, 450, () => this.land(h, sk, this.within(at, sk.radius), sk.mult, (m) => {

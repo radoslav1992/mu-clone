@@ -97,6 +97,9 @@ const crate = (k: Kit, s: number, p: { x?: number; y?: number; z?: number; ry?: 
 });
 const sack = (k: Kit, x: number, z: number, s: number, y = 0) => { k.add('cloth', new THREE.SphereGeometry(0.4, 12, 9), '#d8bd92', { x, z, y: y + 0.3 * s, sx: s, sy: s * 0.95, sz: s * 0.85, ry: x * 3 }, { shade: 0.6 }); k.add('cloth', new THREE.CylinderGeometry(0.13, 0.05, 0.16, 8), '#c0a57c', { x, z, y: y + 0.72 * s, sx: s, sy: s, sz: s }); };
 
+/** Where the candles stand on the shrine, and how tall each one is. */
+const CANDLES: [x: number, z: number, y: number, h: number][] = [[-0.45, 0.1, 1.24, 0.2], [0.46, 0.05, 1.24, 0.26], [-0.62, 0.85, 0.4, 0.3], [-0.82, 0.68, 0.4, 0.2], [0.7, 0.9, 0.4, 0.24], [0.92, 0.62, 0.4, 0.34], [-1.55, 0.95, 0.2, 0.2], [1.3, 1.25, 0.2, 0.26], [1.62, 0.7, 0.2, 0.16], [-1.2, 1.3, 0.2, 0.32], [0.35, 1.72, 0.2, 0.18]];
+
 const PROP_KIT: Partial<Record<PropKind, (k: Kit, c: Circle) => void>> = {
   brazier(k) {
     k.drum('brick', '#cfc5ba', 0.46, 0.38, 0.2, {}, { seg: 8 });
@@ -122,6 +125,22 @@ const PROP_KIT: Partial<Record<PropKind, (k: Kit, c: Circle) => void>> = {
       for (let i = 0; i < 5; i++) k.add('wood', new THREE.BoxGeometry(0.05, 1.08, 0.06), '#9c836c', { rx: (i / 5) * Math.PI });
     });
     hay({ x: 0, y: 1.3, z: -0.55 }); hay({ x: 0.05, y: 1.3, z: 0.5, ry: 0.1 }); hay({ x: -0.05, y: 2.1, z: -0.05, ry: 0.4 }, 0.9); hay({ x: 0.35, y: 0.5, z: -2.0, ry: 0.7 });
+  },
+  // The oath stone: an arch of pale stone on two round steps, a bell in it, and candles left by everyone who swore.
+  shrine(k) {
+    k.drum('flag', '#d8cfc2', 2.05, 2.0, 0.2, {}, { seg: 28 }); k.drum('flag', '#efe6d9', 1.6, 1.55, 0.2, { y: 0.2 }, { seg: 24 });
+    for (const s of [-1, 1]) {
+      k.box('flag', '#e6dccf', 0.62, 0.3, 0.62, { x: s * 1.02, y: 0.4, z: -0.45 }); k.box('flag', '#f4ecdf', 0.42, 1.75, 0.42, { x: s * 1.02, y: 0.7, z: -0.45 }); k.box('flag', '#e6dccf', 0.6, 0.16, 0.6, { x: s * 1.02, y: 2.45, z: -0.45 });
+      for (let i = 0; i < 4; i++) { const a = 0.1 + i * 0.34; k.box('flag', i % 2 ? '#f4ecdf' : '#e2d8ca', 0.4, 0.64, 0.42, { x: s * (1.02 - (1 - Math.cos(a)) * 1.62), y: 2.6 + Math.sin(a) * 1.42 - 0.12, z: -0.45, rz: s * (a * 0.98) }); }
+      k.box('cloth', '#3f6f64', 0.34, 1.5, 0.03, { x: s * 1.02, y: 0.9, z: -0.22 }); k.box('cloth', '#c9a052', 0.34, 0.07, 0.035, { x: s * 1.02, y: 0.98, z: -0.22 });
+    }
+    k.box('flag', '#f4ecdf', 0.34, 0.5, 0.46, { y: 3.98, z: -0.45 }); k.add('iron', new THREE.OctahedronGeometry(0.2), '#d8b45a', { y: 4.72, z: -0.45, sy: 1.6 });
+    k.box('iron', '#8a7e72', 1.5, 0.07, 0.07, { y: 3.2, z: -0.45 });
+    k.add('iron', new THREE.LatheGeometry([[0, 0.62], [0.1, 0.61], [0.17, 0.5], [0.2, 0.22], [0.31, 0.04], [0.33, 0], [0.28, 0.02], [0, 0.3]].map(([x, y]) => new THREE.Vector2(x, y)), 18), '#c99a4a', { y: 2.52, z: -0.45 }); k.add('iron', new THREE.SphereGeometry(0.075, 10, 8), '#7a6a50', { y: 2.5, z: -0.45 });
+    // The altar and its open book.
+    k.box('flag', '#d8cfc2', 0.95, 0.72, 0.55, { y: 0.4, z: 0.1 }); k.box('flag', '#f4ecdf', 1.15, 0.12, 0.72, { y: 1.12, z: 0.1 }); k.box('cloth', '#7a1f26', 0.5, 0.03, 0.76, { y: 1.235, z: 0.1 }); k.box('cloth', '#7a1f26', 0.5, 0.5, 0.03, { y: 0.78, z: 0.48 });
+    for (const s of [-1, 1]) k.box('cloth', '#f0e4c4', 0.24, 0.05, 0.34, { x: s * 0.12, y: 1.28, z: 0.1, rz: s * 0.16 });
+    CANDLES.forEach(([x, z, y, h], i) => { k.add('cloth', new THREE.CylinderGeometry(0.05, 0.06, h, 8).translate(0, h / 2, 0), i % 3 ? '#f4ead0' : '#e0cfa8', { x, y, z }); k.add('glow', new THREE.SphereGeometry(0.035, 6, 5), '#ffb040', { x, y: y + h + 0.05, z, sy: 2 }); });
   },
   well(k) {
     for (let i = 0; i < 14; i++) for (const [y, o] of [[0, 0], [0.32, 0.5], [0.64, 0]]) { const a = ((i + o) / 14) * 6.283; k.box('brick', i % 3 ? '#e2d8cc' : '#c9bfb4', 0.66, 0.31, 0.34, { x: Math.cos(a) * 1.38, z: Math.sin(a) * 1.38, y, ry: Math.PI / 2 - a }); }
@@ -298,6 +317,7 @@ export class Scenery {
       const build = PROP_KIT[c.prop];
       if (build) kit.at({ x: c.x, z: c.z, ry: c.rot }, () => build(kit, c));
       if (c.prop === 'lamp') lantern(kit, this.fires, c.x + Math.cos(c.rot) * 0.55, 2.42, c.z - Math.sin(c.rot) * 0.55);
+      if (c.prop === 'shrine') this.fires.push({ x: c.x + 0.5, y: 1.5, z: c.z + 0.5, size: 0, power: 0.8 });
       if (c.prop === 'brazier') this.fires.push({ x: c.x, y: 1.4, z: c.z, size: 1, power: 1 });
     }
     if (zoneId === 'haven') this.town(kit, zone);

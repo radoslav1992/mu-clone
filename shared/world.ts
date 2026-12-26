@@ -2,12 +2,12 @@
 // movement and the server can enforce it.
 
 export type ZoneId = 'haven' | 'ashen' | 'rime' | 'spire';
-export type PropKind = 'tree' | 'pine' | 'rock' | 'column' | 'grave' | 'brazier' | 'statue' | 'house' | 'pillar' | 'crate' | 'forge' | 'stall' | 'vault' | 'gate' | 'well' | 'cart' | 'oak' | 'bush' | 'crystal' | 'lamp' | 'fence';
+export type PropKind = 'tree' | 'pine' | 'rock' | 'column' | 'grave' | 'brazier' | 'statue' | 'house' | 'pillar' | 'crate' | 'forge' | 'stall' | 'vault' | 'gate' | 'well' | 'cart' | 'oak' | 'bush' | 'crystal' | 'lamp' | 'fence' | 'shrine';
 
 export interface Circle { x: number; z: number; r: number; prop: PropKind; rot: number; s: number }
 export interface Box { x: number; z: number; hw: number; hd: number; prop: PropKind; rot: number; h: number }
 export interface Portal { to: ZoneId; x: number; z: number; name: string }
-export interface Npc { id: 'forge' | 'shop' | 'vault'; name: string; title: string; x: number; z: number; rot: number }
+export interface Npc { id: 'forge' | 'shop' | 'vault' | 'oath'; name: string; title: string; x: number; z: number; rot: number }
 /** A lord that walks the far end of a zone, comes back a few minutes after it falls, and never strays outside `roam`. */
 export interface Lord { mob: string; at: [number, number][]; roam: [min: number, max: number]; wakes: string; falls: string }
 export interface Camp { mob: string; x: number; z: number; r: number; count: number }
@@ -59,7 +59,7 @@ function buildHaven(): Zone {
     id: 'haven', name: 'Haven Citadel', safe: true, shape: 'box', half: 32,
     spawn: { x: 6, z: 10 }, safeRadius: 999,
     circles: [
-      circle('statue', 0, 0, 3.1),
+      circle('statue', 0, 0, 3.1), circle('shrine', 16.8, 12.6, 2, Math.PI / 4),
       ...([[-8, -8], [8, -8], [-8, 8], [8, 8], [-22, 2], [2, -22], [22, -4], [-4, 22]] as const).map(([x, z]) => circle('brazier', x, z, 0.7)),
       circle('well', 20, 20, 1.7),
       ...([[-16, -7.5], [14.5, -11.5], [3.6, -11], [18, 6.6], [10.4, -0.9], [9, 14.5], [-11, 3.9], [-1.8, -17.2], [24.4, 1.8]] as const).map(([x, z], i) => circle('lamp', x, z, 0.3, i * 2.1)),
@@ -84,6 +84,7 @@ function buildHaven(): Zone {
       { id: 'forge', name: 'Brakka Emberhand', title: 'Forge Master', x: -14.2, z: -11, rot: 0.9 },
       { id: 'shop', name: 'Old Mirelle', title: 'Shopkeeper', x: 14, z: -16.6, rot: 0 },
       { id: 'vault', name: 'Keeper Oswin', title: 'Vault', x: -15.4, z: 12, rot: 1.57 },
+      { id: 'oath', name: 'Sister Averil', title: 'Keeper of Oaths', x: 17.2, z: 15.3, rot: 0.35 },
     ],
     camps: [],
     paths: [[[2, -30], [0, 0], [6, 14]], [[30, 6], [0, 0], [-16, 11]], [[-13, -10], [0, 0], [14, -15]], [[-30, -7], [-14, -4], [0, 0]]],

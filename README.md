@@ -60,6 +60,12 @@ Sound and music have separate switches in the menu. Browsers only allow sound af
 | Rimewold | 15 and up | West gate of Haven |
 | Crimson Spire | Matched to the party | East gate of Haven, every 10 minutes |
 
+## Growing beyond the start
+
+- From level 80 on, Sister Averil in the south-east of Haven sets three trials. The second, at level 100, brings a second class with a skill of its own.
+- From level 100 on a hero can ascend, on the Hero page, or go on up to level 400. Every level above 100 makes the ascension worth more.
+- Once one of your heroes has reached level 100, you can create a Riftblade.
+
 ## Deploy
 
 The D1 database `vaelmoor-db` already exists and `migrations/0001_init.sql` has been applied to it. Its ID is in `wrangler.jsonc`. Later migrations have to be applied with `npm run db:migrate:remote` before the version that needs them is deployed. To deploy to a different Cloudflare account, run `npx wrangler d1 create vaelmoor-db`, replace the ID, then run `npm run db:migrate:remote`.

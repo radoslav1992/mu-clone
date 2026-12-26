@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { CLASSES, ITEMS, isJewel, type ClassId } from '../shared/data';
+import { ASCEND_LEVEL, CLASSES, ITEMS, isJewel, isMelee, type ClassId } from '../shared/data';
 import { type AskView, type Appearance, type DropView, type GameEvent, type Me, type Personal, type ServerMsg } from '../shared/protocol';
 import { EXALTED, pieceName, readOpts } from '../shared/options';
 import { CAST_GAP, SKILLS, needsAim } from '../shared/skills';
+import { className, pointsPerLevel, trialOf } from '../shared/trials';
 import { LOOT_RADIUS, NPC_RANGE, PORTAL_RADIUS, ZONES, spireWindow, step, type Npc, type Portal, type ZoneId } from '../shared/world';
 import { Net } from './api';
 import { audio } from './audio';
@@ -10,7 +11,7 @@ import { music } from './music';
 import { Actor, bossColor } from './gfx/actor';
 import { Fx, Particles, dropMesh } from './gfx/fx';
 import { npcGeometry } from './gfx/models';
-import { blessed, comboBurst, perform, shoot, type Stage } from './gfx/spells';
+import { blessed, comboBurst, perform, rise, shoot, type Stage } from './gfx/spells';
 import { Contacts } from './gfx/ground';
 import { Post } from './gfx/post';
 import { environment } from './gfx/rig';
@@ -180,7 +181,7 @@ export class Game {
     this.scene.environmentIntensity = 0.55;
     const zone = ZONES[id];
     for (const n of zone.npcs) {
-      const a = new Actor({ k: 'p', id: -1, n: n.name, c: n.id === 'shop' ? 'warlock' : 'knight', l: 1, r: 0, a: BARE, x: n.x, z: n.z, h: 100, f: 0 });
+      const a = new Actor({ k: 'p', id: -1, n: n.name, c: n.id === 'shop' || n.id === 'oath' ? 'warlock' : 'knight', l: 1, r: 0, a: BARE, x: n.x, z: n.z, h: 100, f: 0 });
       a.rig.setGeometry(npcGeometry(n.id));
       a.facing = n.rot;
       this.scene.add(a.group);
@@ -383,9 +384,9 @@ export class Game {
         if (!a) return;
         if (t) a.face(t.x, t.z);
         const vol = this.vol(a.x, a.z);
-        if (a.mob || a.cls === 'knight') {
+        if (a.mob || isMelee(a.cls!)) {
           a.play(a.mob?.boss ? 'smash' : 'swing');
-          const col = a.mob ? (a.mob.boss ? bossColor(a.mob) : '#c8b8b0') : (a.hero!.a.weapon?.[1] ?? 0) >= 9 ? '#ffc05a' : '#dfe8ff';
+          const col = a.mob ? (a.mob.boss ? bossColor(a.mob) : '#c8b8b0') : a.cls === 'riftblade' ? '#8ff5e4' : (a.hero!.a.weapon?.[1] ?? 0) >= 9 ? '#ffc05a' : '#dfe8ff';
           setTimeout(() => this.fx.slash(a.x, a.z, a.facing, col, a.scale * (a.mob ? 0.72 : 1)), a.mob?.boss ? 480 : 150);
           audio.slash(vol);
         } else if (t) {
@@ -443,7 +444,15 @@ export class Game {
         if (!a) return;
         a.level = e[2];
         this.fx.levelUp(a.x, a.z);
-        if (e[1] === this.meId) { audio.levelUp(); this.hooks.banner(`Level ${e[2]}`, 'You have 5 new stat points.'); }
+        if (e[1] === this.meId) { audio.levelUp(); { const c = store.character, t = c && trialOf(c.class, c.trial); this.hooks.banner(`Level ${e[2]}`, t?.level === e[2] ? 'Sister Averil in Haven Citadel has a trial for you.' : e[2] === ASCEND_LEVEL ? 'You may ascend now, or go on.' : `You have ${c ? pointsPerLevel(c.class, c.trial) : 5} new stat points.`); } }
+        return;
+      }
+      case 'rise': {
+        const [, id, trial] = e, a = this.actors.get(id);
+        if (!a) return;
+        const grown = !!a.hero && trial === 2;
+        rise(this.stage(this.vol(a.x, a.z), id === this.meId), a, grown);
+        if (grown) this.hooks.banner(id === this.meId ? className(a.hero!.c, true) : a.name, id === this.meId ? 'The second class is yours, and a new skill with it.' : `${a.name} has become ${/^[AEIOU]/.test(className(a.hero!.c, true)) ? 'an' : 'a'} ${className(a.hero!.c, true)}.`);
         return;
       }
       case 'potion': {

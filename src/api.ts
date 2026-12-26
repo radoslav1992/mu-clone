@@ -21,7 +21,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data;
 }
 
-export interface CharacterReply { character: CharacterView; user: UserView; gold?: number; forge?: ForgeResult }
+export interface CharacterReply { character: CharacterView; user: UserView; gold?: number; forge?: ForgeResult; /** The name of the class a trial brought. */ rose?: string | null }
 
 export const api = {
   me: () => call<Session | (Omit<Session, 'user'> & { user: null })>('GET', 'me'),

@@ -1,12 +1,13 @@
 import {
-  ASCEND_BONUS_POINTS, BAG_COLS, BAG_EXTRA_ROWS, CLASSES, EQUIP_SLOTS, ITEMS, MAX_CHARACTERS, MAX_LEVEL, MAX_POTIONS, VAULT_ROWS,
-  goldShop, sellPrice, type ClassId, type EquipSlot, type ItemRow,
+  ASCEND_BONUS_POINTS, ASCEND_LEVEL, BAG_COLS, BAG_EXTRA_ROWS, CLASSES, EQUIP_SLOTS, ITEMS, MAX_CHARACTERS, MAX_LEVEL, MAX_POTIONS, VAULT_ROWS,
+  RIFTBLADE_LEVEL, ascendExtra, goldShop, sellPrice, usersOf, type ClassId, type EquipSlot, type ItemRow,
 } from '../shared/data';
 import { findRoom, isSound, pack, planMove, planTidy, type Loc } from '../shared/bag';
 import { gearFrom, type Gear, type Place } from '../shared/formulas';
 import { optWorth, readOpts } from '../shared/options';
-import { BAR, SKILLS, knows, learned, readBar } from '../shared/skills';
+import { BAR, SKILLS, knows, learned, rankSkill, readBar, uses } from '../shared/skills';
 import type { Appearance, CharacterSummary, CharacterView, Look, UserView } from '../shared/protocol';
+import { className, isGrown, proofs, trialOf } from '../shared/trials';
 import { ZONES, isZone, type ZoneId } from '../shared/world';
 import type { UserRow } from './auth';
 import type { Env } from './env';
@@ -20,16 +21,21 @@ export interface CharacterRow {
   forge_charms: number; bag_rows: number; wing_skin: string | null; aura_skin: string | null; pet_active: number;
   zone: ZoneId; x: number; z: number; session_nonce: string | null; kit: number;
   skills: string; bar: string;
+  calling: ClassId | null; trial: number; boon: number;
 }
+/** Puts the right class on a row as it comes from the table, where a Riftblade is a knight with a calling. */
+export const asHero = <T extends CharacterRow | null>(row: T): T => (row?.calling && CLASSES[row.calling] ? { ...row, class: row.calling } : row);
 
 export const slotOf = (s: EquipSlot) => EQUIP_SLOTS.indexOf(s);
 
-export function appearance(row: Pick<CharacterRow, 'wing_skin' | 'aura_skin' | 'pet_active'>, gear: Gear): Appearance {
+export function appearance(row: Pick<CharacterRow, 'class' | 'trial' | 'wing_skin' | 'aura_skin' | 'pet_active'>, gear: Gear): Appearance {
   const look = (s: Place): Look | null => {
     const g = gear[s];
     return g ? (readOpts(g.opts).ex ? [ITEMS[g.base_id].tier, g.upgrade, 1] : [ITEMS[g.base_id].tier, g.upgrade]) : null;
   };
+  const from = (s: Place) => { const cls = gear[s] && ITEMS[gear[s]!.base_id].cls; return cls && cls !== row.class ? cls : undefined; }, wc = from('weapon'), oc = from('offhand');
   return {
+    ...(wc ? { wc } : {}), ...(oc ? { oc } : {}), ...(isGrown(row.class, row.trial) ? { g: 1 as const } : {}),
     helmet: look('helmet'), armor: look('armor'), weapon: look('weapon'),
     gloves: look('gloves'), pants: look('pants'), boots: look('boots'), offhand: look('offhand'),
     wings: row.wing_skin ?? gear.wings?.base_id ?? null,
@@ -53,7 +59,7 @@ export async function syncAfter(env: Env, c: CharacterRow) {
 // ---------------------------------------------------------------- reads
 
 export async function loadCharacter(env: Env, user: UserRow, id: string): Promise<CharacterRow> {
-  const c = await env.DB.prepare('SELECT * FROM characters WHERE id = ? AND user_id = ?').bind(id, user.id).first<CharacterRow>();
+  const c = asHero(await env.DB.prepare('SELECT * FROM characters WHERE id = ? AND user_id = ?').bind(id, user.id).first<CharacterRow>());
   if (!c) throw new ApiError(404, 'Character not found.');
   return c;
 }
@@ -65,7 +71,7 @@ export function requireTown(c: CharacterRow) {
 export async function characterView(env: Env, user: UserRow, id: string): Promise<CharacterView> {
   const c = await loadCharacter(env, user, id);
   const items = await loadItems(env.DB, id);
-  const { user_id, session_nonce, hp, mp, x, z, kit, ...rest } = c;
+  const { user_id, session_nonce, hp, mp, x, z, kit, calling, ...rest } = c;
   return { ...rest, bag_rows: bagRows(c), items };
 }
 
@@ -106,7 +112,7 @@ export async function characterList(env: Env, userId: string): Promise<Character
     ).bind(userId),
   ]);
   const gear = equips.results as (ItemRow & { character_id: string })[];
-  return (chars.results as unknown as CharacterRow[]).map((c) => ({
+  return (chars.results as unknown as CharacterRow[]).map(asHero).map((c) => ({
     id: c.id, name: c.name, class: c.class, level: c.level, resets: c.resets, zone: c.zone,
     look: appearance(c, gearFrom(gear.filter((g) => g.character_id === c.id))),
   }));
@@ -121,6 +127,7 @@ export async function createCharacter(env: Env, user: UserRow, nameIn: unknown, 
   }
   const cls = CLASSES[clsIn as ClassId];
   if (!cls) throw new ApiError(400, 'Pick a class.');
+  const rift = cls.id === 'riftblade';
   const id = crypto.randomUUID();
   const now = Date.now();
   const { x, z } = ZONES.haven.spawn;
@@ -130,17 +137,21 @@ export async function createCharacter(env: Env, user: UserRow, nameIn: unknown, 
   try {
     await env.DB.batch([
       assertSql(env.DB, '(SELECT COUNT(*) FROM characters WHERE user_id = ?) < ?', user.id, MAX_CHARACTERS),
+      ...(rift ? [assertSql(env.DB, 'EXISTS (SELECT 1 FROM characters WHERE user_id = ? AND (level >= ? OR resets > 0))', user.id, RIFTBLADE_LEVEL)] : []),
       env.DB.prepare(
-        `INSERT INTO characters (id, user_id, name, class, str, agi, vit, ene, hp, mp, gold, hp_potions, mp_potions, zone, x, z, kit, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 9999, 9999, 300, 20, 10, 'haven', ?, ?, 1, ?)`,
-      ).bind(id, user.id, name, cls.id, cls.base.str, cls.base.agi, cls.base.vit, cls.base.ene, x, z, now),
-      item(`weapon_${cls.id}_1`, 'weapon'),
+        `INSERT INTO characters (id, user_id, name, class, str, agi, vit, ene, hp, mp, gold, hp_potions, mp_potions, zone, x, z, kit, calling, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 9999, 9999, 300, 20, 10, 'haven', ?, ?, 1, ?, ?)`,
+      ).bind(id, user.id, name, rift ? 'knight' : cls.id, cls.base.str, cls.base.agi, cls.base.vit, cls.base.ene, x, z, rift ? cls.id : null, now),
+      item(`weapon_${cls.arms[0]}_1`, 'weapon'),
       item('armor_1', 'armor'),
       item('pants_1', 'pants'),
       item('boots_1', 'boots'),
     ]);
   } catch (e) {
-    if (isAssertFailure(e)) throw new ApiError(409, `You can have up to ${MAX_CHARACTERS} characters.`);
+    if (isAssertFailure(e)) {
+      const n = (await env.DB.prepare('SELECT COUNT(*) AS n FROM characters WHERE user_id = ?').bind(user.id).first<{ n: number }>())!.n;
+      throw new ApiError(409, n < MAX_CHARACTERS ? `Bring a hero to level ${RIFTBLADE_LEVEL} first. Then a Riftblade will answer you.` : `You can have up to ${MAX_CHARACTERS} characters.`);
+    }
     if (isUniqueFailure(e, 'name')) throw new ApiError(409, 'That name is taken.');
     throw e;
   }
@@ -322,16 +333,49 @@ export async function allocate(env: Env, c: CharacterRow, body: Record<string, u
   await syncAfter(env, c);
 }
 
+/** What one level above the lowest adds to an ascension. */
+const EACH = ascendExtra(ASCEND_LEVEL + 1);
 export async function ascend(env: Env, c: CharacterRow) {
   requireTown(c);
   await syncBefore(env, c);
   const b = CLASSES[c.class].base;
   const r = await env.DB.prepare(
-    `UPDATE characters SET level = 1, exp = 0, resets = resets + 1, str = ?, agi = ?, vit = ?, ene = ?, stat_points = (resets + 1) * ?
+    // Every value on the right is the one from before, the level included.
+    `UPDATE characters SET level = 1, exp = 0, resets = resets + 1, str = ?, agi = ?, vit = ?, ene = ?,
+       boon = boon + (MIN(level, ?) - ?) * ?, stat_points = (resets + 1) * ? + boon + (MIN(level, ?) - ?) * ?
      WHERE id = ? AND level >= ? AND resets = ?`,
-  ).bind(b.str, b.agi, b.vit, b.ene, ASCEND_BONUS_POINTS, c.id, MAX_LEVEL, c.resets).run();
-  if (!r.meta.changes) throw new ApiError(409, `Reach level ${MAX_LEVEL} to ascend.`);
+  ).bind(b.str, b.agi, b.vit, b.ene, MAX_LEVEL, ASCEND_LEVEL, EACH, ASCEND_BONUS_POINTS, MAX_LEVEL, ASCEND_LEVEL, EACH, c.id, ASCEND_LEVEL, c.resets).run();
+  if (!r.meta.changes) throw new ApiError(409, `Reach level ${ASCEND_LEVEL} to ascend.`);
   await syncAfter(env, c);
+}
+
+/** Hands Sister Averil what she asked for. The proof is used up, and the hero rises. */
+export async function swear(env: Env, c: CharacterRow) {
+  requireTown(c);
+  const t = trialOf(c.class, c.trial);
+  if (!t) throw new ApiError(409, 'There is nothing left for you to swear.');
+  const db = env.DB, need = proofs(c.class, c.trial), items = await loadItems(db, c.id);
+  const found = need.map((id) => items.find((i) => i.location === 'bag' && i.base_id === id)), gone = need.filter((_, i) => !found[i]);
+  if (gone.length) throw new ApiError(409, `Sister Averil still waits for ${gone.map((id) => ITEMS[id].name).join(' and ')}.`);
+  await syncBefore(env, c);
+  const skill = isGrown(c.class, c.trial + 1) && !isGrown(c.class, c.trial) ? rankSkill(c.class) : undefined, bar = readBar(c.bar, c.class), free = bar.indexOf('');
+  if (skill && free >= 0) bar[free] = skill.id;
+  try {
+    await db.batch([
+      ...found.map((i) => assertSql(db, `EXISTS (SELECT 1 FROM inventory_items WHERE id = ? AND character_id = ? AND location = 'bag')`, i!.id, c.id)),
+      assertSql(db, 'EXISTS (SELECT 1 FROM characters WHERE id = ? AND trial = ? AND level >= ?)', c.id, c.trial, t.level),
+      ...found.map((i) => db.prepare('DELETE FROM inventory_items WHERE id = ?').bind(i!.id)),
+      db.prepare('UPDATE characters SET gold = gold - ?, trial = trial + 1, boon = boon + ?, stat_points = stat_points + ?, bar = ? WHERE id = ?')
+        .bind(t.gold, t.points, t.points, skill ? bar.join() : c.bar, c.id),
+    ]);
+  } catch (e) {
+    if (isCheckFailure(e, 'gold')) throw new ApiError(402, 'Not enough gold.');
+    if (!isAssertFailure(e)) throw e;
+    const now = await loadCharacter(env, { id: c.user_id } as UserRow, c.id);
+    throw new ApiError(409, now.trial === c.trial && now.level < t.level ? `Come back at level ${t.level}.` : 'Your inventory just changed. Try again.');
+  }
+  await syncAfter(env, c);
+  return { rose: skill ? className(c.class, true) : null };
 }
 
 // ---------------------------------------------------------------- skills
@@ -342,7 +386,7 @@ export async function learn(env: Env, c: CharacterRow, body: Record<string, unkn
     .bind(str(body.itemId, 'itemId'), c.id).first<ItemRow>();
   const b = item && ITEMS[item.base_id], skill = b?.skill && SKILLS[b.skill];
   if (!item || !b || !skill) throw new ApiError(404, 'That item is not in your bag.');
-  if (skill.cls !== c.class) throw new ApiError(409, `Only ${skill.cls === 'ranger' ? 'a' : 'an'} ${CLASSES[skill.cls].name} can learn ${skill.name}.`);
+  if (!uses(c.class, skill.id)) throw new ApiError(409, `Only ${usersOf(b)} can learn ${skill.name}.`);
   const known = learned(c.skills, c.class);
   if (known.includes(skill.id)) throw new ApiError(409, `You already know ${skill.name}.`);
   // The room may be ahead of the stored level by up to ten seconds.
@@ -368,7 +412,8 @@ export async function setBar(env: Env, c: CharacterRow, body: Record<string, unk
   const want = body.bar;
   if (!Array.isArray(want) || want.length !== BAR || want.some((id) => typeof id !== 'string')) throw new ApiError(400, 'Missing or invalid "bar".');
   const ids = want as string[];
-  if (ids.some((id, i) => id && (!knows(c.class, c.skills, true, id) || ids.indexOf(id) !== i))) throw new ApiError(400, 'You do not know that skill.');
+  const grown = isGrown(c.class, c.trial);
+  if (ids.some((id, i) => id && (!(SKILLS[id]?.from === 'weapon' ? uses(c.class, id) : knows(c.class, id, { skills: c.skills, armed: null, grown })) || ids.indexOf(id) !== i))) throw new ApiError(400, 'You do not know that skill.');
   await env.DB.prepare('UPDATE characters SET bar = ? WHERE id = ?').bind(ids.join(), c.id).run();
   await syncAfter(env, c);
 }

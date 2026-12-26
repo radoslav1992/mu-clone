@@ -10,9 +10,9 @@ Done means built, tested and in `NOTES.md`. The slices are worked through in ord
 | --- | --- | --- | --- |
 | World and play | Town, fields, snow country, auto-play, minimap, music, jewels, +11, wings, vault, shop, drops on the ground, chat, party, trade | All of it, in Haven, the Ashen Plains and Rimewold | Done |
 | Gear | Five-piece sets, shields, rings, pendants, luck, additional options, excellent items, Jewel of Life | Eleven places, set bonus, off-hands for each class, luck, bonus levels, exalted options, Vital Jewel | Done |
-| Skills | About ten skills per class, learned from orbs and scrolls, weapon skills, knight combos, summons | Ten per class: three from birth, six from orbs or scrolls, one from the weapon. A bar of five places, knight combo, songs, poison, blink and a called beast | Done |
-| Growth | Level 400, a second class by quest, Magic Gladiator from level 220 | Level 100 and ascension | Next |
-| Lands | Dungeon, Noria, Lost Tower, Atlans, Tarkan, Icarus | None of these | To do |
+| Skills | About ten skills per class, learned from orbs and scrolls, weapon skills, knight combos, summons | Ten per class: three from birth, six from orbs or scrolls, one from the weapon, and an eleventh with the second class. A bar of five places, knight combo, songs, poison, blink and a called beast | Done |
+| Growth | Level 400, a second class by quest, Magic Gladiator from level 220 | Level 400, ascension from level 100, three trials with a second class, the Riftblade from level 100 | Done |
+| Lands | Dungeon, Noria, Lost Tower, Atlans, Tarkan, Icarus | None of these. Levels 100 to 400 have no monsters of their own yet | Next |
 | Monsters | About sixty kinds, golden invasions, the Red Dragon, Kundun's helpers | Fifteen kinds, three lords | To do |
 | Chaos machine | Chaos weapons, second wings, tickets, pets, fruits | Two wing recipes at the forge | To do |
 | Events | Devil Square, Blood Castle, Chaos Castle | The Crimson Spire, close to Devil Square | To do |

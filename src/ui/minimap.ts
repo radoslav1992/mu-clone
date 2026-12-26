@@ -20,7 +20,7 @@ const GROUND: Record<ZoneId, { land: string; path: string; speck: string; edge: 
 };
 const PROP: Partial<Record<PropKind, [fill: string, radius: number]>> = {
   tree: ['#241d18', 0.9], pine: ['#24402f', 1.15], oak: ['#22361b', 2.1], bush: ['#2b4221', 0.9], rock: ['#6b655f', 1], column: ['#a39b8d', 0.9], grave: ['#8d877c', 0.6],
-  pillar: ['#8c7a72', 1.4], brazier: ['#ff9a3c', 0.7], crystal: ['#6fa5b5', 0.65], well: ['#54707c', 1.7], cart: ['#6e4f35', 1.2], crate: ['#6e4f35', 1], statue: ['#4d86a3', 3.1],
+  pillar: ['#8c7a72', 1.4], brazier: ['#ff9a3c', 0.7], crystal: ['#6fa5b5', 0.65], well: ['#54707c', 1.7], cart: ['#6e4f35', 1.2], crate: ['#6e4f35', 1], statue: ['#4d86a3', 3.1], shrine: ['#d8cbb0', 1.9],
 };
 const MARK = { foe: '#ff5240', hero: '#8dff9a', npc: '#ffd36b', portal: '#8cc0ff', loot: '#fff3a8', me: '#fff8e4', mate: PARTY_COLOR };
 

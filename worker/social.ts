@@ -30,8 +30,8 @@ const REFUSED_MS = 15_000;
 const MAX_ASKS = 4;
 
 const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.z - b.z);
-const who = (h: Hero): Who => ({ charId: h.charId, name: h.name, cls: h.cls, level: h.level });
-const partyView = (p: Party): PartyView => ({ lead: p.members[0].name, m: p.members.map((m) => ({ n: m.name, c: m.cls, l: m.level, z: m.zone })) });
+const who = (h: Hero): Who => ({ charId: h.charId, name: h.name, cls: h.cls, level: h.level, ...(h.look.g ? { grown: 1 as const } : {}) });
+const partyView = (p: Party): PartyView => ({ lead: p.members[0].name, m: p.members.map((m) => ({ n: m.name, c: m.cls, l: m.level, z: m.zone, ...(m.grown ? { g: 1 as const } : {}) })) });
 
 /** Plain words only: no control or direction marks, no towers of accents, and no more than fits. */
 export function tidyWords(v: unknown) {
@@ -207,8 +207,8 @@ export class Social {
   private show(d: Deal) {
     const side = ({ items, gold, ok }: Half): DealSide => ({ items, gold, ok });
     d.halves.forEach((mine, i) => {
-      const theirs = d.halves[i ? 0 : 1], { name: n, cls: c, level: l } = theirs.h;
-      mine.h.out.deal = { rev: d.rev, n, c, l, mine: side(mine), theirs: side(theirs), busy: d.busy } satisfies DealView;
+      const theirs = d.halves[i ? 0 : 1], { name: n, cls: c, level: l } = theirs.h, g = theirs.h.look.g;
+      mine.h.out.deal = { rev: d.rev, n, c, l, ...(g ? { g } : {}), mine: side(mine), theirs: side(theirs), busy: d.busy } satisfies DealView;
     });
     this.room.rouse();
   }

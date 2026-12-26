@@ -39,7 +39,7 @@ export function comboBurst({ fx, vol, shake }: Stage, x: number, z: number) {
 export function perform(stage: Stage, a: Actor, id: string, x: number, z: number, targets: Actor[]) {
   const { fx, vol, shake, hurry } = stage, p = fx.particles, col = SKILLS[id]?.color ?? '#ffffff', color = new THREE.Color(col), t0 = targets[0];
   if (t0) a.face(t0.x, t0.z);
-  else if (id === 'wave' || id === 'pierce' || id === 'cleave' || id === 'fan') a.face(x, z);
+  else if (id === 'wave' || id === 'pierce' || id === 'cleave' || id === 'fan' || id === 'rend') a.face(x, z);
   const f = a.facing, ahead = (d: number, turn = 0) => [a.x + Math.sin(f + turn) * d, a.z + Math.cos(f + turn) * d] as const;
 
   switch (id) {
@@ -136,8 +136,83 @@ export function perform(stage: Stage, a: Actor, id: string, x: number, z: number
         shake(0.35);
       });
       return;
+    case 'tempest': {
+      // Four turns of the blade, each with its own ring of torn air, and a last blow that throws everything outward.
+      audio.wind(vol);
+      fx.rune(a.x, a.z, 3.4, col, 1.3);
+      for (let i = 0; i < 2; i++) hurry(i * 480, () => a.play('spin'));
+      for (let i = 0; i < 4; i++) hurry(140 + i * 240, () => {
+        audio.slash(vol);
+        fx.spin(a.x, a.z, i % 2 ? '#c8a878' : '#c8641c');
+        for (const s of [0, 1]) fx.arc(a.x, a.z, a.facing + i * 1.4 + s * Math.PI, 1.4, 5.4, s ? '#b86a24' : '#c84a14', 0.4, 0.6 + i * 0.22);
+        fx.ring(a.x, a.z, 1, 5, 0.2, 0.7 + i * 0.35, '#b8742c', 0.4);
+        for (let n = 0; n < 26; n++) { const o = rnd(0, 6.283), d = rnd(1.4, 4.6); p.emit({ x: a.x + Math.cos(o) * d, y: rnd(0.1, 1.2), z: a.z + Math.sin(o) * d, vx: -Math.sin(o) * 8, vz: Math.cos(o) * 8, vy: rnd(0.6, 3), life: rnd(0.3, 0.6), size: n % 4 ? 0.17 : 0.4, drag: 1.5, color: n % 4 ? color : DUST }); }
+        shake(0.12);
+      });
+      hurry(900, () => {
+        audio.slam(vol); shake(0.4);
+        fx.shock(a.x, a.z, 6.2, col, 0.6); fx.shock(a.x, a.z, 4, '#fff0d0', 0.4);
+        fx.crack(a.x, a.z, 5, '#ff8a2a', 1.4);
+        fx.flash(a.x, 1.5, a.z, '#ffb050', 100, 0.6);
+        p.burst(a.x, 0.6, a.z, 60, color, { speed: 9, life: 0.7, size: 0.2, up: 2, g: 8 });
+      });
+      return;
+    }
+
+    // ---------------------------------------------------------------- riftblades
+    case 'rend':
+      a.play('swing'); audio.slash(vol); hurry(110, () => audio.wave(vol * 0.7));
+      hurry(150, () => {
+        fx.slash(a.x, a.z, a.facing, '#d8fff6', 1.25);
+        fx.arc(a.x, a.z, a.facing, 1.4, 6.6, col, 0.46);
+        hurry(50, () => fx.arc(a.x, a.z, a.facing, 1.1, 5.4, '#1f8f86', 0.42, 0.55));
+        // The ground splits where the edge went by.
+        for (const q of [-0.4, 0, 0.4]) { const [ex, ez] = ahead(6.2, q), [sx, sz] = ahead(1.2, q); fx.lance(sx, 0.12, sz, ex, ez, 0.22, col, 0.55); }
+        fx.flash(a.x, 1.3, a.z, col, 60, 0.4);
+        for (let i = 0; i < 40; i++) { const q = rnd(-0.72, 0.72), [px, pz] = ahead(rnd(1.4, 6), q); p.emit({ x: px, y: rnd(0.1, 1.3), z: pz, vx: (px - a.x) * 0.8, vz: (pz - a.z) * 0.8, vy: rnd(0, 1.8), g: 4, life: rnd(0.25, 0.6), size: 0.18, color }); }
+      });
+      return;
+    case 'brand':
+      a.play('thrust'); audio.dash(vol); audio.fire(vol * 0.6);
+      hurry(210, () => {
+        const [tx, tz] = t0 ? [t0.x, t0.z] : ahead(2.2);
+        audio.pierce(vol); shake(0.15);
+        fx.lance(a.x, 1.1, a.z, a.x + (tx - a.x) * 1.7, a.z + (tz - a.z) * 1.7, 0.4, col, 0.4);
+        fx.lance(a.x, 1.1, a.z, tx, tz, 0.14, '#fff0c8', 0.3);
+        fx.rune(tx, tz, 1.7, col, 1.3);
+        fx.flame(tx, tz, 2.3, col, 0.8);
+        for (let i = 0; i < 4; i++) hurry(120 + i * 110, () => { const [px, pz] = inside(tx, tz, 0.7); fx.flame(px, pz, rnd(0.8, 1.4), col, rnd(0.5, 0.9)); });
+        fx.shock(tx, tz, 2.1, col, 0.4);
+        fx.flash(tx, 1.3, tz, '#ff8a3a', 90, 0.6);
+        p.burst(tx, 1.1, tz, 34, EMBER, { speed: 5.5, life: 0.7, size: 0.2, up: 2, g: 7 });
+      });
+      return;
 
     // ---------------------------------------------------------------- warlocks
+    case 'nova': {
+      // A second of gathering, while light falls inward, then a star goes out.
+      a.play('buff'); audio.vortex(vol);
+      fx.rune(a.x, a.z, 8.4, '#5a78d8', 1.3);
+      hurry(420, () => fx.rune(a.x, a.z, 4.6, col, 0.8));
+      for (let i = 0; i < 12; i++) hurry(i * 45, () => {
+        const q = i * 2.4, d = rnd(5, 8), turn = i % 2 ? 1 : -1;
+        fx.wisp((k, out) => { const e = k * k, r = d * (1 - e) + 0.2, o = q + turn * k * 2.4; out.set(a.x + Math.cos(o) * r, 0.5 + 2 * e + Math.sin(k * 9 + i) * 0.1, a.z + Math.sin(o) * r); }, i % 3 ? '#7c9cff' : '#e8f0ff', rnd(0.5, 0.85), 0.8);
+      });
+      for (let i = 0; i < 50; i++) hurry(Math.random() * 780, () => { const o = rnd(0, 6.283), r = rnd(3, 7); p.emit({ x: a.x + Math.cos(o) * r, y: rnd(0.1, 3), z: a.z + Math.sin(o) * r, vx: -Math.cos(o) * r * 3.4, vz: -Math.sin(o) * r * 3.4, life: 0.28, size: 0.2, color }); });
+      fx.flash(a.x, 2.4, a.z, '#6a88ff', 45, 1);
+      hurry(1000, () => {
+        const ox = a.x, oz = a.z;
+        audio.shatter(vol); audio.quake(vol); shake(0.8);
+        fx.beam(ox, oz, 1.5, 12, '#7c9cff', 0.7); fx.beam(ox, oz, 0.5, 14, '#dfe8ff', 0.5);
+        fx.flames(ox, oz, 0.8, 8.4, 2.6, '#4a64e0', 0.8);
+        [0, 80, 170].forEach((ms, i) => hurry(ms, () => { fx.shock(ox, oz, 9.2 - i * 1.6, i ? '#6a88ff' : '#e8f0ff', 0.75); fx.ring(ox, oz, 0.6, 8.6 - i * 1.4, 0.8 + i * 0.9, 0.3, i ? '#6a88ff' : col, 0.65); }));
+        fx.crack(ox, oz, 7.4, '#5a78ff', 2);
+        fx.flash(ox, 2.2, oz, '#9ab4ff', 170, 0.9);
+        for (let i = 0; i < 14; i++) { const q = (i / 14) * 6.283 + rnd(-0.1, 0.1), far = rnd(6.5, 9); fx.wisp((k, out) => { const e = 1 - (1 - k) ** 2; out.set(ox + Math.cos(q) * far * e, 1.6 + Math.sin(k * Math.PI) * 1.2 - k * 1.3, oz + Math.sin(q) * far * e); }, i % 3 ? '#8aa8ff' : '#ffffff', rnd(0.5, 0.9), rnd(0.5, 0.75)); }
+        p.burst(ox, 1.2, oz, 110, color, { speed: 12, life: 0.9, size: 0.24, drag: 2 });
+      });
+      return;
+    }
     case 'vortex':
       a.play('cast'); audio.vortex(vol);
       fx.vortex(x, z, 4.4, col);
@@ -267,6 +342,26 @@ export function perform(stage: Stage, a: Actor, id: string, x: number, z: number
       a.play('shoot'); audio.bow(vol);
       hurry(90, () => targets.concat(targets.length < 3 && t0 ? [t0, t0] : []).slice(0, 3).forEach((t, i) => hurry(i * 35, () => shoot(fx, a, t, 'arrow', col, 1))));
       return;
+    case 'flock':
+      a.play('shoot'); audio.bow(vol); audio.spirits(vol * 0.7);
+      fx.rune(a.x, a.z, 2.2, col, 0.7);
+      hurry(60, () => {
+        const from = a.weaponPoint(0.5);
+        fx.flash(from.x, 2, from.z, col, 60, 0.6);
+        // The birds leave on both sides of the hero, then close in from wherever they please.
+        targets.forEach((t, i) => {
+          const side = i % 2 ? 1 : -1, wide = 1.6 + (i >> 1) * 0.9, up = 1.4 + (i % 3) * 0.8, sx = Math.cos(f) * side * wide, sz = -Math.sin(f) * side * wide;
+          fx.wisp((k, out) => {
+            const swell = Math.sin(k * Math.PI);
+            out.set(from.x + (t.x - from.x) * k + sx * swell, from.y + (1.1 * t.scale - from.y) * k + up * swell + Math.sin(k * 22) * 0.1, from.z + (t.z - from.z) * k + sz * swell);
+          }, i % 2 ? '#a8c8d8' : '#4a9ad0', 0.95, 0.28 + i * 0.07);
+          hurry(280 + i * 70, () => {
+            fx.shock(t.x, t.z, 1.4, col, 0.3); fx.beam(t.x, t.z, 0.35, 2.6, '#5aa8d8', 0.3); audio.hit(vol * 0.5);
+            for (let n = 0; n < 12; n++) p.emit({ x: t.x, y: 1.1 * t.scale, z: t.z, vx: rnd(-2.4, 2.4), vz: rnd(-2.4, 2.4), vy: rnd(0.5, 2.8), g: 2.2, drag: 1.6, life: rnd(0.4, 0.9), size: 0.19, color: n % 3 ? color : ICE });
+          });
+        });
+      });
+      return;
     case 'frost':
       a.play('shoot'); audio.bow(vol); audio.frost(vol);
       hurry(80, () => {
@@ -365,6 +460,24 @@ function iceField({ fx, hurry }: Stage, x: number, z: number, r: number, n: numb
     hurry(Math.random() * 130, () => fx.spike(px, pz, rnd(1, 2.3), '#6cbcff', rnd(0.9, 1.3)));
   }
   fx.particles.burst(x, 0.4, z, 60, ICE, { speed: 6, life: 0.9, size: 0.2, up: 3.4, g: 9 });
+}
+
+/** A trial is behind somebody. The second one, which brings the new class, is seen across the whole town. */
+export function rise({ fx, vol, shake, hurry }: Stage, a: Actor, grown: boolean) {
+  const p = fx.particles, { x, z } = a, main = grown ? '#ffd890' : '#9fd8c8', color = new THREE.Color(main);
+  a.play('buff'); audio.song(vol, grown ? 0.75 : 1.1);
+  fx.rune(x, z, grown ? 4.6 : 2.6, main, grown ? 2.4 : 1.4);
+  fx.beam(x, z, 0.9, grown ? 9 : 5, main, grown ? 1.8 : 1);
+  for (let i = 0; i < (grown ? 6 : 2); i++) hurry(i * 210, () => fx.ring(x, z, 1.6 - i * 0.12, 0.9, 0.1, 2.9, i % 2 ? '#fff4d8' : main, 0.8));
+  if (!grown) return;
+  for (let i = 0; i < 8; i++) hurry(i * 110, () => { const q = i * 0.785; fx.wisp((k, out) => { const o = q + k * 5.5, r = 2.6 * (1 - k * 0.8); out.set(x + Math.cos(o) * r, 0.2 + k * 3.8, z + Math.sin(o) * r); }, i % 2 ? main : '#ffffff', 0.7, 1.1); });
+  hurry(1250, () => {
+    audio.combo(vol); shake(0.4);
+    fx.beam(x, z, 1.6, 15, main, 1.1); fx.beam(x, z, 0.5, 17, '#fff8e8', 0.9);
+    fx.shock(x, z, 7, main, 0.9); fx.shock(x, z, 4, '#fff8e8', 0.6);
+    fx.flash(x, 2.4, z, main, 150, 1.2);
+    p.burst(x, 1.4, z, 90, color, { speed: 7, life: 1.5, size: 0.24, up: 3, g: 2.5, drag: 1.4 });
+  });
 }
 
 /** Marks what a song or shout has reached. */

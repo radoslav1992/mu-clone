@@ -1,4 +1,4 @@
-import type { ClassId, ItemRow } from './data';
+import type { ArmsId, ClassId, ItemRow } from './data';
 import type { BuffId } from './skills';
 import type { ZoneId } from './world';
 
@@ -17,6 +17,11 @@ export interface Appearance {
   wingUp: number;
   aura: string | null;
   pet: boolean;
+  /** Set when the weapon or off-hand comes from another class than the hero's own. */
+  wc?: ArmsId;
+  oc?: ArmsId;
+  /** The hero holds the second class. */
+  g?: 1;
 }
 
 export interface HeroSpawn {
@@ -57,6 +62,8 @@ export type GameEvent =
   | ['dmg', target: number, src: number, amount: number, how: 0 | 1 | 2 | 3 | 4]
   | ['die', id: number, killer: number]
   | ['level', id: number, level: number]
+  /** A hero has put a trial behind them. */
+  | ['rise', id: number, trial: number]
   | ['potion', id: number, kind: 'hp' | 'mp']
   | ['heal', id: number, amount: number]
   | ['notice', text: string]
@@ -85,7 +92,7 @@ export interface SpireView {
 }
 
 /** Heroes are known to each other by name, which is unique. `z` is null while a member is offline. */
-export interface PartyView { lead: string; m: { n: string; c: ClassId; l: number; z: ZoneId | null }[] }
+export interface PartyView { lead: string; m: { n: string; c: ClassId; l: number; z: ZoneId | null; g?: 1 }[] }
 
 export type AskKind = 'party' | 'trade';
 export interface AskView { k: AskKind; id: number; n: string }
@@ -96,7 +103,7 @@ export interface DealSide { items: DealPiece[]; gold: number; ok: boolean }
 export interface DealView {
   /** Goes up whenever either offer changes. Accepting names the revision that was on screen. */
   rev: number;
-  n: string; c: ClassId; l: number;
+  n: string; c: ClassId; l: number; g?: 1;
   mine: DealSide; theirs: DealSide;
   /** The goods are changing hands, and nothing can be altered. */
   busy: boolean;
@@ -160,6 +167,8 @@ export interface CharacterView {
   wing_skin: string | null; aura_skin: string | null; pet_active: number; zone: ZoneId;
   /** Skills learned, and the five on the bar. See skills.ts. */
   skills: string; bar: string;
+  /** Trials done, and the points that stay after an ascension on top of 120 for each. */
+  trial: number; boon: number;
   items: ItemRow[];
 }
 export interface ServerConfig { sandbox: boolean; spirePeriodMs: number; spireOpenMs: number; now: number }
