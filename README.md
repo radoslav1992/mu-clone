@@ -39,6 +39,7 @@ To play from a phone on the same network, open the "Network" address that Vite p
 | Auto-Hunt | `H` | The crossed swords button |
 | Bag, Hero, Astral shop | `V` or `I`, `C`, `B` | The buttons at the top right |
 | Map of the whole area | `M`, or click the round map | Tap the round map |
+| Travel to another land | `T` | Menu, then Travel |
 | Move a piece in the bag or vault | Drag it | Hold it, then drag |
 | Drop a piece on the ground | Drag it out of the window, or pick it and press Drop | Pick it and press Drop, or drag it out where the ground shows |
 | Pack the bag or vault neatly | The Tidy button | The Tidy button |
@@ -58,7 +59,12 @@ Sound and music have separate switches in the menu. Browsers only allow sound af
 | Haven Citadel | Safe town | Every hero starts here |
 | Ashen Plains | 1 and up | North gate of Haven |
 | Rimewold | 15 and up | West gate of Haven |
+| The Barrowdeep | 84 to 134, opens at 80 | Far north-west gate of the Ashen Plains |
+| Thalmere | 132 to 198, opens at 125 | Far south-east gate of Rimewold |
+| Sunscar Wastes | 204 to 285, opens at 190 | Gate at the far end of Thalmere |
 | Crimson Spire | Matched to the party | East gate of Haven, every 10 minutes |
+
+The travel list carries a hero to any land that is open to them, for gold. The way to Haven is free. A Riftblade gets into the last three lands at two thirds of the level.
 
 ## Growing beyond the start
 
@@ -117,5 +123,6 @@ worker/       index.ts (REST routes), auth, characters, forge, shop, payments
               social.ts and trade.ts (chat, invitations, trades), party.ts (all parties)
 src/          game.ts (rendering loop, prediction, events), api, input, audio, music
   gfx/        Surfaces, sculpted models, lighting, scenery, effects, item pictures
+              lands.ts, sea.ts and desert.ts build the three lands past Rimewold
   ui/         HUD, windows and menus
 ```

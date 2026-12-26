@@ -4,7 +4,7 @@ import { type AskView, type Appearance, type DropView, type GameEvent, type Me, 
 import { EXALTED, pieceName, readOpts } from '../shared/options';
 import { CAST_GAP, SKILLS, needsAim } from '../shared/skills';
 import { className, pointsPerLevel, trialOf } from '../shared/trials';
-import { LOOT_RADIUS, NPC_RANGE, PORTAL_RADIUS, ZONES, spireWindow, step, type Npc, type Portal, type ZoneId } from '../shared/world';
+import { LOOT_RADIUS, NPC_RANGE, PORTAL_RADIUS, TRAVEL, ZONES, entryLevel, sees, spireWindow, step, type Npc, type Portal, type ZoneId } from '../shared/world';
 import { Net } from './api';
 import { audio } from './audio';
 import { music } from './music';
@@ -18,7 +18,8 @@ import { environment } from './gfx/rig';
 import { detail } from './gfx/sculpt';
 import { fireLight, sharedTime, world } from './gfx/shading';
 import { initSurfaces } from './gfx/surfaces';
-import { MOODS, NIGHT, PLAINS_GATE, SPIRE_GATE, Scenery, setGateOpen } from './gfx/scenery';
+import { PLAINS_GATE, SPIRE_GATE, gateColor, setGateOpen } from './gfx/gate';
+import { MOODS, NIGHT, Scenery } from './gfx/scenery';
 import { Overlay } from './gfx/overlay';
 import { isTouch, store } from './state';
 
@@ -188,7 +189,7 @@ export class Game {
       this.npcs.push({ npc: n, actor: a });
       this.overlay.labels.push({ x: n.x, y: 2.5, z: n.z, text: n.name, sub: n.title, color: '#ffd98a', size: 13, range: 26 });
     }
-    if (id !== 'spire') for (const p of zone.portals) this.overlay.labels.push({ x: p.x, y: 6.6, z: p.z, text: p.name, color: p.to === 'spire' ? '#ff8a8a' : p.to === 'rime' ? '#c4f2ff' : '#a9cbff', size: 14, range: 32 });
+    if (id !== 'spire') for (const p of zone.portals) this.overlay.labels.push({ x: p.x, y: 6.6, z: p.z, text: p.name, color: `#${new THREE.Color(gateColor(id, p.to)).lerp(new THREE.Color('#fff'), 0.45).getHexString()}`, size: 14, range: 32 });
   }
   private clearZone() {
     this.actors.forEach((a) => a.dispose());
@@ -384,7 +385,12 @@ export class Game {
         if (!a) return;
         if (t) a.face(t.x, t.z);
         const vol = this.vol(a.x, a.z);
-        if (a.mob || isMelee(a.cls!)) {
+        if (a.mob?.bolt && t) {
+          const color = a.mob.bolt;
+          a.play('cast');
+          setTimeout(() => shoot(this.fx, a, t, 'orb', color, 0.4 * a.scale), 260);
+          audio.cast(vol * 0.5);
+        } else if (a.mob || isMelee(a.cls!)) {
           a.play(a.mob?.boss ? 'smash' : 'swing');
           const col = a.mob ? (a.mob.boss ? bossColor(a.mob) : '#c8b8b0') : a.cls === 'riftblade' ? '#8ff5e4' : (a.hero!.a.weapon?.[1] ?? 0) >= 9 ? '#ffc05a' : '#dfe8ff';
           setTimeout(() => this.fx.slash(a.x, a.z, a.facing, col, a.scale * (a.mob ? 0.72 : 1)), a.mob?.boss ? 480 : 150);
@@ -408,9 +414,9 @@ export class Game {
         const [, id, src, amount, how] = e, crit = how === 1, rare = how === 2;
         const t = this.actors.get(id);
         if (!t) return;
-        if (!amount) { if (id === this.meId || src === this.meId) this.overlay.float(t.x, 1.7 * t.scale, t.z, 'Miss', '#b8c8dc', 14); return; }
+        if (!amount) { if (id === this.meId || src === this.meId) this.overlay.float(t.x, t.tall * 0.76 * t.scale, t.z, 'Miss', '#b8c8dc', 14); return; }
         t.hit();
-        const h = 1.7 * t.scale;
+        const h = t.tall * 0.76 * t.scale;
         if (id === this.meId) this.overlay.float(t.x, h, t.z, String(amount), how === 3 ? '#c8a890' : '#ff5a4a', how === 3 ? 13 : 15);
         else if (how === 4 || this.actors.get(src)?.master === this.meId) { if (src === this.meId || how !== 4) this.overlay.float(t.x, h, t.z, String(amount), how === 4 ? '#a4e85a' : '#c8f0d4', 14); }
         else if (src === this.meId) {
@@ -418,7 +424,7 @@ export class Game {
           if (crit || rare) this.shake = Math.max(this.shake, 0.12);
         }
         audio.hit(this.vol(t.x, t.z) * (src === this.meId || id === this.meId ? 0.9 : 0.3));
-        this.particles.burst(t.x, 1.1 * t.scale, t.z, src === this.meId ? 7 : 3, HIT, { speed: 3.2, life: 0.32, size: 0.13, g: 7 });
+        this.particles.burst(t.x, t.heart, t.z, src === this.meId ? 7 : 3, HIT, { speed: 3.2, life: 0.32, size: 0.13, g: 7 });
         return;
       }
       case 'die': {
@@ -444,7 +450,7 @@ export class Game {
         if (!a) return;
         a.level = e[2];
         this.fx.levelUp(a.x, a.z);
-        if (e[1] === this.meId) { audio.levelUp(); { const c = store.character, t = c && trialOf(c.class, c.trial); this.hooks.banner(`Level ${e[2]}`, t?.level === e[2] ? 'Sister Averil in Haven Citadel has a trial for you.' : e[2] === ASCEND_LEVEL ? 'You may ascend now, or go on.' : `You have ${c ? pointsPerLevel(c.class, c.trial) : 5} new stat points.`); } }
+        if (e[1] === this.meId) { audio.levelUp(); { const c = store.character, t = c && trialOf(c.class, c.trial), land = c && TRAVEL.find((z) => z.level > 1 && entryLevel(z.id, c.class) === e[2]); this.hooks.banner(`Level ${e[2]}`, t?.level === e[2] ? 'Sister Averil in Haven Citadel has a trial for you.' : e[2] === ASCEND_LEVEL ? 'You may ascend now, or go on.' : land ? `${land.name} is open to you. ${isTouch ? 'Travel there from the menu.' : 'Press T to travel there.'}` : `You have ${c ? pointsPerLevel(c.class, c.trial) : 5} new stat points.`); } }
         return;
       }
       case 'rise': {
@@ -682,7 +688,7 @@ export class Game {
     for (const a of this.actors.values()) {
       if (!a.foe || a.dead) continue;
       const d = Math.hypot(a.x - this.pos.x, a.z - this.pos.z);
-      if (d < r) { r = d; best = a; }
+      if (d < r && sees(ZONES[store.zone], this.pos, a)) { r = d; best = a; }
     }
     return best;
   }
@@ -957,6 +963,9 @@ const ZONE_TEXT: Record<ZoneId, string> = {
   haven: 'No blade is drawn inside these walls.',
   ashen: 'Camps grow deadlier the further you walk from the gate.',
   rime: 'The cold keeps what it kills. The lake is frozen hard enough to cross.',
+  barrow: 'Kings were walled in here, and not all of them were dead.',
+  deep: 'The city sank in one night. Its people are still inside.',
+  sands: 'The sun has not set here since someone ate it.',
   spire: 'Survive seven waves.',
 };
 const HIT = new THREE.Color('#ffb070'), SOUL = new THREE.Color('#7a9ab0'), HEALTH = new THREE.Color('#ff5a4a'), MANA = new THREE.Color('#5a8aff'), JEWEL = new THREE.Color();

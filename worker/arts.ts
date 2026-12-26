@@ -4,7 +4,7 @@ import type { GameEvent } from '../shared/protocol';
 import {
   BUFF_MS, CAST_GAP, COMBO, SKILLS, buffPower, isAttack, needsAim, uses, type BuffId, type SkillDef,
 } from '../shared/skills';
-import { resolve, step, type Vec, type Zone } from '../shared/world';
+import { resolve, sees, step, type Vec, type Zone } from '../shared/world';
 import { Beast, type Hero, type Mob } from './entities';
 
 /** What the skills need from the room they are cast in. */
@@ -48,7 +48,7 @@ export class Arts {
     let aim: Mob | null = null;
     if (needsAim(sk)) {
       const wanted = this.at.mobs.get(targetId) ?? this.at.mobs.get(h.target);
-      if (wanted && dist(h, wanted) - wanted.radius <= sk.range) aim = wanted;
+      if (wanted && dist(h, wanted) - wanted.radius <= sk.range && sees(this.at.zone(), h, wanted)) aim = wanted;
       else aim = this.nearest(h, sk.range);
       if (!aim) {
         // Out of reach: walk to the chosen target and cast on arrival.
@@ -73,11 +73,11 @@ export class Arts {
     let best: Mob | null = null, bd = range;
     for (const m of this.at.mobs.values()) {
       const d = dist(at, m) - m.radius;
-      if (d < bd) { bd = d; best = m; }
+      if (d < bd && sees(this.at.zone(), at, m)) { bd = d; best = m; }
     }
     return best;
   }
-  private within(at: Vec, r: number) { return [...this.at.mobs.values()].filter((m) => dist(at, m) - m.radius <= r); }
+  private within(at: Vec, r: number) { return [...this.at.mobs.values()].filter((m) => dist(at, m) - m.radius <= r && sees(this.at.zone(), at, m)); }
   private sort(at: Vec, list: Mob[]) { return list.sort((a, b) => dist(a, at) - dist(b, at)); }
 
   /** Lands a skill on everything in the list, and carries a knight's combo on if it struck at all. */
@@ -208,7 +208,11 @@ export class Arts {
   }
 
   private blink(h: Hero, sk: SkillDef, to: Vec) {
-    const d = dist(h, to), k = d > sk.range ? sk.range / d : 1, p = { x: h.x + (to.x - h.x) * k, z: h.z + (to.z - h.z) * k };
+    const d = dist(h, to), far = d > sk.range ? sk.range / d : 1, along = (k: number) => ({ x: h.x + (to.x - h.x) * far * k, z: h.z + (to.z - h.z) * far * k });
+    // Not through the wall of a crypt.
+    let k = 1;
+    while (k > 0 && !sees(this.at.zone(), h, along(k))) k -= 0.1;
+    const p = along(Math.max(0, k));
     // Out of one stone and not into the next.
     for (let i = 0; i < 3; i++) resolve(this.at.zone(), p, h.radius);
     this.at.tell(['skill', h.id, sk.id, p.x, p.z, []]);

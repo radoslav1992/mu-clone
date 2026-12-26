@@ -10,14 +10,14 @@ export interface Stage { fx: Fx; vol: number; shake(k: number): void; hurry(ms: 
 const v = new THREE.Vector3();
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const inside = (x: number, z: number, r: number) => { const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * r; return [x + Math.cos(a) * d, z + Math.sin(a) * d] as const; };
-const chest = (t: Actor) => new THREE.Vector3(t.x, 1.1 * t.scale, t.z);
+const chest = (t: Actor) => new THREE.Vector3(t.x, t.heart, t.z);
 const EMBER = new THREE.Color('#ff9a3a'), ICE = new THREE.Color('#d6f2ff'), DUST = new THREE.Color('#8a7460');
 
 /** An orb or arrow from a hero's weapon to a target. */
 export function shoot(fx: Fx, a: Actor, t: Actor, kind: 'orb' | 'arrow', color: string, size: number, dur = 0.19, then?: () => void) {
   if (a.dead) return;
-  fx.projectile(kind, a.weaponPoint(kind === 'orb' ? 1 : 0.5), () => v.set(t.x, 1.1 * t.scale, t.z), color, size, dur, () => {
-    fx.particles.burst(t.x, 1.1 * t.scale, t.z, 9, new THREE.Color(color), { speed: 2.6, life: 0.35, size: 0.18 });
+  fx.projectile(kind, a.weaponPoint(kind === 'orb' ? 1 : 0.5), () => v.set(t.x, t.heart, t.z), color, size, dur, () => {
+    fx.particles.burst(t.x, t.heart, t.z, 9, new THREE.Color(color), { speed: 2.6, life: 0.35, size: 0.18 });
     then?.();
   });
 }
@@ -353,11 +353,11 @@ export function perform(stage: Stage, a: Actor, id: string, x: number, z: number
           const side = i % 2 ? 1 : -1, wide = 1.6 + (i >> 1) * 0.9, up = 1.4 + (i % 3) * 0.8, sx = Math.cos(f) * side * wide, sz = -Math.sin(f) * side * wide;
           fx.wisp((k, out) => {
             const swell = Math.sin(k * Math.PI);
-            out.set(from.x + (t.x - from.x) * k + sx * swell, from.y + (1.1 * t.scale - from.y) * k + up * swell + Math.sin(k * 22) * 0.1, from.z + (t.z - from.z) * k + sz * swell);
+            out.set(from.x + (t.x - from.x) * k + sx * swell, from.y + (t.heart - from.y) * k + up * swell + Math.sin(k * 22) * 0.1, from.z + (t.z - from.z) * k + sz * swell);
           }, i % 2 ? '#a8c8d8' : '#4a9ad0', 0.95, 0.28 + i * 0.07);
           hurry(280 + i * 70, () => {
             fx.shock(t.x, t.z, 1.4, col, 0.3); fx.beam(t.x, t.z, 0.35, 2.6, '#5aa8d8', 0.3); audio.hit(vol * 0.5);
-            for (let n = 0; n < 12; n++) p.emit({ x: t.x, y: 1.1 * t.scale, z: t.z, vx: rnd(-2.4, 2.4), vz: rnd(-2.4, 2.4), vy: rnd(0.5, 2.8), g: 2.2, drag: 1.6, life: rnd(0.4, 0.9), size: 0.19, color: n % 3 ? color : ICE });
+            for (let n = 0; n < 12; n++) p.emit({ x: t.x, y: t.heart, z: t.z, vx: rnd(-2.4, 2.4), vz: rnd(-2.4, 2.4), vy: rnd(0.5, 2.8), g: 2.2, drag: 1.6, life: rnd(0.4, 0.9), size: 0.19, color: n % 3 ? color : ICE });
           });
         });
       });

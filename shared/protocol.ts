@@ -143,6 +143,8 @@ export type ClientMsg =
   | { t: 'loot'; id?: number }
   | { t: 'auto'; on: boolean }
   | { t: 'portal'; to: ZoneId }
+  /** Asks to be taken to a land from the travel list. */
+  | { t: 'ride'; to: ZoneId }
   | { t: 'hb' }
   | { t: 'say'; to: 'all' | 'party'; text: string }
   | { t: 'ask'; k: AskKind; id: number }

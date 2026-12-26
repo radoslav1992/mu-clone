@@ -15,7 +15,7 @@ interface Opts {
 }
 
 /** Texture repeats per metre, chosen so that bricks, boards and slates come out life-sized. */
-const DENSITY: Record<SetId, number> = { cobble: 0.22, flag: 0.24, brick: 0.44, roof: 0.4, wood: 1, plaster: 0.34, bark: 0.6, rock: 0.4, ash: 0.25, turf: 0.25, snow: 0.2, slush: 0.24, dirt: 0.25, crimson: 0.24, iron: 0.9, cloth: 1.1, glow: 1 };
+const DENSITY: Record<SetId, number> = { cobble: 0.22, flag: 0.24, brick: 0.44, roof: 0.4, wood: 1, plaster: 0.34, bark: 0.6, rock: 0.4, ash: 0.25, turf: 0.25, snow: 0.2, slush: 0.24, dirt: 0.25, crimson: 0.24, crypt: 0.3, silt: 0.25, mosaic: 0.25, sand: 0.25, sandstone: 0.4, causeway: 0.25, iron: 0.9, cloth: 1.1, glow: 1 };
 
 /**
  * A box whose edges are cut at 45 degrees. Corner normals follow the flat faces, so the cut
@@ -102,12 +102,20 @@ export class Kit {
   drum(set: SetId, color: string, r0: number, r1: number, h: number, p: Place = {}, o: Opts & { seg?: number; open?: boolean } = {}) {
     this.add(set, new THREE.CylinderGeometry(r1, r0, h, o.seg ?? 14, 1, o.open), color, { ...p, y: (p.y ?? 0) + h / 2 }, o);
   }
-  build(group: THREE.Group) {
-    for (const [set, list] of this.sets) {
-      const m = new THREE.Mesh(mergeGeometries(list), setMaterial(set));
-      m.castShadow = m.receiveShadow = set !== 'glow';
-      group.add(m);
-      list.forEach((g) => g.dispose());
+  /** With `tile`, everything is split into squares of that many metres, so what is out of view costs nothing. */
+  build(group: THREE.Group, tile = 0) {
+    for (const [set, all] of this.sets) {
+      const tiles = new Map<string, THREE.BufferGeometry[]>();
+      for (const g of all) {
+        const p = g.attributes.position, k = tile ? `${Math.floor(p.getX(0) / tile)},${Math.floor(p.getZ(0) / tile)}` : '', t = tiles.get(k);
+        if (t) t.push(g); else tiles.set(k, [g]);
+      }
+      for (const list of tiles.values()) {
+        const m = new THREE.Mesh(mergeGeometries(list), setMaterial(set));
+        m.castShadow = m.receiveShadow = set !== 'glow';
+        group.add(m);
+      }
+      all.forEach((g) => g.dispose());
     }
   }
 }

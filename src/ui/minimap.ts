@@ -1,6 +1,7 @@
 import { MOBS } from '../../shared/data';
 import { ZONES, type PropKind, type Zone, type ZoneId } from '../../shared/world';
 import type { Game } from '../game';
+import { gateColor } from '../gfx/gate';
 import { PARTY_COLOR } from '../gfx/overlay';
 import { isTouch, store } from '../state';
 import { h, press } from './dom';
@@ -16,11 +17,15 @@ const GROUND: Record<ZoneId, { land: string; path: string; speck: string; edge: 
   haven: { land: '#3c4a2b', path: '#85796a', speck: '#4c5c36', edge: '#a4957e' },
   ashen: { land: '#40342d', path: '#77624f', speck: '#51423a', edge: '#8c7763' },
   rime: { land: '#7e92a3', path: '#a6b4be', speck: '#90a3b2', edge: '#cfdbe3' },
+  barrow: { land: '#2f3134', path: '#5a5852', speck: '#3a3c3e', edge: '#8a8478' },
+  deep: { land: '#1f4a4c', path: '#5c8580', speck: '#295c5a', edge: '#8fc4b8' },
+  sands: { land: '#a98350', path: '#cdb184', speck: '#b8925c', edge: '#e6cd9c' },
   spire: { land: '#46292c', path: '#6e4644', speck: '#553236', edge: '#a35a52' },
 };
 const PROP: Partial<Record<PropKind, [fill: string, radius: number]>> = {
   tree: ['#241d18', 0.9], pine: ['#24402f', 1.15], oak: ['#22361b', 2.1], bush: ['#2b4221', 0.9], rock: ['#6b655f', 1], column: ['#a39b8d', 0.9], grave: ['#8d877c', 0.6],
   pillar: ['#8c7a72', 1.4], brazier: ['#ff9a3c', 0.7], crystal: ['#6fa5b5', 0.65], well: ['#54707c', 1.7], cart: ['#6e4f35', 1.2], crate: ['#6e4f35', 1], statue: ['#4d86a3', 3.1], shrine: ['#d8cbb0', 1.9],
+  pier: ['#8f8a80', 1], tomb: ['#77726a', 1.1], idol: ['#c9a25a', 1.9], coral: ['#c4574a', 0.8], kelp: ['#4f7a38', 0.7], shell: ['#d8d0c0', 0.8], vent: ['#3a3430', 0.8], dune: ['#bf9860', 3.4], cactus: ['#4f7238', 0.6], palm: ['#3f6a2c', 1.5], rib: ['#f0e4c8', 0.6], obelisk: ['#8a5f2c', 1],
 };
 const MARK = { foe: '#ff5240', hero: '#8dff9a', npc: '#ffd36b', portal: '#8cc0ff', loot: '#fff3a8', me: '#fff8e4', mate: PARTY_COLOR };
 
@@ -50,14 +55,14 @@ function paint(zone: Zone, px: number) {
   g.globalAlpha = 0.4;
   for (const k of zone.camps) { disc(k.x, k.z, k.r); g.fill(); }
   g.globalAlpha = 1;
-  for (const p of zone.pools ?? []) { disc(p.x, p.z, p.r); g.fillStyle = '#4f86a5'; g.fill(); g.lineWidth = 0.5; g.strokeStyle = '#cdeefa'; g.stroke(); }
+  for (const p of zone.pools ?? []) { disc(p.x, p.z, p.r); g.fillStyle = zone.id === 'sands' ? '#2f7a78' : '#4f86a5'; g.fill(); g.lineWidth = 0.5; g.strokeStyle = zone.id === 'sands' ? '#7fa05a' : '#cdeefa'; g.stroke(); }
   g.strokeStyle = 'rgb(12 9 10 / .75)';
   g.lineWidth = 0.35;
   for (const k of zone.circles) { const [fill, r] = PROP[k.prop] ?? ['#777', k.r]; disc(k.x, k.z, r * k.s); g.fillStyle = fill; g.fill(); if (r > 1.2) g.stroke(); }
   for (const b of zone.boxes) {
     g.save();
     g.translate(b.x, b.z);
-    g.fillStyle = zone.id === 'rime' ? '#5d4a43' : '#6d3c30';
+    g.fillStyle = b.prop === 'house' || b.prop === 'forge' || b.prop === 'stall' || b.prop === 'vault' || b.prop === 'fence' ? (zone.id === 'rime' ? '#5d4a43' : '#6d3c30') : { barrow: '#85817a', deep: '#8fb0a4', sands: '#7c5830' }[zone.id as string] ?? '#6d3c30';
     g.fillRect(-b.hw, -b.hd, b.hw * 2, b.hd * 2);
     // The ridge of the roof and its shaded side.
     const long = b.hw > b.hd;
@@ -73,6 +78,19 @@ function paint(zone: Zone, px: number) {
   g.lineWidth = 1;
   g.strokeStyle = col.edge;
   g.stroke();
+  return c;
+}
+
+const small = new Map<ZoneId, HTMLCanvasElement>();
+/** A thumbnail of a land, turned the way the map shows it. */
+export function landPicture(id: ZoneId, size: number) {
+  const zone = ZONES[id], c = h('canvas', { width: size * 2, height: size * 2, 'aria-hidden': 'true' }), g = c.getContext('2d')!, k = size / ((zone.half + MARGIN) * Math.SQRT2);
+  let base = small.get(id);
+  if (!base) small.set(id, (base = paint(zone, 2)));
+  g.translate(size, size);
+  g.rotate(TURN);
+  g.scale(k, k);
+  g.drawImage(base, -zone.half - MARGIN, -zone.half - MARGIN, (zone.half + MARGIN) * 2, (zone.half + MARGIN) * 2);
   return c;
 }
 
@@ -198,7 +216,7 @@ export class MiniMap {
     const gem = ([x, y]: [number, number], r: number, color: string) => { r *= s; g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.fillStyle = color; g.fill(); g.stroke(); };
     if (zone.id !== 'spire') for (const p of zone.portals) {
       const at = hold(...spot(p.x, p.z));
-      dot(at, 5, p.to === 'spire' ? '#ff8a80' : p.to === 'rime' ? '#d3f5ff' : MARK.portal);
+      dot(at, 5, gateColor(zone.id, p.to));
       dot(at, 2.2, '#1a2440');
     }
     for (const n of zone.npcs) gem(spot(n.x, n.z), 5, MARK.npc);

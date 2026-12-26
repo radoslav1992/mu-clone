@@ -8,7 +8,7 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 
 ## Who decides what
 
-- One Durable Object per zone (`haven`, `ashen`, `spire`) owns positions, health, cooldowns, spawns, damage and drops. Clients send intentions ("walk here", "cast Falling Star at that monster") and never results.
+- One Durable Object per zone (`haven`, `ashen`, `barrow` and so on) owns positions, health, cooldowns, spawns, damage and drops. Clients send intentions ("walk here", "cast Falling Star at that monster") and never results.
 - D1 owns everything of lasting value: gold, shards, items, upgrades, levels. The zone holds unsaved changes and writes them as deltas every 10 seconds, when a player leaves, and before the Worker spends anything.
 - Before a purchase, forge attempt or stat change, the Worker asks the zone to save the character. Afterwards it tells the zone to reload it. The D1 write is one transaction, and `CHECK` constraints and a unique index on bag cells stop overdrafts and duplicated items when requests race.
 - Each session stamps the character with a random value. A second window takes over cleanly, and a stale zone cannot overwrite newer data.
@@ -56,7 +56,7 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 
 ## Growth
 
-- **Beyond 100:** a hero can ascend at level 100 or go on to 400. Reaching level 150 takes about 3 times all the experience up to level 100, and level 400 about 100 times. The strongest monsters are at level 92 for now, so the least a kill can pay was raised from 10% to 30% of its experience. Lands for higher levels are the next slice.
+- **Beyond 100:** a hero can ascend at level 100 or go on to 400. Reaching level 150 takes about 3 times all the experience up to level 100, and level 400 about 100 times. A kill always pays at least 30% of its experience, however far the hero has outgrown it, because the strongest camp is at level 285 for now. Reckoned at one suitable kill every 7 seconds, level 200 comes about 16 hours after level 100, level 300 after 36, and level 400 after 143.
 - **Sister Averil** stands by the bell shrine in the south-east of Haven and sets three trials. Each asks for a level, gold and proof, and leaves stat points that outlast every ascension.
 
 | Trial | Level | Proof | Gold | Reward |
@@ -70,6 +70,18 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 - **Riftblade:** a fourth class, for accounts with a hero who has reached level 100 or has ascended. It gains 7 points a level, starts with 26 in every stat, uses the weapons and off-hands of knights and warlocks, and learns some of their skills. Its attack grows with strength while it holds a sword and with energy while it holds a staff. It wears no helmet, so its armour set is the other four pieces. It has no trials.
 - **Five heroes** for each account instead of three.
 - **Crimson Spire above level 100:** its monsters gain one level for every four of the party's, because gear stops at tier 5.
+
+## Lands
+
+- **Three lands follow Rimewold.** The Barrowdeep is a crypt of sixteen chambers behind the far gate of the Ashen Plains (monsters from 84 to 134). Thalmere is a drowned city behind the far gate of Rimewold (132 to 198). The Sunscar Wastes lie behind Thalmere (204 to 285). Each has six kinds of monster and a lord on Morgrath's timer: Veshkar the Unburied (145), Oruun the Deep Maw (212) and Khepraan the Sun-Eater (300).
+- **They open by level:** 80, 125 and 190. A Riftblade needs two thirds of that. The gates say so to anyone below it. Haven, the Ashen Plains and Rimewold have no such rule.
+- **Travel** is a list, not a place. It works anywhere except in the Spire, for 200 to 9,000 gold, and Haven is free. A hero who was hurt in the last five seconds cannot leave this way. The fee is taken by the database in one guarded step, so asking twice pays once.
+- **Walls in the Barrowdeep are real.** Nobody walks, sees, aims or blinks through them. Monsters and Auto-Hunt go round by the doors, which are listed with the map (`doors` in `shared/world.ts`). In the open lands ruins only block the way, not the view.
+- **Three tiers of gear** go with them: Tombgilt from level 110, Tideglass from 170 and Sunforged from 240. They drop and are never sold.
+- **Some monsters strike from afar:** wraiths, sirens and dunemaws. Their bolts cannot be dodged by walking; the blow is settled when it is cast, as with every other attack.
+- **Balance** comes from arithmetic, not from long play: a hero with a full set of the right tier at +7 to +9 stands 6 to 17 blows of a monster a little below their level and needs 4 to 14 seconds to kill it. A monster's attack grows by a fixed step past level 140, because the older curve outran what armour can take.
+- **The Spire** climbs with its heroes a little faster than before past level 100, now that there is gear for those levels.
+- **Under water nothing changes but the look.** There is no swimming, no breath to hold and no slower walking.
 
 ## Skills
 
@@ -114,7 +126,7 @@ The request was to feel more like MU Online without using its names, art or musi
 
 ## Music
 
-- **Original.** The five pieces (title, Haven, Ashen Plains, Rimewold, Crimson Spire) were written for this game. Nothing is quoted or transcribed from MU Online, whose soundtrack is under copyright.
+- **Original.** The eight pieces (title, Haven, Ashen Plains, Rimewold, the Barrowdeep, Thalmere, Sunscar Wastes, Crimson Spire) were written for this game. Nothing is quoted or transcribed from MU Online, whose soundtrack is under copyright.
 - **Written as notes, played live.** `src/music.ts` holds each piece as melody lines and one chord a bar. Harp and lute are modelled strings, drums and bells are computed once, and the rest is oscillators through a shared hall reverb. No audio is downloaded.
 - **When it plays.** It starts with the first click or tap, because browsers block sound before that. It cross-fades between places, loops, and pauses in a hidden tab. The music switch is separate from the sound switch; turning sound off silences both.
 - **Phones** use fewer oscillators for each note and a shorter reverb.
@@ -133,11 +145,12 @@ Everything is still made in code at start-up. No model, texture or picture file 
 - **Light.** The scene is drawn in high dynamic range, then bloom and a film-style grade are applied (`gfx/post.ts`). Each zone has its own moon, sky, mist and reflection map. Fires cast real light near the player, and the glow of every other fire is baked into one floor-plan texture (`gfx/shading.ts`).
 - **Surfaces.** Stone, wood, bark, earth and iron are small shader recipes that the GPU renders once into tiling colour, relief, roughness and cavity maps (`gfx/surfaces.ts`). The ground blends two of them by height, with worn paths, damp patches and contact shadows (`gfx/ground.ts`).
 - **Grass** is one carpet of about 15,000 small cards (5,000 on touch) that wraps around whoever the camera follows (`lawn` in `gfx/nature.ts`). Each card looks up what lies beneath it, so paths and floors stay bare, and the cost is the same in any zone: one draw call.
+- **The later lands** have builders of their own (`gfx/lands.ts`, `gfx/sea.ts`, `gfx/desert.ts`). Thalmere throws a moving net of light on everything that is lit, and its kelp, shafts of light and shoals of fish are moved by the GPU. The walls of the Barrowdeep are split by chamber, so only those in view are drawn. Monsters with other than two legs have skeletons and gaits of their own (`gfx/beasts.ts`, `gfx/gaits.ts`).
 - **Characters.** Bodies and heads are sculpted from blended shapes and meshed at load. Plate, cloth and blades are swept from profiles (`gfx/sculpt.ts`, `gfx/models.ts`). A figure is one skinned mesh with one material, so it costs one draw call plus its shadow.
 - **Items and interface.** Bag icons, dropped gear, window frames, slot rims and the orb settings are rendered from those same models (`gfx/relics.ts`). Icons are painted a few at a time while the title screen is up.
 - **Skill effects** are made of a few pooled parts, such as rings, flames, falling rock, ice and mist, each with its own small shader (`gfx/fx.ts`). `gfx/spells.ts` puts them together for every skill.
 - **Speed.** About once a second the median frame time is checked. If it runs long, the resolution drops first, then bloom, then half the grass, then shadows, then resolution once more. The ground is drawn after what stands on it, so hidden ground is never shaded. Trees, rocks and grass are split into 26 m squares so only the visible ones are drawn. Touch devices use smaller textures, coarser models, fewer lights and less grass.
-- Measured with 3 heroes and 10 monsters in view, counting the shadow pass: about 160 draw calls and 0.9 million triangles in the Ashen Plains on desktop, 130 and 0.5 million on touch. The grass carpet, fences and lamps came later and add about 0.03 million triangles in the Ashen Plains and 0.08 million in Haven, with at most five more draw calls. Frame rate has not been measured on real hardware, because the build machine has no GPU. Each frame does clearly more pixel work than the first version did, so check a mid-range phone first.
+- Measured with 3 heroes and 10 monsters in view, counting the shadow pass: about 160 draw calls and 0.9 million triangles in the Ashen Plains on desktop, 130 and 0.5 million on touch. The grass carpet, fences and lamps came later and add about 0.03 million triangles in the Ashen Plains and 0.08 million in Haven, with at most five more draw calls. In the three later lands the same count gives 100 to 170 draw calls, with 0.9 to 1.4 million triangles on desktop and 0.5 to 0.65 million on touch. Frame rate has not been measured on real hardware, because the build machine has no GPU. Each frame does clearly more pixel work than the first version did, so check a mid-range phone first.
 
 ## Database
 

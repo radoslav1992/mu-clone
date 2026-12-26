@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { ASTRAL_BY_SKU, CLASSES, MOBS, type ClassId, type MobDef } from '../../shared/data';
 import { F, type Appearance, type HeroSpawn, type MobSpawn, type Spawn } from '../../shared/protocol';
 import { shieldBubble, sigil, type Particles } from './fx';
-import { heroGeometry, mobGeometry } from './models';
+import { GAITS, kf, slither, type Stride } from './gaits';
+import { heroGeometry } from './models';
+import { mobGeometry } from './monsters';
 import { B, P, Part, Rig, RigBuilder, glowColor, rigMaterial } from './rig';
 import { Clay, tube } from './sculpt';
 import { Skin } from './surfaces';
@@ -11,22 +13,12 @@ import { Wings } from './wings';
 export type ActKind = 'swing' | 'shoot' | 'cast' | 'spin' | 'slam' | 'buff' | 'smash' | 'thrust' | 'rise';
 const ACT_MS: Record<ActKind, number> = { swing: 520, shoot: 480, cast: 560, spin: 560, slam: 700, buff: 700, smash: 850, thrust: 460, rise: 600 };
 
-/** The colour a lord fights in: embers, blood or frost. */
-export const bossColor = (m: MobDef) => (m.model === 'queen' ? '#6fd4ff' : m.skin ? '#ff2a3a' : '#ff7a1e');
+/** The colour a lord fights in: embers, blood, frost, grave fire, deep water or the sun. */
+export const bossColor = (m: MobDef) => ({ queen: '#6fd4ff', wraith: '#5affc0', hydra: '#4fe8e0', sunlord: '#ffb02a' } as Record<string, string>)[m.model] ?? (m.skin ? '#ff2a3a' : '#ff7a1e');
 
-/** Piecewise-linear keyframes with eased segments. */
-function kf(k: number, keys: [number, number][]) {
-  for (let i = 1; i < keys.length; i++) {
-    if (k <= keys[i][0]) {
-      const [a, va] = keys[i - 1], [b, vb] = keys[i];
-      const t = (k - a) / (b - a);
-      return va + (vb - va) * t * t * (3 - 2 * t);
-    }
-  }
-  return keys[keys.length - 1][1];
-}
+const v = new THREE.Vector3(), c = new THREE.Color(), stride: Stride = { phase: 0, walk: 0, strike: -1, fallen: 0, t: 0 };
 
-const v = new THREE.Vector3(), c = new THREE.Color();
+const LOW = new Set<string>(['spider', 'hound', 'worm', 'hydra']);
 
 export class Actor {
   id: number;
@@ -37,6 +29,8 @@ export class Actor {
   group = new THREE.Group();
   rig: Rig;
   scale = 1;
+  /** How far over its feet a name hangs, before `scale`. Beasts on four legs or eight are measured, everyone else stands like a man. */
+  tall = 2.25;
   x: number;
   z: number;
   facing = Math.random() * 6.28;
@@ -84,7 +78,9 @@ export class Actor {
       this.master = s.o ?? 0;
       this.name = this.mob.name;
       this.scale = this.mob.scale;
-      this.rig = new Rig(mobGeometry(this.mob.model, this.mob.skin));
+      const g = mobGeometry(this.mob.model, this.mob.skin);
+      this.rig = new Rig(g);
+      if (LOW.has(this.mob.model)) { if (!g.boundingBox) g.computeBoundingBox(); this.tall = g.boundingBox!.max.y + 0.3; }
     }
     this.group.add(this.rig.mesh);
     this.group.scale.setScalar(this.scale);
@@ -94,6 +90,8 @@ export class Actor {
   get cls(): ClassId | null { return this.hero?.c ?? null; }
   /** A beast that fights for a hero is no foe, whatever it looks like. */
   get foe() { return !!this.mob && !this.master; }
+  /** Where a blow lands on it, in metres above the ground. */
+  get heart() { return this.tall * 0.49 * this.scale; }
   get dead() { return this.dying >= 0 || (this.flags & F.DEAD) !== 0; }
 
   /** Applies a fresh spawn view: gear, level, and position after a teleport. */
@@ -205,8 +203,14 @@ export class Actor {
   private pose() {
     const b = this.rig.bones, w = this.walk, s = Math.sin(this.phase), idle = Math.sin(this.phase * 0.95) * (1 - w);
     const set = (i: B, x: number, y = 0, z = 0) => b[i].rotation.set(x, y, z);
-    const m = this.mob?.model;
-    const hunch = m === 'goblin' ? 0.32 : m === 'mane' ? 0.3 : m === 'golem' ? 0.12 : m === 'boss' ? 0.16 : m === 'skeleton' ? 0.1 : 0.03;
+    const m = this.mob?.model, gait = m && GAITS[m];
+    if (gait) {
+      stride.phase = this.phase; stride.walk = w; stride.strike = this.act && !this.dead ? this.actT : -1; stride.fallen = this.dead ? Math.min(1, this.dying / 0.7) : 0; stride.t = this.dead ? 0 : this.phase;
+      gait(b, stride);
+      this.rig.mesh.position.y = this.dead ? -Math.max(0, this.dying - 1.1) * 0.7 : 0;
+      return;
+    }
+    const hunch = m === 'goblin' ? 0.32 : m === 'mane' ? 0.3 : m === 'golem' ? 0.12 : m === 'boss' ? 0.16 : m === 'skeleton' ? 0.1 : m === 'finned' ? 0.24 : m === 'wraith' ? 0.12 : 0.03;
     let hipY = 1 - Math.abs(Math.cos(this.phase)) * 0.045 * w - 0.012 * idle;
     let hipR = 0, twist = s * 0.12 * w, lean = hunch + 0.15 * w + idle * 0.014;
 
@@ -215,8 +219,9 @@ export class Actor {
     if (this.arms === 'warlock') { aRx = -0.42; fRx = -1.02; aLx = -0.1; fLx = -0.35; aRz = -0.16; }
     else if (this.cls === 'ranger') { aRx = 0.08; fRx = -0.4; aLx = -0.42; fLx = -0.72; }
     else if (this.arms === 'knight') { aRx = -0.12; fRx = -0.98; aLx = 0; fLx = -0.45; aRz = -0.12; aLz = 0.13; }
+    else if (m === 'wraith') { aRx = -0.62; fRx = -0.78; aLx = -0.72; fLx = -0.7; aRz = -0.3; aLz = 0.3; }
     else if (m === 'boss' || m === 'darkknight') { aRx = -0.2; fRx = -0.7; aLx = -0.1; fLx = -0.6; aRz = -0.2; aLz = 0.2; }
-    else if (m === 'queen') { aRx = -0.4; fRx = -0.98; aLx = -0.12; fLx = -0.5; aRz = -0.2; aLz = 0.22; }
+    else if (m === 'queen' || m === 'naga' || m === 'sunlord') { aRx = -0.4; fRx = -0.98; aLx = -0.12; fLx = -0.5; aRz = -0.2; aLz = 0.22; }
     else if (m === 'mane' || m === 'golem') { aRx = -0.12; fRx = -0.42; aLx = -0.02; fLx = -0.5; aRz = -0.14; aLz = 0.16; }
     else { aRx = -0.3; fRx = -0.75; aLx = -0.35; fLx = -0.6; aRz = -0.13; aLz = 0.13; }
     const grip = this.arms === 'warlock' ? 0.35 : 1;
@@ -227,6 +232,8 @@ export class Actor {
     set(B.legR, s * 0.72 * w, 0, -0.03);
     set(B.shinL, (0.22 + Math.max(0, Math.sin(this.phase - 1.15)) * 1.05) * w + (m === 'goblin' ? 0.3 : 0));
     set(B.shinR, (0.22 + Math.max(0, -Math.sin(this.phase - 1.15)) * 1.05) * w + (m === 'goblin' ? 0.3 : 0));
+    // The dead do not walk, and nor does what has no legs.
+    if (m === 'wraith') { hipY = 1.16 + Math.sin(this.phase * 0.55) * 0.07; twist *= 0.3; lean += 0.12 * w; }
     if (m === 'goblin') { b[B.legL].rotation.x -= 0.3; b[B.legR].rotation.x -= 0.3; hipY -= 0.05; }
 
     let spinY = 0, headX = -lean * 0.6, mainX = 0;
@@ -326,6 +333,7 @@ export class Actor {
     set(B.cape2, 0.03 + w * 0.26 + Math.sin(ph - 0.9) * sway * 1.3, 0, Math.sin(this.phase * 0.8 - 0.7) * 0.04);
     set(B.cape3, 0.02 + w * 0.2 + Math.sin(ph - 1.8) * sway * 1.7, 0, Math.sin(this.phase * 0.8 - 1.4) * 0.05);
     set(B.skirt, 0.03 * idle - 0.05 * w, 0, s * 0.03 * w);
+    if (m === 'naga') slither(b, this.phase, w, this.dead ? Math.min(1, this.dying / 0.55) : 0);
   }
 
   /** Particles that belong to gear: orbiting sparks from +9, skin auras, buffs, and boss embers. */
@@ -365,6 +373,7 @@ export class Actor {
         const o = Math.random() * 6.28;
         p.emit({ x: this.x + Math.cos(o) * 0.62, y: 0.15, z: this.z + Math.sin(o) * 0.62, vy: 1.1, life: 1.1, size: 0.13, color: c.set(hue) });
       }
+      if (this.mob?.model === 'wraith' && Math.random() < 0.5) p.emit({ x: this.x + (Math.random() - 0.5) * 0.8 * this.scale, y: 0.1 + Math.random() * 0.5, z: this.z + (Math.random() - 0.5) * 0.8 * this.scale, vy: 0.5, life: 1.1, size: 0.2 * this.scale, color: c.set(this.mob.bolt ?? bossColor(this.mob)).multiplyScalar(0.55) });
       if (this.mob?.boss) p.emit({ x: this.x + (Math.random() - 0.5) * 2, y: Math.random() * 4, z: this.z + (Math.random() - 0.5) * 2, vy: 1.4, life: 0.9, size: 0.2, color: c.set(bossColor(this.mob)) });
     }
   }

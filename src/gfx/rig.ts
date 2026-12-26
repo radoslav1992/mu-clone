@@ -14,14 +14,15 @@ export const enum B { hips, torso, head, armL, foreL, armR, foreR, legL, shinL, 
 const TUCK = 0.045;
 const ARM = new Set<number>([B.armL, B.foreL, B.off, B.armR, B.foreR, B.main]);
 
-const BONES: [parent: number, x: number, y: number, z: number][] = [
+export type Bones = [parent: number, x: number, y: number, z: number][];
+export const HUMAN: Bones = [
   [-1, 0, 1, 0], [B.hips, 0, 1.05, 0], [B.torso, 0, 1.62, 0],
   [B.torso, 0.31 - TUCK, 1.47, 0], [B.armL, 0.37 - TUCK, 1.17, 0], [B.torso, TUCK - 0.31, 1.47, 0], [B.armR, TUCK - 0.37, 1.17, 0],
   [B.hips, 0.12, 0.98, 0], [B.legL, 0.145, 0.53, 0], [B.hips, -0.12, 0.98, 0], [B.legR, -0.145, 0.53, 0],
   [B.foreR, TUCK - 0.39, 0.86, 0.04], [B.foreL, 0.39 - TUCK, 0.86, 0.04], [B.torso, 0, 1.5, -0.17], [B.hips, 0, 1.0, 0],
   [B.cape, 0, 1.06, -0.24], [B.cape2, 0, 0.66, -0.28],
 ];
-const MIRROR: Partial<Record<number, number>> = { [B.armL]: B.armR, [B.foreL]: B.foreR, [B.legL]: B.legR, [B.shinL]: B.shinR };
+const MIRROR: Partial<Record<number, number>> = { [B.armL]: B.armR, [B.foreL]: B.foreR, [B.legL]: B.legR, [B.shinL]: B.shinR, [B.off]: B.main };
 
 /** The pieces a hero wears, as the shader numbers them. */
 export const enum Part { none, weapon, helmet, armor, gloves, pants, boots, offhand }
@@ -57,6 +58,10 @@ export class RigBuilder {
   private bone: number[] = [];
   private weight: number[] = [];
   private idx: number[] = [];
+  /** Where the joints sit, for creatures that are not built like people. */
+  bones: Bones | null = null;
+  /** Height of the middle and the reach from there. */
+  bound: [y: number, r: number] = [1.1, 2.6];
 
   private bind(list: [number, number][]) {
     const w = list.slice(0, 4), sum = w.reduce((s, b) => s + b[1], 0) || 1;
@@ -137,7 +142,8 @@ export class RigBuilder {
 
   /** With `only`, keeps just the parts lit by that upgrade slot, and with `floor` only those above it. */
   build(only = 0, floor = -9) {
-    for (let i = 0; i < this.pos.length / 3; i++) {
+    const people = !this.bones || this.bones[B.armL] === HUMAN[B.armL];
+    if (people) for (let i = 0; i < this.pos.length / 3; i++) {
       let w = 0;
       for (let k = i * 4; k < i * 4 + 4; k++) if (ARM.has(this.bone[k])) w += this.weight[k] * (this.bone[k] === B.armR || this.bone[k] === B.foreR || this.bone[k] === B.main ? 1 : -1);
       this.pos[i * 3] += w * TUCK;
@@ -157,7 +163,8 @@ export class RigBuilder {
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(this.bone, 4));
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.weight, 4));
     g.setIndex(this.idx);
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 2.6);
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, this.bound[0], 0), this.bound[1]);
+    if (this.bones) g.userData.bones = this.bones;
     return g;
   }
 }
@@ -298,12 +305,12 @@ export function glowColor(level: number, out = new THREE.Color()) {
   return out.set(level >= 11 ? '#b45cff' : level === 10 ? '#ff4214' : level === 9 ? '#ffa01e' : '#7fa8ff');
 }
 
-function skeleton() {
-  const bones = BONES.map(() => new THREE.Bone());
-  BONES.forEach(([p, x, y, z], i) => {
+function skeleton(layout: Bones = HUMAN) {
+  const bones = layout.map(() => new THREE.Bone());
+  layout.forEach(([p, x, y, z], i) => {
     const b = bones[i];
     if (p < 0) return b.position.set(x, y, z);
-    const [, px, py, pz] = BONES[p];
+    const [, px, py, pz] = layout[p];
     b.position.set(x - px, y - py, z - pz);
     bones[p].add(b);
   });
@@ -312,11 +319,12 @@ function skeleton() {
 
 export class Rig {
   mesh: THREE.SkinnedMesh;
-  bones = skeleton();
+  bones: THREE.Bone[];
   u: RigUniforms;
   constructor(geometry: THREE.BufferGeometry) {
     const { mat, u } = rigMaterial();
     this.u = u;
+    this.bones = skeleton(geometry.userData.bones);
     this.mesh = new THREE.SkinnedMesh(geometry, mat);
     this.mesh.add(this.bones[0]);
     this.mesh.updateMatrixWorld(true);

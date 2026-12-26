@@ -138,8 +138,10 @@ export class Overlay {
       this.text(l.text, l.color, l.size, p.x, p.y);
     }
     for (const a of actors.values()) {
-      const head = this.project(cam, a.x, 2.25 * a.scale, a.z);
-      const mid = this.project(cam, a.x, 1.0 * a.scale, a.z);
+      const head = this.project(cam, a.x, a.tall * a.scale, a.z);
+      // A lord can stand taller than the screen. Its name stays on it.
+      if (a.mob?.boss) head.y = Math.max(head.y, 30);
+      const mid = this.project(cam, a.x, a.tall * 0.44 * a.scale, a.z);
       a.seen = mid.on;
       a.sx = mid.x;
       a.sy = mid.y;
@@ -166,7 +168,7 @@ export class Overlay {
       const a = actors.get(id);
       if (!a || now > s.until) { this.words.delete(id); continue; }
       if (!a.seen) continue;
-      const w = s.pic.width / this.dpr, h = s.pic.height / this.dpr, x = this.project(cam, a.x, 2.25 * a.scale, a.z).x;
+      const w = s.pic.width / this.dpr, h = s.pic.height / this.dpr, x = this.project(cam, a.x, a.tall * a.scale, a.z).x;
       c.globalAlpha = Math.min(1, (now - s.from) / 120, (s.until - now) / 400);
       c.drawImage(s.pic, Math.max(4, Math.min(this.w - w - 4, x - w / 2)), Math.max(4, a.top - (a.hero && (a.hero.bot || a.hero.r > 0) ? 32 : 20) - h), w, h);
       c.globalAlpha = 1;

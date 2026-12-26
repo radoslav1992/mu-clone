@@ -82,6 +82,8 @@ export class Hero extends Body {
   /** Different attacks that landed in a row, for a knight's combo. */
   chain: string[] = [];
   chainAt = 0;
+  /** Paying for a ride, so nothing else may take the hero away. */
+  leaving = false;
   beast: Beast | null = null;
   nextAttack = 0;
   potReady = 0;
@@ -332,7 +334,7 @@ export function makeBot(id: number, taken: Set<string>, level: number): Hero {
   h.stats.vit += Math.round(points * 0.35);
   let tier = 1;
   TIER_LEVEL.forEach((l, i) => { if (level >= l) tier = i + 1; });
-  const up = () => Math.min(11, Math.floor(Math.random() * (3 + level / 6)));
+  const up = () => Math.min(11, Math.floor(Math.random() * (3 + Math.min(level, 100) / 6)));
   const wear = (base_id: string) => ({ base_id, upgrade: up(), opts: Math.random() < 0.05 ? 'x4' : '' });
   h.gear = {
     weapon: wear(`weapon_${arms}_${tier}`), armor: wear(`armor_${tier}`), pants: wear(`pants_${tier}`), boots: wear(`boots_${tier}`),

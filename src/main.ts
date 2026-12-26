@@ -83,6 +83,7 @@ bindInput(canvas, game, stick, {
   shop: () => playing && windows.open('astral'),
   map: () => playing && hud.map.toggle(),
   party: () => playing && windows.open('party'),
+  travel: () => playing && windows.open('travel'),
   chat: () => playing && social.speak(),
   escape: () => {
     if (!playing) return;

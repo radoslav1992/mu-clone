@@ -12,8 +12,8 @@ Done means built, tested and in `NOTES.md`. The slices are worked through in ord
 | Gear | Five-piece sets, shields, rings, pendants, luck, additional options, excellent items, Jewel of Life | Eleven places, set bonus, off-hands for each class, luck, bonus levels, exalted options, Vital Jewel | Done |
 | Skills | About ten skills per class, learned from orbs and scrolls, weapon skills, knight combos, summons | Ten per class: three from birth, six from orbs or scrolls, one from the weapon, and an eleventh with the second class. A bar of five places, knight combo, songs, poison, blink and a called beast | Done |
 | Growth | Level 400, a second class by quest, Magic Gladiator from level 220 | Level 400, ascension from level 100, three trials with a second class, the Riftblade from level 100 | Done |
-| Lands | Dungeon, Noria, Lost Tower, Atlans, Tarkan, Icarus | None of these. Levels 100 to 400 have no monsters of their own yet | Next |
-| Monsters | About sixty kinds, golden invasions, the Red Dragon, Kundun's helpers | Fifteen kinds, three lords | To do |
+| Lands | Dungeon, Noria, Lost Tower, Atlans, Tarkan, Icarus | A crypt (the Barrowdeep), a drowned city (Thalmere) and a desert (Sunscar Wastes), with monsters up to level 285, three lords, gear for levels 110, 170 and 240, and a travel list. A forest home, a tower to climb and a sky realm that needs wings are missing | Half done, next |
+| Monsters | About sixty kinds, golden invasions, the Red Dragon, Kundun's helpers | Thirty kinds, six lords | To do |
 | Chaos machine | Chaos weapons, second wings, tickets, pets, fruits | Two wing recipes at the forge | To do |
 | Events | Devil Square, Blood Castle, Chaos Castle | The Crimson Spire, close to Devil Square | To do |
 | Companions | Guardian Angel, Imp, Uniria, Dinorant | A looting Imp | To do |
@@ -35,6 +35,7 @@ Every slice brings its own look. These stand on their own:
 
 - [x] Separate armour, gloves, trousers, boots, helmet and off-hand on every hero
 - [x] A shifting sheen on exalted pieces
-- [ ] A look of its own for each new land, with weather
+- [x] A look of its own for the crypt, the drowned city and the desert, with weather
+- [ ] The same for the forest, the tower and the sky realm
 - [x] Effects for every new skill
 - [ ] Mounts that carry their rider

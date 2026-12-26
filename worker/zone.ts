@@ -6,7 +6,7 @@ import { sizeOf } from '../shared/bag';
 import { expFactor, expToNext, mitigate, spireLevel, toughness } from '../shared/formulas';
 import type { ClientMsg, GameEvent, ServerMsg, Spawn, SpireView, Update } from '../shared/protocol';
 import {
-  LOOT_RADIUS, PET_LOOT_RADIUS, PORTAL_RADIUS, SPIRE_WAVES, ZONES, isZone, resolve, spireWindow, step, type Vec, type Zone, type ZoneId,
+  LOOT_RADIUS, PET_LOOT_RADIUS, PORTAL_RADIUS, SPIRE_WAVES, ZONES, entryLevel, isZone, resolve, sees, spireWindow, step, type Vec, type Zone, type ZoneId,
 } from '../shared/world';
 import { PARTY_BONUS } from '../shared/social';
 import { SKILLS } from '../shared/skills';
@@ -402,17 +402,46 @@ export class ZoneRoom extends DurableObject<Env> {
         if (!h.auto) { h.target = 0; h.goal = null; }
         return;
       case 'portal': return this.portal(h, m.to, now);
+      case 'ride': return void this.ride(h, m.to, now);
     }
   }
 
   private portal(h: Hero, to: ZoneId, now: number) {
     const p = this.zone.portals.find((q) => q.to === to);
-    if (!p || (this.zone.id !== 'spire' && dist(h, p) > PORTAL_RADIUS + 1.5)) return;
+    if (!p || h.leaving || (this.zone.id !== 'spire' && dist(h, p) > PORTAL_RADIUS + 1.5)) return;
     if (to === 'spire') {
       const { periodMs, openMs } = spireTiming(this.env);
       if (!spireWindow(now, periodMs, openMs).open) return h.say('The Crimson Spire is sealed. Wait for it to open.');
     }
-    this.travel(h, to);
+    if (this.mayEnter(h, to)) this.travel(h, to);
+  }
+  private mayEnter(h: Hero, to: ZoneId) {
+    const need = entryLevel(to, h.cls);
+    if (h.level < need) h.say(`${ZONES[to].name} opens to heroes from level ${need} on.`);
+    return h.level >= need;
+  }
+  /** The travel list takes a hero to any land they have the level for, from anywhere, for gold. */
+  private async ride(h: Hero, to: ZoneId, now: number) {
+    const fee = isZone(to) ? ZONES[to].fee : undefined;
+    if (fee === undefined || to === this.zone.id || h.dead || h.leaving) return;
+    if (this.zone.id === 'spire') return h.say('Nobody is carried out of the Crimson Spire. Leave by its gate.');
+    if (now - h.lastHurt < 5000) return h.say('You are still in a fight. Get clear of it first.');
+    if (!this.mayEnter(h, to)) return;
+    if (h.gold < fee) return h.say(`The way to ${ZONES[to].name} costs ${fee.toLocaleString('en')} gold.`);
+    h.leaving = true;
+    try {
+      // The database has the last word on the gold, because the forge and the shop spend it too.
+      await this.flush(h);
+      const paid = !fee || (await this.env.DB.prepare('UPDATE characters SET gold = gold - ? WHERE id = ? AND session_nonce = ? AND gold >= ?').bind(fee, h.charId, h.nonce, fee).run()).meta.changes === 1;
+      if (!paid) return h.say(`The way to ${ZONES[to].name} costs ${fee.toLocaleString('en')} gold.`);
+      h.gold -= fee;
+      if (h.ws && this.heroes.has(h.id)) this.travel(h, to);
+    } catch (e) {
+      console.error('Could not carry a hero to another land', e);
+      h.say('The way is closed for a moment. Try again.');
+    } finally {
+      h.leaving = false;
+    }
   }
   private travel(h: Hero, to: ZoneId) {
     const ws = h.ws!;
@@ -456,7 +485,7 @@ export class ZoneRoom extends DurableObject<Env> {
     let best: Mob | null = null, bd = range;
     for (const m of this.mobs.values()) {
       const d = dist(at, m) - m.radius;
-      if (d < bd && ok(m)) { bd = d; best = m; }
+      if (d < bd && ok(m) && sees(this.zone, at, m)) { bd = d; best = m; }
     }
     return best;
   }
@@ -795,8 +824,9 @@ export class ZoneRoom extends DurableObject<Env> {
       const m = this.mobs.get(h.target);
       if (!m) { h.target = 0; h.queued = ''; } else {
         const d = dist(h, m) - m.radius;
-        if (h.queued && d <= SKILLS[h.queued].range) this.arts.cast(h, h.queued, m.id, now);
-        if (d > c.range) h.goal = { x: m.x, z: m.z };
+        const clear = d < 14 && sees(this.zone, h, m);
+        if (h.queued && clear && d <= SKILLS[h.queued].range) this.arts.cast(h, h.queued, m.id, now);
+        if (d > c.range || !clear) h.goal = { x: m.x, z: m.z };
         else {
           h.goal = null;
           if (now >= h.nextAttack) {
@@ -849,7 +879,7 @@ export class ZoneRoom extends DurableObject<Env> {
     let m = this.mobs.get(h.target) ?? null;
     if (m && taken(m)) { h.target = 0; m = null; }
     if (!m) {
-      const strongEnough = (q: Mob) => !taken(q) && q.level <= h.level + 12 && (!q.def.boss || h.level >= 75 || this.zone.id === 'spire');
+      const strongEnough = (q: Mob) => !taken(q) && q.level <= h.level + 12 && (!q.def.boss || h.level >= q.level - 10 || this.zone.id === 'spire');
       const leash = this.zone.id === 'spire' ? 999 : HUNT_LEASH;
       m = this.nearestMob(h, HUNT_RADIUS, (q) => strongEnough(q) && dist(q, anchor) < leash) ??
         this.nearestMob(anchor, leash, strongEnough);
@@ -873,8 +903,9 @@ export class ZoneRoom extends DurableObject<Env> {
     const want = real.length === 0 || real.length >= BOT_FILL_BELOW ? 0 : real.length >= 3 ? 3 : 4;
     for (const b of bots.slice(want)) this.drop(b);
     for (let i = bots.length; i < want; i++) {
-      const near = real[Math.floor(Math.random() * real.length)].level;
-      const level = i % 2 === 0 ? Math.max(3, Math.min(95, near + Math.round(rnd(1, 8)))) : Math.round(rnd(8, 80));
+      // Strong enough for the land they are in, and half of them about as strong as the heroes they meet.
+      const near = real[Math.floor(Math.random() * real.length)].level, least = Math.max(3, this.zone.level), most = this.zone.safe ? 380 : Math.max(...this.zone.camps.map((c) => MOBS[c.mob].level)) + 15;
+      const level = i % 2 === 0 ? Math.max(least, Math.min(most, near + Math.round(rnd(1, 8)))) : Math.round(rnd(Math.max(8, least), this.zone.safe ? 120 : most));
       const b = makeBot(this.nextId++, new Set([...this.heroes.values()].map((h) => h.name)), level);
       const s = this.zone.spawn;
       b.x = s.x + rnd(-7, 7);
@@ -932,7 +963,7 @@ export class ZoneRoom extends DurableObject<Env> {
       for (const h of [...this.heroes.values(), ...this.beasts.values()]) {
         if (h.dead || dist(h, this.zone.spawn) < this.zone.safeRadius) continue;
         const d = dist(h, m);
-        if (d < bd) { bd = d; m.target = h.id; }
+        if (d < bd && sees(this.zone, m, h)) { bd = d; m.target = h.id; }
       }
     }
     if (m.target) {
@@ -944,7 +975,7 @@ export class ZoneRoom extends DurableObject<Env> {
         m.goal = null;
       } else {
         const d = dist(m, h);
-        if (d > m.def.range) {
+        if (d > m.def.range || (m.def.range > 5 && !sees(this.zone, m, h))) {
           step(this.zone, m, h.x, h.z, m.def.speed * slow * dt, m.radius);
           m.moving = true;
           this.separate(m);
@@ -974,7 +1005,7 @@ export class ZoneRoom extends DurableObject<Env> {
       m.goal = { x: m.home.x + rnd(-r, r), z: m.home.z + rnd(-r, r) };
       // Bosses really roam: each stroll moves their territory.
       const roam = this.zone.lord?.roam;
-      if (m.def.boss && roam) m.home = { x: Math.max(roam[0], Math.min(roam[1], m.goal.x)), z: Math.max(roam[0], Math.min(roam[1], m.goal.z)) };
+      if (m.def.boss && roam) m.home = { x: Math.max(roam.x[0], Math.min(roam.x[1], m.goal.x)), z: Math.max(roam.z[0], Math.min(roam.z[1], m.goal.z)) };
     }
   }
 

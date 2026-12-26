@@ -1,7 +1,7 @@
 import {
   ASCEND_BONUS_POINTS, ASCEND_LEVEL, ASTRAL_SHOP, BAG_COLS, BAG_MAX_ROWS, BUNDLES, CHARM_FROM, CLASSES, ENRICH, EQUIP_SLOTS, ITEMS, MAX_LEVEL, MAX_UPGRADE, RECIPES, UPGRADES,
   SET_NAMES, SET_SLOTS, VAULT_ROWS, ascendExtra, canTemper, goldShop, isSold, sellPrice, suits, usersOf, type AstralItem, type EquipSlot, type ItemBase, type ItemRow, type JewelId, type StatId, type Stats,
-} from '../../shared/data';
+  MOBS } from '../../shared/data';
 import { afterMove, colOf, planMove, planTidy, rowOf, rowsUsed, sizeOf, wearProblem, type Loc, type Rows } from '../../shared/bag';
 import { PLACES, derive, expToNext, gearFrom, mainStat, setBonus, setSlots, upgradeMult, type Derived } from '../../shared/formulas';
 import { ADD_MAX, EXALTED, EXALTED_BASE, LUCK_FORGE, optLines, optWorth, pieceName, readOpts, takesOpts, writeOpts } from '../../shared/options';
@@ -9,7 +9,7 @@ import type { CharacterView, ClientMsg, DealSide, DealView, ForgeResult } from '
 import { BAR, CLASS_SKILLS, COMBO, SKILLS, buffPower, learned, rankSkill, type SkillDef } from '../../shared/skills';
 import { PARTY_BONUS, PARTY_MAX, SHARE_RANGE, TRADE_ROWS } from '../../shared/social';
 import { BEARERS, TRIALS, canSwear, className, isGrown, pointsPerLevel, proofs, trialOf } from '../../shared/trials';
-import { ZONES } from '../../shared/world';
+import { TRAVEL, ZONES, entryLevel } from '../../shared/world';
 import { api, HttpError, type CharacterReply } from '../api';
 import { audio } from '../audio';
 import type { Actor } from '../gfx/actor';
@@ -17,8 +17,9 @@ import { music } from '../music';
 import { isTouch, store } from '../state';
 import { h, num, pct } from './dom';
 import { bagIcon, icon } from './icons';
+import { landPicture } from './minimap';
 
-export type WinId = 'bag' | 'hero' | 'forge' | 'shop' | 'vault' | 'oath' | 'astral' | 'party' | 'trade' | 'menu' | 'account';
+export type WinId = 'bag' | 'hero' | 'forge' | 'shop' | 'vault' | 'oath' | 'astral' | 'party' | 'trade' | 'travel' | 'menu' | 'account';
 interface PieceOptions {
   quick?: (i: ItemRow) => void;
   /** Replaces selecting, and keeps the piece where it is. */
@@ -32,7 +33,7 @@ interface PieceOptions {
 type Landing = { loc: Loc | 'tray'; slot: number };
 
 const TITLE: Record<WinId, string> = {
-  bag: 'Bag', hero: 'Hero', forge: "Brakka's forge", shop: "Mirelle's wares", vault: 'Vault', oath: 'Sister Averil', astral: 'Astral shop', party: 'Party', trade: 'Trade', menu: 'Menu', account: 'Create your account',
+  bag: 'Bag', hero: 'Hero', forge: "Brakka's forge", shop: "Mirelle's wares", vault: 'Vault', oath: 'Sister Averil', astral: 'Astral shop', party: 'Party', trade: 'Trade', travel: 'Travel', menu: 'Menu', account: 'Create your account',
 };
 const TOWN: WinId[] = ['forge', 'shop', 'vault', 'oath'];
 const SLOT_NAME: Record<EquipSlot, string> = { helmet: 'Helmet', armor: 'Armor', weapon: 'Weapon', wings: 'Wings', gloves: 'Gloves', pants: 'Trousers', boots: 'Boots', offhand: 'Off-hand', pendant: 'Pendant', ring: 'Ring' };
@@ -111,7 +112,7 @@ export class Windows {
     });
     store.on('deal', () => this.dealChanged());
     for (const t of ['party', 'people'] as const) store.on(t, () => { if (this.current === 'party') this.render(); });
-    store.on('zone', () => { if (this.current && TOWN.includes(this.current) && store.zone !== 'haven') this.close(); });
+    store.on('zone', () => { if (this.current && TOWN.includes(this.current) && store.zone !== 'haven') this.close(); else if (this.current === 'travel') this.render(); });
   }
 
   open(w: WinId, tab = '') {
@@ -221,6 +222,7 @@ export class Windows {
       case 'astral': return this.astral(c);
       case 'party': return this.party();
       case 'trade': return this.trade();
+      case 'travel': return this.travel(c);
     }
   }
   private tabs(names: [id: string, label: string][]) {
@@ -953,14 +955,31 @@ export class Windows {
 
   // ================================================================ menu and account
 
+  /** Every land a hero can be carried to, from the first to the last. */
+  private travel(c: CharacterView): Node[] {
+    const lv = store.me?.lv ?? c.level, gold = store.me?.gold ?? c.gold;
+    return [
+      h('ul', { class: 'lands' }, TRAVEL.map((z) => {
+        const from = entryLevel(z.id, c.class), fee = z.fee ?? 0, here = z.id === store.zone, shut = lv < from, levels = z.camps.map((k) => MOBS[k.mob].level);
+        return h('li', { class: here ? 'here' : shut ? 'far' : '' }, landPicture(z.id, 62), h('div', null,
+          h('h3', null, z.name),
+          h('p', { class: 'dim' }, z.safe ? 'Forge, shop and vault' : `Levels ${Math.min(...levels)} to ${Math.max(...levels)}`),
+          here ? h('p', { class: 'good' }, 'You are here') : shut ? h('p', { class: 'bad' }, `Opens at level ${from}`)
+            : this.button(fee ? `Go for ${num(fee)} gold` : 'Go for free', () => { this.hooks.send({ t: 'ride', to: z.id }); this.close(); }, { gold: gold >= fee, off: gold < fee, k: `ride-${z.id}` })));
+      })),
+      h('p', { class: 'dim' }, `You carry ${num(gold)} gold. Nobody can be carried off in the middle of a fight, and the gates between the lands are free.`),
+    ];
+  }
+
   private menu() {
     const u = store.user!;
     const keys = isTouch
       ? [['Left thumb', 'Drag to walk'], ['Tap', 'Walk, attack, pick up, talk'], ['Swords', 'Auto-Hunt on or off'], ['Chest', 'Pick up nearby loot'], ['Tap a player', 'Trade, invite or mute']]
-      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['V or I', 'Bag'], ['C', 'Hero'], ['B', 'Astral shop'], ['Enter', 'Chat'], ['P', 'Party'], ['Click a player', 'Trade, invite or mute'], ['M', 'Map of the whole area'], ['Esc', 'Close a window, or open this menu']];
+      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['V or I', 'Bag'], ['C', 'Hero'], ['B', 'Astral shop'], ['Enter', 'Chat'], ['P', 'Party'], ['Click a player', 'Trade, invite or mute'], ['M', 'Map of the whole area'], ['T', 'Travel to another land'], ['Esc', 'Close a window, or open this menu']];
     return [
       h('div', { class: 'who' }, h('strong', null, u.guest ? 'Guest' : u.email), u.guest && h('span', { class: 'dim' }, 'Progress lives in this browser until you create an account.')),
       u.guest ? this.button('Create account', () => this.open('account'), { gold: true, cls: 'wide' }) : '',
+      store.zone === 'spire' ? '' : this.button('Travel', () => this.open('travel'), { cls: 'wide' }),
       this.button(audio.muted ? 'Turn sound on' : 'Turn sound off', () => { audio.toggle(); this.render(); }, { cls: 'wide', k: 'sound' }),
       this.button(music.on ? 'Turn music off' : 'Turn music on', () => { music.toggle(); this.render(); }, { cls: 'wide', k: 'music', off: audio.muted }),
       this.button('Change character', () => this.hooks.characterSelect(), { cls: 'wide' }),

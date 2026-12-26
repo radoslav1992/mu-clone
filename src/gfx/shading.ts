@@ -16,6 +16,8 @@ export const world = {
   uMaskExt: { value: 100 },
   /** 1 where snow lies on everything that faces the sky. */
   uSnow: { value: 0 },
+  /** 1 under water, where the light comes down in a moving net. */
+  uSea: { value: 0 },
   /** Chest of the hero the camera follows. Leaves thin out in front of it. */
   uHero: { value: new THREE.Vector3() },
 };
@@ -61,7 +63,7 @@ export function lit<T extends THREE.Material>(m: T, key: string, h: Hooks = {}):
       .replace('#include <common>', `#include <common>\n${h.vPars ?? ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${h.vBegin ?? ''}`)
       .replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>\n${h.vNormal ?? ''}`);
-    let f = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D uBounce, uNoise;\nuniform float uBounceExt, uTime, uSnow;\n${h.fPars ?? ''}`);
+    let f = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D uBounce, uNoise;\nuniform float uBounceExt, uTime, uSnow, uSea;\n${h.fPars ?? ''}`);
     const put = (chunk: string, code?: string) => { if (code !== undefined) f = f.replace(`#include <${chunk}>`, code); };
     put('map_fragment', h.map);
     put('roughnessmap_fragment', h.rough);
@@ -70,6 +72,13 @@ export function lit<T extends THREE.Material>(m: T, key: string, h: Hooks = {}):
     put('emissivemap_fragment', h.emissive);
     f = f.replace('#include <aomap_fragment>', `#include <aomap_fragment>
       #ifdef USE_FOG
+      if (uSea > 0.0) {
+        // Follow the light back up to one level, so the net lies unbroken over whatever it falls on.
+        vec2 sw = vWorldP.xz + vWorldP.y * vec2(0.62, -0.45); float st = uTime * 0.035;
+        float s1 = texture2D(uNoise, sw * 0.105 + vec2(st, st * 0.6)).r, s2 = texture2D(uNoise, sw * 0.127 - vec2(st * 0.7, st)).r;
+        float net = pow(1.0 - min(1.0, abs(s1 - s2) * 6.5), 4.0);
+        reflectedLight.directDiffuse *= 0.70 + 1.35 * net;
+      }
       {
         vec3 bounce = texture2D(uBounce, vWorldP.xz / uBounceExt + 0.5).rgb * exp(-max(vWorldP.y - 0.5, 0.0) * 0.24);
         #ifdef STANDARD

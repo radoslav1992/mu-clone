@@ -127,12 +127,12 @@ export interface MobStats { hp: number; atkMin: number; atkMax: number; def: num
 /** By level 30 most heroes have learned something, and by 80 they fight with a full bar. Monsters of the wilds answer with more health. */
 export const toughness = (level: number) => 1 + 0.3 * Math.min(1, Math.max(0, (level - 30) / 50));
 
-/** The level of the Spire's monsters for heroes of this level. Past 100 heroes gain points but no better gear, so the Spire climbs more slowly than they do. */
-export const spireLevel = (heroes: number) => Math.round(heroes <= 100 ? heroes : 100 + (heroes - 100) * 0.25);
+/** The level of the Spire's monsters for heroes of this level. Past 100 better gear is rarer than levels are, so the Spire climbs more slowly than they do. */
+export const spireLevel = (heroes: number) => Math.round(heroes <= 100 ? heroes : 100 + (heroes - 100) * 0.7);
 
 export function mobStats(def: MobDef, level = def.level): MobStats {
-  // Heroes wear five pieces of armour now, so blows from deeper in the wilds land a little harder.
-  const atk = (4 + 1.15 * level + 0.011 * level * level) * def.atkMult * (1 + Math.min(0.2, level / 400));
+  // Heroes wear five pieces of armour, so blows from deeper in the wilds land a little harder. In the lands past 140 they grow by the same step each level.
+  const near = Math.min(level, 140), atk = (4 + 1.15 * near + 0.011 * near * near + 3 * (level - near)) * def.atkMult * (1 + Math.min(0.2, level / 400));
   const exp = 10 + level * 6 + level * level * 0.45;
   return {
     hp: Math.round((20 + 10 * level + 0.6 * level * level) * def.hpMult * toughness(level)),

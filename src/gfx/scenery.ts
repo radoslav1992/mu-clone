@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { ZONES, pathDistance, rng, type Circle, type PropKind, type Zone, type ZoneId } from '../../shared/world';
 import type { Particles } from './fx';
-import { birds, flames, ground, lava, leaves, mist, sky, snowfall, water } from './ground';
+import { birds, blownSand, bubbles, dust, flames, ground, lava, leaves, mist, sigil, sky, snowfall, water } from './ground';
+import { PLAINS_GATE, RIME_GATE, SPIRE_GATE, gate, gateFor } from './gate';
 import { Kit, mat4 } from './kit';
+import { barrow, brazier, deep, sands, type Stage } from './lands';
 import { heroGeometry, outfit } from './models';
 import { barkMaterial, boughMaterial, boulder, broadleaf, brokenColumn, conifer, deadTree, flowerMaterial, grassClump, grassMaterial, headstone, iceCluster, iceMaterial, instanced, join, lawn, leafMaterial, rockMaterial, shrub, type Spot } from './nature';
 import { posed } from './rig';
 import { tube } from './sculpt';
-import { bakeBounce, lit, sharedTime, world, type Fire } from './shading';
+import { bakeBounce, lit, world, type Fire } from './shading';
 import { surfaceMaterial } from './surfaces';
 import { fbm, tex } from './textures';
 
@@ -19,6 +21,12 @@ export const MOODS: Record<ZoneId, Mood> = {
   haven: { day: true, fog: '#454a42', near: 17, far: 46, hemi: ['#aebfce', '#565340', 1.4], key: ['#ffe9cc', 3.7], fire: '#ff9a48', mist: ['#82826f', 0.1], sky: ['#141a2c', '#05070f', '#c9d8ff'], env: ['#7f8ea2', '#4a402a', '#fff0d2', '#a8683a'] },
   ashen: { fog: '#1a2224', near: 19, far: 48, hemi: ['#8aa2b2', '#3a3426', 1.15], key: ['#c8d4e0', 3.9], fire: '#ff8226', mist: ['#26333a', 0.46], sky: ['#1a2328', '#070a0d', '#c4d6e6'], env: ['#33464e', '#1e1a12', '#bcd4ec', '#c8783a'] },
   rime: { fog: '#6d7f94', near: 18, far: 50, hemi: ['#9db6d6', '#76879a', 1.15], key: ['#f0ecf0', 3.2], fire: '#ff8a32', mist: ['#4c6078', 0.42], sky: ['#33445a', '#0c1422', '#eaf2ff'], env: ['#5a7896', '#76899e', '#e4efff', '#ffb070'] },
+  // Torchlight in the dark, and nothing else.
+  barrow: { fog: '#0b0d10', near: 17, far: 42, hemi: ['#8794a6', '#3c342a', 0.95], key: ['#b9c8da', 2.3], fire: '#ff8a34', mist: ['#1f2c2c', 0.5], sky: ['#0b0d10', '#050607', '#8a98a8'], env: ['#2c3844', '#1c1610', '#a8c0d8', '#ff8a3a'] },
+  // Green daylight, a long way down.
+  deep: { fog: '#0c3440', near: 12, far: 42, hemi: ['#74b4c4', '#28524c', 1.2], key: ['#c8f4f0', 2.6], fire: '#4fe8d0', mist: ['#1c5a60', 0.34], sky: ['#0c3440', '#062028', '#9fe8e0'], env: ['#2c7c86', '#1a463e', '#d0fff4', '#4fd0c0'] },
+  // Noon that never ends.
+  sands: { day: true, fog: '#b39a72', near: 20, far: 54, hemi: ['#c8d4e4', '#8a6a44', 1.25], key: ['#ffeccb', 4.3], fire: '#ffa040', mist: ['#c8ab7c', 0.26], sky: ['#c8ab7c', '#6f8fae', '#fff4d8'], env: ['#b8b4a0', '#8a6a3c', '#fff6dc', '#d8985a'] },
   spire: { fog: '#1a0607', near: 24, far: 68, hemi: ['#a0626c', '#5a1a10', 0.8], key: ['#ffc0b0', 2.6], fire: '#ff4a26', mist: ['#2c0a0a', 0.3], sky: ['#2a080a', '#0c0204', '#ff9a84'], env: ['#4a161a', '#5a1608', '#ff9a88', '#ff4a1a'] },
 };
 
@@ -101,13 +109,7 @@ const sack = (k: Kit, x: number, z: number, s: number, y = 0) => { k.add('cloth'
 const CANDLES: [x: number, z: number, y: number, h: number][] = [[-0.45, 0.1, 1.24, 0.2], [0.46, 0.05, 1.24, 0.26], [-0.62, 0.85, 0.4, 0.3], [-0.82, 0.68, 0.4, 0.2], [0.7, 0.9, 0.4, 0.24], [0.92, 0.62, 0.4, 0.34], [-1.55, 0.95, 0.2, 0.2], [1.3, 1.25, 0.2, 0.26], [1.62, 0.7, 0.2, 0.16], [-1.2, 1.3, 0.2, 0.32], [0.35, 1.72, 0.2, 0.18]];
 
 const PROP_KIT: Partial<Record<PropKind, (k: Kit, c: Circle) => void>> = {
-  brazier(k) {
-    k.drum('brick', '#cfc5ba', 0.46, 0.38, 0.2, {}, { seg: 8 });
-    for (let i = 0; i < 3; i++) { const a = i * 2.094, c = Math.cos(a), s = Math.sin(a); k.add('iron', tube([[c * 0.44, 0.16, s * 0.44], [c * 0.16, 0.6, s * 0.16], [c * 0.3, 1.02, s * 0.3], [c * 0.47, 1.34, s * 0.47]], [0.04, 0.03, 0.03, 0.02], { seg: 5 }), '#8a8078'); }
-    k.add('iron', new THREE.TorusGeometry(0.19, 0.03, 5, 16).rotateX(Math.PI / 2), '#9a8f84', { y: 0.62 });
-    k.add('iron', new THREE.LatheGeometry([[0, 1.0], [0.2, 1.02], [0.4, 1.16], [0.5, 1.36], [0.54, 1.38], [0.5, 1.42], [0.42, 1.28]].map(([x, y]) => new THREE.Vector2(x, y)), 18), '#a89a8c');
-    for (let i = 0; i < 9; i++) k.add('glow', new THREE.IcosahedronGeometry(0.14, 0), i % 3 ? '#ff4a10' : '#ff8a30', { x: Math.cos(i * 2.4) * 0.12 * Math.sqrt(i), z: Math.sin(i * 2.4) * 0.12 * Math.sqrt(i), y: 1.32, rx: i, ry: i * 2 }, { shade: 0.25 });
-  },
+  brazier: (k) => brazier(k),
   // A street lamp on a turned post, with its lantern hung from an iron arm.
   lamp(k) {
     k.drum('brick', '#cfc5ba', 0.3, 0.26, 0.26, {}, { seg: 8 }); k.box('wood', '#8f7862', 0.17, 2.9, 0.17, { y: 0.2 }); k.box('iron', '#7a7068', 0.24, 0.1, 0.24, { y: 0.9 }); k.box('iron', '#7a7068', 0.22, 0.07, 0.22, { y: 3.08 });
@@ -235,49 +237,6 @@ function vault(k: Kit) {
   });
 }
 
-const gates = new Map<string, THREE.ShaderMaterial>();
-function gate(k: Kit, group: THREE.Group, fires: Fire[], x: number, z: number, ry: number, color: string, stone: string, set: 'flag' | 'crimson') {
-  k.at({ x, z, ry }, () => {
-    k.box(set, stone, 7, 0.2, 3.2); k.box(set, stone, 6.4, 0.2, 2.5, { y: 0.2 });
-    for (const s of [-1, 1]) {
-      k.box(set, stone, 1.5, 0.6, 1.7, { x: s * 2.4, y: 0.4 });
-      for (let i = 0; i < 5; i++) k.box(set, i % 2 ? '#d8cec2' : stone, i % 2 ? 1.16 : 1.04, 0.78, i % 2 ? 1.26 : 1.14, { x: s * 2.4, y: 1 + i * 0.78 });
-      k.box(set, stone, 1.5, 0.36, 1.6, { x: s * 2.4, y: 4.9 }); k.box(set, stone, 1.1, 0.5, 1.2, { x: s * 2.55, y: 5.26 });
-      k.add('iron', tube([[s * 2.6, 5.7, 0.35], [s * 2.95, 6.1, 0.2], [s * 2.7, 6.9, 0]], [0.1, 0.08, 0.02], { seg: 5 }), '#8a7a68'); k.add('iron', tube([[s * 2.6, 5.7, -0.35], [s * 2.95, 6.1, -0.2], [s * 2.7, 6.9, 0]], [0.1, 0.08, 0.02], { seg: 5 }), '#8a7a68');
-      k.add('glow', new THREE.OctahedronGeometry(0.5), color, { x: s * 2.6, y: 6.4, sx: 0.4, sy: 0.9, sz: 0.4 }, { shade: 0.3 });
-      for (let i = 0; i < 4; i++) k.add('glow', new THREE.OctahedronGeometry(0.5), color, { x: s * 2.4, y: 1.4 + i * 0.95, z: 0.6, sx: 0.16, sy: 0.34, sz: 0.06 }, { shade: 0.5 });
-    }
-    for (let i = 0; i < 9; i++) { const a = ((i + 0.5) / 9) * Math.PI, key = i === 4; k.box(set, i % 2 ? '#d8cec2' : stone, 0.92, key ? 1.0 : 0.72, key ? 1.3 : 1.05, { x: Math.cos(a) * 2.28, y: 4.72 + Math.sin(a) * 1.55, rz: a - Math.PI / 2 }); }
-  });
-  let m = gates.get(color);
-  if (!m) {
-    m = new THREE.ShaderMaterial({
-      uniforms: { ...world, c: { value: new THREE.Color(color) }, open: { value: 1 } },
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec2 vUv; uniform sampler2D uNoise; uniform float uTime, open; uniform vec3 c;
-        void main() { vec2 m = vec2(vUv.x * 4.0 - 2.0, vUv.y * 6.0), p = (m - vec2(0.0, 2.7)) / 2.4; float r = length(p), a = atan(p.y, p.x), t = uTime * 0.12;
-          float d = 1.8 - (m.y > 4.3 ? length(vec2(m.x, (m.y - 4.3) * 1.18)) : abs(m.x));
-          float l = log(r + 0.08); vec2 s = vec2(a * 0.3183 + l * 0.42, l * 0.36 + t * 1.4);
-          float n = texture2D(uNoise, s).r * 0.62 + texture2D(uNoise, s * 2.3 + vec2(t, -t)).b * 0.5;
-          float veil = smoothstep(0.36, 0.95, n), core = smoothstep(0.30, 0.0, r), rim = smoothstep(0.42, 0.0, d + (n - 0.5) * 0.35);
-          vec3 col = c * (0.05 + veil * veil * 0.85) + mix(c, vec3(1.0), 0.4) * (pow(veil, 7.0) * 1.1 + core * core * 0.7) + c * rim * rim * 1.7;
-          gl_FragColor = vec4(col * mix(0.10, 1.0, open), smoothstep(-0.04, 0.05, d) * mix(0.6, 0.94, open));
-#include <colorspace_fragment>
-        }`,
-      transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    });
-    gates.set(color, m);
-  }
-  const disc = new THREE.Mesh(new THREE.PlaneGeometry(4, 6).translate(0, 3, 0), m);
-  disc.position.set(x, 0.3, z);
-  disc.rotation.y = ry;
-  disc.renderOrder = 2;
-  group.add(disc);
-  // The gate throws its own light on the stones in front of it.
-  fires.push({ x: x + Math.sin(ry) * 1.6, y: 2, z: z + Math.cos(ry) * 1.6, size: 0, power: 0.85, color });
-}
-export const setGateOpen = (color: string, open: boolean) => { const m = gates.get(color); if (m) m.uniforms.open.value = open ? 1 : 0; };
-export const SPIRE_GATE = '#ff2f3f', PLAINS_GATE = '#4a92ff', RIME_GATE = '#9fe8ff';
 
 /** An iron lantern on a bracket, and the light it gives. */
 /** Split rails on rough posts, no two quite upright. */
@@ -296,6 +255,11 @@ function lantern(k: Kit, fires: Fire[], x: number, y: number, z: number) {
   fires.push({ x, y: y - 0.7, z, size: 0, power: 0.6, color: '#ffa850' });
 }
 
+/** The lands past the first gates build themselves. */
+const LANDS: Partial<Record<ZoneId, (s: Stage, zone: Zone) => void>> = { barrow, deep, sands };
+/** What hangs in the air there. */
+const AIR: Partial<Record<ZoneId, (low: boolean) => THREE.Points>> = { barrow: (low) => dust(low ? 90 : 200), deep: (low) => bubbles(low ? 90 : 220), sands: (low) => blownSand(low ? 110 : 260) };
+
 export class Scenery {
   group = new THREE.Group();
   fires: Fire[] = [];
@@ -307,32 +271,37 @@ export class Scenery {
   thin() { const g = this.grass?.geometry as THREE.InstancedBufferGeometry | undefined; if (g) g.instanceCount = g.userData.full >> 1; }
   /** Whatever the wind carries here, snow or leaves. */
   private flakes: THREE.Points | null = null;
+  /** Things that follow the hero about, like shoals and shafts of light. */
 
   constructor(public zoneId: ZoneId, private low: boolean, mood = MOODS[zoneId]) {
     const zone = ZONES[zoneId], kit = new Kit();
     world.uSnow.value = zoneId === 'rime' ? 1 : 0;
+    world.uSea.value = zoneId === 'deep' ? 1 : 0;
     this.day = !!mood.day;
     this.group.add(ground(zone), sky(...mood.sky));
-    for (const c of zone.circles) {
+    const far = LANDS[zoneId];
+    if (!far) for (const c of zone.circles) {
       const build = PROP_KIT[c.prop];
       if (build) kit.at({ x: c.x, z: c.z, ry: c.rot }, () => build(kit, c));
       if (c.prop === 'lamp') lantern(kit, this.fires, c.x + Math.cos(c.rot) * 0.55, 2.42, c.z - Math.sin(c.rot) * 0.55);
       if (c.prop === 'shrine') this.fires.push({ x: c.x + 0.5, y: 1.5, z: c.z + 0.5, size: 0, power: 0.8 });
       if (c.prop === 'brazier') this.fires.push({ x: c.x, y: 1.4, z: c.z, size: 1, power: 1 });
     }
-    if (zoneId === 'haven') this.town(kit, zone);
+    if (far) far({ kit, group: this.group, fires: this.fires, low }, zone);
+    else if (zoneId === 'haven') this.town(kit, zone);
     else if (zoneId === 'ashen') this.plains(kit, zone);
     else if (zoneId === 'rime') this.rime(kit, zone);
     else this.arena(kit, zone);
-    kit.build(this.group);
+    kit.build(this.group, zone.rooms ? 36 : 0);
     if (mood.day) for (const f of this.fires) f.power *= 0.4;
     const burning = this.fires.filter((f) => f.size > 0);
     if (burning.length) this.group.add(flames(burning, mood.fire));
     this.grass = lawn(zoneId, low);
     if (this.grass) this.group.add(this.grass);
     this.group.add((this.fog = mist(...mood.mist)));
-    if (mood.day) this.group.add((this.flakes = leaves(low ? 26 : 48)));
-    if (zoneId === 'haven' || zoneId === 'ashen') this.group.add(birds(low ? 5 : 9, mood.day ? '#2a2420' : '#0c0d10'));
+    if (mood.day && !far) this.group.add((this.flakes = leaves(low ? 26 : 48)));
+    if (AIR[zoneId]) this.group.add((this.flakes = AIR[zoneId]!(low)));
+    if (zoneId === 'haven' || zoneId === 'ashen' || zoneId === 'sands') this.group.add(birds(low ? 5 : 9, mood.day ? '#2a2420' : '#0c0d10'));
     bakeBounce(this.fires, zone.half * 2 + 24, mood.fire);
     this.group.traverse((o) => { if (o !== this.fog) o.matrixAutoUpdate = false; o.updateMatrix(); });
   }
@@ -440,7 +409,7 @@ export class Scenery {
     for (let i = 0; i < (low ? 150 : 280); i++) {
       const side = Math.floor(r() * 4), along = (r() * 2 - 1) * (zone.half + 12), out = zone.half + 1.5 + r() * 12;
       const [x, z] = [[along, -out], [-out, along], [along, out + 3], [out + 3, along]][side];
-      if (Math.hypot(x + 66, z + 66) > 8) rim.push({ x, z, rot: r() * 6, s: 1.1 + r() * 0.9 });
+      if (Math.hypot(x + 66, z + 66) > 8 && Math.hypot(x - 66, z - 66) > 8) rim.push({ x, z, rot: r() * 6, s: 1.1 + r() * 0.9 });
     }
     const boughs = boughMaterial(), near = conifer(3, low), far = conifer(8, true), pines = of('pine');
     instanced(this.group, near.boughs, boughs, pines, '#ffffff', 11); instanced(this.group, near.trunk, bark, pines, '#c8b8a8', 11);
@@ -461,6 +430,7 @@ export class Scenery {
     }
     instanced(this.group, grassClump(), grassMaterial(2.1), tufts, '#f4d8a4', 16, false, 0.4);
     gate(k, this.group, this.fires, -64.7, -64.7, Math.PI / 4, RIME_GATE, '#e6ecf0', 'flag');
+    gateFor(k, this.group, this.fires, 'rime', zone.portals.find((p) => p.to === 'deep')!, '#cfe0dc', 'flag');
     this.group.add((this.flakes = snowfall(low ? 420 : 900)));
   }
 
@@ -473,7 +443,7 @@ export class Scenery {
     for (let i = 0; i < (low ? 150 : 280); i++) {
       const side = Math.floor(r() * 4), along = (r() * 2 - 1) * (zone.half + 12), out = zone.half + 1.5 + r() * 12;
       const [x, z] = [[along, -out], [-out, along], [along, out + 3], [out + 3, along]][side];
-      if (Math.hypot(x - 69, z - 69) > 8) rim.push({ x, z, rot: r() * 6, s: 1 + r() * 0.8 });
+      if (Math.hypot(x - 69, z - 69) > 8 && Math.hypot(x + 66, z + 66) > 8) rim.push({ x, z, rot: r() * 6, s: 1 + r() * 0.8 });
     }
     const boughs = boughMaterial(), near = conifer(3, low), far = conifer(8, true);
     instanced(this.group, near.boughs, boughs, of('pine'), '#ffffff', 11); instanced(this.group, near.trunk, bark, of('pine'), '#c8b8a8', 11);
@@ -496,6 +466,7 @@ export class Scenery {
     }
     instanced(this.group, grassClump(), grassMaterial(), tufts, '#ffffff', 16, false, 0.55);
     gate(k, this.group, this.fires, 68.2, 68.2, -Math.PI * 0.75, PLAINS_GATE, '#f0e7da', 'flag');
+    gateFor(k, this.group, this.fires, 'ashen', zone.portals.find((p) => p.to === 'barrow')!, '#b8b0a4', 'flag');
   }
 
   private arena(k: Kit, zone: Zone) {
@@ -515,14 +486,7 @@ export class Scenery {
     const r = rng(9), rocks: Spot[] = Array.from({ length: 40 }, () => { const a = r() * 6.28, d = 36 + r() * 26; return { x: Math.cos(a) * d, z: Math.sin(a) * d, y: -13 + r() * 9, rot: r() * 6, s: 1.2 + r() * 3.4 }; });
     instanced(this.group, boulder(8, 5, 1.1), rockMaterial(0.2), rocks, '#8a5a58', 21, false);
     this.group.add(lava());
-    const sig = new THREE.Mesh(new THREE.PlaneGeometry(17, 17).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
-      uniforms: { uTime: sharedTime, map: { value: tex.rune() } },
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec2 vUv; uniform sampler2D map; uniform float uTime; void main() { vec2 p = vUv - 0.5; float a = atan(p.y, p.x); float k = texture2D(map, vUv).a * (0.35 + 0.65 * smoothstep(-0.6, 1.0, sin(a * 2.0 - uTime * 0.7 + length(p) * 7.0)));
-        gl_FragColor = vec4(vec3(0.9, 0.05, 0.03) * k * 0.3, 1.0);
-#include <colorspace_fragment>
-      }`, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    }));
+    const sig = sigil(17, '#e60d08', 0.3);
     sig.position.y = 0.03;
     this.group.add(sig);
   }
@@ -536,7 +500,7 @@ export class Scenery {
     while (this.emberAt > 1) {
       this.emberAt--;
       for (const f of near) if (Math.random() < 0.085 * f.size) p.emit({ x: f.x + (Math.random() - 0.5) * 0.4 * f.size, y: f.y + 0.3, z: f.z + (Math.random() - 0.5) * 0.4 * f.size, vy: 1.6 + Math.random() * 1.8, vx: (Math.random() - 0.35) * 1.3, vz: (Math.random() - 0.5) * 1.3, life: 1 + Math.random() * 1.1, size: 0.05 + Math.random() * 0.05, color: SPARK });
-      if (this.zoneId === 'rime') continue;
+      if (this.zoneId === 'rime' || this.zoneId in LANDS) continue;
       if (this.zoneId === 'haven' && !this.day && Math.random() < 0.05) p.emit({ x: x + (Math.random() - 0.5) * 30, y: 0.4 + Math.random() * 1.8, z: z + (Math.random() - 0.5) * 30, vx: (Math.random() - 0.5) * 0.7, vy: (Math.random() - 0.4) * 0.35, vz: (Math.random() - 0.5) * 0.7, life: 3.5, size: 0.075, color: FIREFLY });
       if (Math.random() < 0.3) p.emit({ x: x + (Math.random() - 0.5) * 34, y: 0.3 + Math.random() * 5, z: z + (Math.random() - 0.5) * 34, vx: 0.5, vy: this.zoneId === 'spire' ? 0.9 : -0.12, vz: 0.25, life: 4, size: this.zoneId === 'spire' ? 0.075 : 0.05, color: this.zoneId === 'spire' ? fire : MOTE });
     }

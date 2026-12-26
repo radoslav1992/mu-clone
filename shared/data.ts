@@ -132,47 +132,48 @@ export interface ItemBase {
   size: [w: number, h: number];
 }
 
-export const TIER_LEVEL = [1, 15, 30, 50, 75];
-const TIER_PRICE = [200, 2500, 15000, 70000, 260000];
-export const TIER_COLOR = ['#9a8f80', '#c9c2ae', '#d0703a', '#7d86a8', '#a83248'];
-const ATK: [number, number][] = [[6, 11], [18, 27], [36, 50], [62, 84], [100, 135]];
-const HELM_DEF = [3, 8, 15, 25, 38];
-const ARMOR_DEF = [6, 15, 28, 45, 68];
-const GLOVE_DEF = [2, 6, 11, 18, 28];
-const PANTS_DEF = [4, 11, 21, 34, 52];
-const BOOT_DEF = [2, 6, 12, 19, 30];
-const SHIELD_DEF = [4, 10, 18, 30, 46], SHIELD_BLOCK = [6, 8, 10, 12, 15];
-const OFF_ATK: [number, number][] = [[2, 3], [5, 8], [10, 14], [17, 24], [27, 37]], TOME_MP = [5, 8, 11, 14, 18], QUIVER_SPD = [3, 4, 5, 6, 8];
+/** The last three tiers are never for sale. The Barrowdeep, Thalmere and the Sunscar Wastes each keep one. */
+export const TIER_LEVEL = [1, 15, 30, 50, 75, 110, 170, 240];
+const TIER_PRICE = [200, 2500, 15000, 70000, 260000, 420000, 640000, 900000];
+export const TIER_COLOR = ['#9a8f80', '#c9c2ae', '#d0703a', '#7d86a8', '#a83248', '#6fb08a', '#4fb8d0', '#f0b848'];
+const ATK: [number, number][] = [[6, 11], [18, 27], [36, 50], [62, 84], [100, 135], [165, 220], [270, 350], [410, 520]];
+const HELM_DEF = [3, 8, 15, 25, 38, 56, 82, 114];
+const ARMOR_DEF = [6, 15, 28, 45, 68, 99, 144, 200];
+const GLOVE_DEF = [2, 6, 11, 18, 28, 41, 60, 83];
+const PANTS_DEF = [4, 11, 21, 34, 52, 76, 111, 154];
+const BOOT_DEF = [2, 6, 12, 19, 30, 44, 64, 89];
+const SHIELD_DEF = [4, 10, 18, 30, 46, 68, 99, 137], SHIELD_BLOCK = [6, 8, 10, 12, 15, 17, 19, 21];
+const OFF_ATK: [number, number][] = [[2, 3], [5, 8], [10, 14], [17, 24], [27, 37], [44, 59], [72, 94], [109, 139]], TOME_MP = [5, 8, 11, 14, 18, 21, 24, 27], QUIVER_SPD = [3, 4, 5, 6, 8, 9, 10, 12];
 
 const WEAPONS: Record<ArmsId, string[]> = {
-  knight: ['Rusted Cleaver', 'Gravewarden Blade', 'Cinderbrand', 'Dreadfang Greatsword', 'Worldsplitter'],
-  warlock: ['Crooked Branch', 'Whisperwood Staff', 'Emberglass Staff', 'Voidcaller', 'Starless Scepter'],
-  ranger: ["Hunter's Shortbow", 'Thornwood Bow', 'Ashwing Recurve', 'Nightstalker Longbow', 'Moonpiercer'],
+  knight: ['Rusted Cleaver', 'Gravewarden Blade', 'Cinderbrand', 'Dreadfang Greatsword', 'Worldsplitter', 'Barrow Kingsblade', 'Maw of the Deep', 'Dawnsever'],
+  warlock: ['Crooked Branch', 'Whisperwood Staff', 'Emberglass Staff', 'Voidcaller', 'Starless Scepter', 'Widowglass Crook', 'Drowned Choir', 'Zenith Rod'],
+  ranger: ["Hunter's Shortbow", 'Thornwood Bow', 'Ashwing Recurve', 'Nightstalker Longbow', 'Moonpiercer', 'Gravesilk Bow', 'Leviathan Rib', 'Noonfall'],
 };
 /** Better weapons are longer, so a good find also costs more room. */
 const WEAPON_SIZE: Record<ArmsId, [number, number][]> = {
-  knight: [[1, 3], [1, 3], [1, 4], [1, 4], [2, 4]],
-  warlock: [[1, 3], [1, 4], [1, 4], [1, 4], [2, 4]],
-  ranger: [[2, 3], [2, 3], [2, 3], [2, 4], [2, 4]],
+  knight: [[1, 3], [1, 3], [1, 4], [1, 4], [2, 4], [2, 4], [2, 4], [2, 4]],
+  warlock: [[1, 3], [1, 4], [1, 4], [1, 4], [2, 4], [2, 4], [2, 4], [2, 4]],
+  ranger: [[2, 3], [2, 3], [2, 3], [2, 4], [2, 4], [2, 4], [2, 4], [2, 4]],
 };
 const OFFHANDS: Record<ArmsId, string[]> = {
-  knight: ['Splintered Buckler', 'Bonesteel Kite', 'Cinderplate Shield', 'Dreadsteel Bulwark', 'Wyrmscar Aegis'],
-  warlock: ['Frayed Primer', 'Whisperwood Codex', 'Emberglass Grimoire', 'Voidbound Tome', 'Starless Testament'],
-  ranger: ['Hide Quiver', 'Thornwood Quiver', 'Ashwing Quiver', 'Nightstalker Quiver', 'Moonpiercer Quiver'],
+  knight: ['Splintered Buckler', 'Bonesteel Kite', 'Cinderplate Shield', 'Dreadsteel Bulwark', 'Wyrmscar Aegis', 'Tombgilt Rampart', 'Tideglass Shell', 'Sunforged Disc'],
+  warlock: ['Frayed Primer', 'Whisperwood Codex', 'Emberglass Grimoire', 'Voidbound Tome', 'Starless Testament', 'Widowglass Psalter', 'Choir of the Drowned', 'Zenith Canon'],
+  ranger: ['Hide Quiver', 'Thornwood Quiver', 'Ashwing Quiver', 'Nightstalker Quiver', 'Moonpiercer Quiver', 'Gravesilk Quiver', 'Leviathan Quiver', 'Noonfall Quiver'],
 };
 const OFFHAND_SIZE: Record<ArmsId, [number, number]> = { knight: [2, 2], warlock: [1, 2], ranger: [1, 2] };
-const HELMETS = ['Worn Cap', 'Bonesteel Helm', 'Cinderplate Helm', 'Dreadsteel Helm', 'Wyrmscar Helm'];
-const ARMORS = ['Worn Jerkin', 'Bonesteel Cuirass', 'Cinderplate Armor', 'Dreadsteel Armor', 'Wyrmscar Armor'];
-const GLOVES = ['Worn Gloves', 'Bonesteel Gauntlets', 'Cinderplate Gauntlets', 'Dreadsteel Gauntlets', 'Wyrmscar Gauntlets'];
-const PANTS = ['Worn Breeches', 'Bonesteel Tassets', 'Cinderplate Tassets', 'Dreadsteel Tassets', 'Wyrmscar Tassets'];
-const BOOTS = ['Worn Boots', 'Bonesteel Greaves', 'Cinderplate Greaves', 'Dreadsteel Greaves', 'Wyrmscar Greaves'];
+const HELMETS = ['Worn Cap', 'Bonesteel Helm', 'Cinderplate Helm', 'Dreadsteel Helm', 'Wyrmscar Helm', 'Tombgilt Helm', 'Tideglass Helm', 'Sunforged Helm'];
+const ARMORS = ['Worn Jerkin', 'Bonesteel Cuirass', 'Cinderplate Armor', 'Dreadsteel Armor', 'Wyrmscar Armor', 'Tombgilt Armor', 'Tideglass Armor', 'Sunforged Armor'];
+const GLOVES = ['Worn Gloves', 'Bonesteel Gauntlets', 'Cinderplate Gauntlets', 'Dreadsteel Gauntlets', 'Wyrmscar Gauntlets', 'Tombgilt Gauntlets', 'Tideglass Gauntlets', 'Sunforged Gauntlets'];
+const PANTS = ['Worn Breeches', 'Bonesteel Tassets', 'Cinderplate Tassets', 'Dreadsteel Tassets', 'Wyrmscar Tassets', 'Tombgilt Tassets', 'Tideglass Tassets', 'Sunforged Tassets'];
+const BOOTS = ['Worn Boots', 'Bonesteel Greaves', 'Cinderplate Greaves', 'Dreadsteel Greaves', 'Wyrmscar Greaves', 'Tombgilt Greaves', 'Tideglass Greaves', 'Sunforged Greaves'];
 /** What a full set is called, by tier. */
-export const SET_NAMES = ['Worn', 'Bonesteel', 'Cinderplate', 'Dreadsteel', 'Wyrmscar'];
+export const SET_NAMES = ['Worn', 'Bonesteel', 'Cinderplate', 'Dreadsteel', 'Wyrmscar', 'Tombgilt', 'Tideglass', 'Sunforged'];
 
 export const ITEMS: Record<string, ItemBase> = {};
 const add = (i: ItemBase) => { ITEMS[i.id] = i; };
 
-for (let t = 0; t < 5; t++) {
+for (let t = 0; t < TIER_LEVEL.length; t++) {
   const common = { kind: 'gear' as const, tier: t + 1, level: TIER_LEVEL[t], price: TIER_PRICE[t], color: TIER_COLOR[t] };
   add({ id: `helmet_${t + 1}`, name: HELMETS[t], slot: 'helmet', def: HELM_DEF[t], size: [2, 2], ...common });
   add({ id: `armor_${t + 1}`, name: ARMORS[t], slot: 'armor', def: ARMOR_DEF[t], size: [2, 3], ...common });
@@ -329,7 +330,7 @@ export const SPIRE_MOB = { hp: 0.5, atk: 1.35 };
 export interface MobDef {
   id: string;
   name: string;
-  model: 'skeleton' | 'goblin' | 'darkknight' | 'boss' | 'mane' | 'golem' | 'queen';
+  model: 'skeleton' | 'goblin' | 'darkknight' | 'boss' | 'mane' | 'golem' | 'queen' | 'spider' | 'wraith' | 'finned' | 'naga' | 'hydra' | 'hound' | 'worm' | 'sunlord';
   level: number;
   scale: number;
   hpMult: number;
@@ -340,6 +341,8 @@ export interface MobDef {
   aggro: number;
   /** Colour variant index for the model. */
   skin: number;
+  /** Fights from afar, with a bolt of this colour. */
+  bolt?: string;
   boss?: boolean;
 }
 
@@ -358,5 +361,29 @@ export const MOBS: Record<string, MobDef> = {
   glacier: { id: 'glacier', name: 'Glacier Knight', model: 'darkknight', level: 65, scale: 1.18, hpMult: 1.1, atkMult: 1.1, speed: 3.5, range: 2.4, attackMs: 1500, aggro: 8.5, skin: 2 },
   colossus: { id: 'colossus', name: 'Hoar Colossus', model: 'golem', level: 80, scale: 1.62, hpMult: 1.3, atkMult: 1.12, speed: 3, range: 2.8, attackMs: 1750, aggro: 8.5, skin: 1 },
   ysmira: { id: 'ysmira', name: 'Ysmira the Pale Queen', model: 'queen', level: 92, scale: 1.75, hpMult: 12, atkMult: 1.45, speed: 3.4, range: 3.6, attackMs: 1800, aggro: 11, skin: 0, boss: true },
+  // The Barrowdeep.
+  thrall: { id: 'thrall', name: 'Barrow Thrall', model: 'skeleton', level: 84, scale: 1.2, hpMult: 1, atkMult: 1, speed: 3.1, range: 2.1, attackMs: 1450, aggro: 7.5, skin: 2 },
+  weaver: { id: 'weaver', name: 'Tomb Weaver', model: 'spider', level: 94, scale: 1.05, hpMult: 0.95, atkMult: 1, speed: 4.2, range: 2.2, attackMs: 1250, aggro: 8, skin: 0 },
+  wraith: { id: 'wraith', name: 'Wailing Wraith', model: 'wraith', level: 104, scale: 1.12, hpMult: 0.9, atkMult: 0.95, speed: 3.4, range: 6.5, attackMs: 1700, aggro: 9, skin: 0, bolt: '#8ff0c8' },
+  cryptknight: { id: 'cryptknight', name: 'Crypt Knight', model: 'darkknight', level: 114, scale: 1.24, hpMult: 1.1, atkMult: 1.05, speed: 3.6, range: 2.4, attackMs: 1450, aggro: 8.5, skin: 3 },
+  matriarch: { id: 'matriarch', name: 'Widow Matriarch', model: 'spider', level: 124, scale: 1.55, hpMult: 1.15, atkMult: 1.05, speed: 4, range: 2.8, attackMs: 1400, aggro: 8.5, skin: 1 },
+  revenant: { id: 'revenant', name: 'Revenant', model: 'wraith', level: 134, scale: 1.36, hpMult: 1.05, atkMult: 1, speed: 3.6, range: 6.5, attackMs: 1650, aggro: 9, skin: 1, bolt: '#b48aff' },
+  veshkar: { id: 'veshkar', name: 'Veshkar the Unburied', model: 'wraith', level: 145, scale: 2.05, hpMult: 12, atkMult: 1.4, speed: 3.4, range: 4, attackMs: 1800, aggro: 12, skin: 2, boss: true },
+  // Thalmere.
+  tidespawn: { id: 'tidespawn', name: 'Tidespawn', model: 'finned', level: 132, scale: 1.08, hpMult: 1, atkMult: 1, speed: 3.7, range: 2.2, attackMs: 1350, aggro: 7.5, skin: 0 },
+  crawler: { id: 'crawler', name: 'Reef Crawler', model: 'spider', level: 145, scale: 1.3, hpMult: 1.2, atkMult: 1, speed: 3.2, range: 2.4, attackMs: 1600, aggro: 7.5, skin: 2 },
+  siren: { id: 'siren', name: 'Siren', model: 'naga', level: 158, scale: 1.12, hpMult: 0.9, atkMult: 0.95, speed: 3.5, range: 6.5, attackMs: 1650, aggro: 9, skin: 0, bolt: '#6fe0ff' },
+  tidereaver: { id: 'tidereaver', name: 'Tidespawn Reaver', model: 'finned', level: 171, scale: 1.34, hpMult: 1.1, atkMult: 1.05, speed: 3.9, range: 2.4, attackMs: 1350, aggro: 8.5, skin: 1 },
+  nagaguard: { id: 'nagaguard', name: 'Naga Warden', model: 'naga', level: 184, scale: 1.4, hpMult: 1.1, atkMult: 1.05, speed: 3.7, range: 2.8, attackMs: 1450, aggro: 8.5, skin: 1 },
+  coralgolem: { id: 'coralgolem', name: 'Coral Golem', model: 'golem', level: 198, scale: 1.6, hpMult: 1.3, atkMult: 1.1, speed: 3, range: 2.8, attackMs: 1750, aggro: 8.5, skin: 2 },
+  oruun: { id: 'oruun', name: 'Oruun the Deep Maw', model: 'hydra', level: 212, scale: 2.1, hpMult: 12, atkMult: 1.4, speed: 3.2, range: 4.4, attackMs: 1800, aggro: 12, skin: 0, boss: true },
+  // The Sunscar Wastes.
+  scorpion: { id: 'scorpion', name: 'Dune Scorpion', model: 'spider', level: 204, scale: 1.2, hpMult: 1, atkMult: 1, speed: 4.1, range: 2.5, attackMs: 1350, aggro: 8, skin: 3 },
+  gravehound: { id: 'gravehound', name: 'Grave Hound', model: 'hound', level: 220, scale: 1.2, hpMult: 0.95, atkMult: 1, speed: 4.6, range: 2.1, attackMs: 1200, aggro: 9, skin: 0 },
+  sentinel: { id: 'sentinel', name: 'Bronze Sentinel', model: 'golem', level: 236, scale: 1.5, hpMult: 1.25, atkMult: 1.05, speed: 3.1, range: 2.7, attackMs: 1700, aggro: 8, skin: 3 },
+  duelist: { id: 'duelist', name: 'Sunscar Duelist', model: 'darkknight', level: 252, scale: 1.26, hpMult: 1.05, atkMult: 1.1, speed: 4, range: 2.4, attackMs: 1300, aggro: 8.5, skin: 4 },
+  dunemaw: { id: 'dunemaw', name: 'Dunemaw', model: 'worm', level: 268, scale: 1.5, hpMult: 1.15, atkMult: 1, speed: 3.2, range: 6.5, attackMs: 1700, aggro: 9, skin: 0, bolt: '#ffb84a' },
+  emperor: { id: 'emperor', name: 'Emperor Scorpion', model: 'spider', level: 285, scale: 1.75, hpMult: 1.25, atkMult: 1.1, speed: 4, range: 3.1, attackMs: 1450, aggro: 9, skin: 4 },
+  khepraan: { id: 'khepraan', name: 'Khepraan the Sun-Eater', model: 'sunlord', level: 300, scale: 2.05, hpMult: 12, atkMult: 1.4, speed: 3.6, range: 4, attackMs: 1800, aggro: 12, skin: 0, boss: true },
   crimson_warden: { id: 'crimson_warden', name: 'The Crimson Warden', model: 'boss', level: 60, scale: 1.9, hpMult: 7, atkMult: 1.25, speed: 3.3, range: 3.4, attackMs: 1800, aggro: 40, skin: 1, boss: true },
 };
