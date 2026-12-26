@@ -1,4 +1,5 @@
 import type { EventId, Hours, Timetable } from '../shared/events';
+import type { GuildHall } from './guild';
 import type { PartyHall } from './party';
 import type { ZoneRoom } from './zone';
 
@@ -7,6 +8,7 @@ export interface Env {
   ASSETS: Fetcher;
   ZONE_ROOM: DurableObjectNamespace<ZoneRoom>;
   PARTY_HALL: DurableObjectNamespace<PartyHall>;
+  GUILD_HALL: DurableObjectNamespace<GuildHall>;
   DEV_SANDBOX_PAYMENTS: string;
   PAYMENT_PROVIDER: string;
   SPIRE_PERIOD_MIN: string;

@@ -1,6 +1,6 @@
 import { MOBS } from '../../shared/data';
 import { MUSTER_HALVES, isEvent } from '../../shared/events';
-import { ZONES, sameFloor, type PropKind, type Zone, type ZoneId } from '../../shared/world';
+import { PIT_GATE, PIT_RAIL, ZONES, sameFloor, type PropKind, type Zone, type ZoneId } from '../../shared/world';
 import type { Game } from '../game';
 import { gateColor } from '../gfx/gate';
 import { PARTY_COLOR } from '../gfx/overlay';
@@ -26,10 +26,11 @@ const GROUND: Record<ZoneId, { land: string; path: string; speck: string; edge: 
   sky: { land: '#565a86', path: '#c4c4dc', speck: '#6a6e9c', edge: '#dcdcf4' },
   spire: { land: '#46292c', path: '#6e4644', speck: '#553236', edge: '#a35a52' },
   keep: { land: '#4a5058', path: '#6c7178', speck: '#545b64', edge: '#8d97a4' },
+  arena: { land: '#c0a070', path: '#8a7a68', speck: '#cdae80', edge: '#e0c8a0' },
   muster: { land: '#6a6a72', path: '#7c7c84', speck: '#74747d', edge: '#c0b8d8' },
 };
 const PROP: Partial<Record<PropKind, [fill: string, radius: number]>> = {
-  stair: ['#b8a898', 1.3], tree: ['#241d18', 0.9], pine: ['#24402f', 1.15], oak: ['#22361b', 2.1], bush: ['#2b4221', 0.9], rock: ['#6b655f', 1], column: ['#a39b8d', 0.9], grave: ['#8d877c', 0.6],
+  lectern: ['#7a5a40', 0.8], stair: ['#b8a898', 1.3], tree: ['#241d18', 0.9], pine: ['#24402f', 1.15], oak: ['#22361b', 2.1], bush: ['#2b4221', 0.9], rock: ['#6b655f', 1], column: ['#a39b8d', 0.9], grave: ['#8d877c', 0.6],
   pillar: ['#8c7a72', 1.4], brazier: ['#ff9a3c', 0.7], crystal: ['#6fa5b5', 0.65], well: ['#54707c', 1.7], cart: ['#6e4f35', 1.2], crate: ['#6e4f35', 1], statue: ['#4d86a3', 3.1], shrine: ['#d8cbb0', 1.9], crucible: ['#2fc4ac', 2.1],
   pier: ['#8f8a80', 1], tomb: ['#77726a', 1.1], idol: ['#c9a25a', 1.9], coral: ['#c4574a', 0.8], kelp: ['#4f7a38', 0.7], shell: ['#d8d0c0', 0.8], vent: ['#3a3430', 0.8], dune: ['#bf9860', 3.4], cactus: ['#4f7238', 0.6], palm: ['#3f6a2c', 1.5], rib: ['#f0e4c8', 0.6], obelisk: ['#8a5f2c', 1],
   elder: ['#1f3a18', 3.4], stump: ['#6a5236', 0.6], toadstool: ['#c8643a', 0.6], menhir: ['#8f948c', 1], cage: ['#38322e', 1.1], post: ['#38322e', 0.7], skyrock: ['#8a88a8', 1.3],
@@ -59,6 +60,14 @@ function paint(zone: Zone, px: number) {
   g.lineWidth = 4.2;
   for (const p of zone.paths) { g.beginPath(); p.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z))); g.stroke(); }
   if (zone.id === 'haven') { disc(0, 0, 7.8); g.fill(); }
+  // The walk, the rail with its four gates, and the ring in the sand.
+  if (zone.pit) {
+    const mid = zone.pit.r + PIT_RAIL / 2, cut = Math.asin((PIT_GATE + 0.4) / mid);
+    g.lineWidth = H - mid; g.beginPath(); g.arc(0, 0, (H + mid) / 2, 0, 7); g.stroke();
+    g.lineCap = 'butt'; g.lineWidth = PIT_RAIL + 0.3; g.strokeStyle = '#4a3426';
+    for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(0, 0, mid, i * (Math.PI / 2) + cut, (i + 1) * (Math.PI / 2) - cut); g.stroke(); }
+    g.lineWidth = 0.8; g.globalAlpha = 0.5; g.beginPath(); g.arc(0, 0, 5.3, 0, 7); g.stroke();
+  }
   g.globalAlpha = 0.4;
   for (const k of zone.camps) { disc(k.x, k.z, k.r); g.fill(); }
   g.globalAlpha = 1;

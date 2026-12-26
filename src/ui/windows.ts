@@ -11,6 +11,7 @@ import type { CharacterView, ClientMsg, CrucibleResult, DealSide, DealView, Forg
 import { BAR, CLASS_SKILLS, COMBO, SKILLS, buffPower, learned, rankSkill, type SkillDef } from '../../shared/skills';
 import { EVENT_LIST, EVENTS, bracketName, eventWindow, isEvent } from '../../shared/events';
 import { RAID_NAME, raidAt } from '../../shared/raids';
+import { STANDING, STANDING_COLOR, standingOf } from '../../shared/rivalry';
 import { PARTY_BONUS, PARTY_MAX, SHARE_RANGE, TRADE_ROWS } from '../../shared/social';
 import { BEARERS, TRIALS, canSwear, className, isGrown, pointsPerLevel, proofs, trialOf } from '../../shared/trials';
 import { TRAVEL, ZONES, entryLevel, isTown } from '../../shared/world';
@@ -20,10 +21,11 @@ import type { Actor } from '../gfx/actor';
 import { music } from '../music';
 import { isTouch, store } from '../state';
 import { clock, h, num, pct } from './dom';
+import { GuildHall } from './guildhall';
 import { bagIcon, icon } from './icons';
 import { landPicture } from './minimap';
 
-export type WinId = 'bag' | 'hero' | 'forge' | 'shop' | 'vault' | 'oath' | 'crucible' | 'stable' | 'astral' | 'party' | 'trade' | 'travel' | 'events' | 'menu' | 'account';
+export type WinId = 'bag' | 'hero' | 'forge' | 'shop' | 'vault' | 'oath' | 'crucible' | 'stable' | 'astral' | 'party' | 'guild' | 'pit' | 'trade' | 'travel' | 'events' | 'menu' | 'account';
 interface PieceOptions {
   quick?: (i: ItemRow) => void;
   /** Replaces selecting, and keeps the piece where it is. */
@@ -37,9 +39,9 @@ interface PieceOptions {
 type Landing = { loc: Loc | 'tray'; slot: number };
 
 const TITLE: Record<WinId, string> = {
-  bag: 'Bag', hero: 'Hero', forge: 'Forge', shop: 'Shop', vault: 'Vault', oath: 'Sister Averil', crucible: 'The Rift Crucible', stable: 'Stable', astral: 'Astral shop', party: 'Party', trade: 'Trade', travel: 'Travel', events: 'Events', menu: 'Menu', account: 'Create your account',
+  bag: 'Bag', hero: 'Hero', forge: 'Forge', shop: 'Shop', vault: 'Vault', oath: 'Sister Averil', crucible: 'The Rift Crucible', stable: 'Stable', astral: 'Astral shop', party: 'Party', guild: 'Guild', pit: 'The pit', trade: 'Trade', travel: 'Travel', events: 'Events', menu: 'Menu', account: 'Create your account',
 };
-const TOWN: WinId[] = ['forge', 'shop', 'vault', 'oath', 'crucible', 'stable'];
+const TOWN: WinId[] = ['forge', 'shop', 'vault', 'oath', 'crucible', 'stable', 'pit'];
 const WARES = { forge: 'forge', shop: 'wares', stable: 'stable' };
 /** The forge, the shop and the stable go by the name of whoever keeps them here. */
 const titleOf = (w: WinId) => { const who = w in WARES && ZONES[store.zone].npcs.find((n) => n.id === w); return who ? `${who.name.replace('Old ', '').split(' ')[0]}'s ${WARES[w as keyof typeof WARES]}` : TITLE[w]; };
@@ -110,20 +112,26 @@ export class Windows {
   /** The place on the bar that the next chosen skill goes to. */
   private place = 0;
   private tip = h('div', { class: 'tip', role: 'tooltip', hidden: true });
+  private hall = new GuildHall({
+    button: (label, fn, o) => this.button(label, fn, o), tabs: (names) => this.tabs(names), tab: () => this.tab, render: () => this.render(),
+    toast: (t, tone) => this.hooks.toast(t, tone), send: (m) => this.hooks.send(m), players: () => this.hooks.players(),
+    found: async (name, crest) => { const ok = !!(await this.act('found', { name, crest })); if (ok) audio.forgeWin(); return ok; },
+  });
 
   constructor(private hooks: WindowHooks) {
     store.on('character', () => this.render());
     store.on('user', () => this.render());
     store.on('me', () => {
       const m = store.me;
-      const sig = m ? `${m.gold}|${m.lv}|${m.pts}|${this.current === 'hero' ? m.exp : ''}|${m.hpp}|${m.mpp}` : '';
+      const sig = m ? `${m.gold}|${m.lv}|${m.pts}|${this.current === 'hero' ? `${m.exp},${m.inf}` : ''}|${m.hpp}|${m.mpp}` : '';
       if (sig !== this.sig) { this.sig = sig; this.render(); }
     });
     store.on('deal', () => this.dealChanged());
     for (const t of ['party', 'people'] as const) store.on(t, () => { if (this.current === 'party') this.render(); });
-    store.on('zone', () => { if (this.current && TOWN.includes(this.current) && !ZONES[store.zone].npcs.some((n) => n.id === this.current)) this.close(); else if (this.current === 'travel' || this.current === 'events' || this.current === 'menu') this.render(); });
+    for (const t of ['guild', 'people'] as const) store.on(t, () => { if (this.current === 'guild') this.render(); });
+    store.on('zone', () => { if (this.current && TOWN.includes(this.current) && !ZONES[store.zone].npcs.some((n) => n.id === this.current)) this.close(); else if (this.current === 'travel' || this.current === 'events' || this.current === 'menu' || this.current === 'guild') this.render(); });
     store.on('event', () => { if (this.current === 'events') this.render(); });
-    setInterval(() => this.tickHalls(), 500);
+    setInterval(() => { this.tickHalls(); if (this.current === 'guild') this.hall.tick(this.root); }, 500);
   }
 
   /** Forge, shop and vault are only for those who stand in front of them. */
@@ -139,6 +147,7 @@ export class Windows {
     this.confirmAscend = false;
     this.parting = null;
     this.alloc = { str: 0, agi: 0, vit: 0, ene: 0 };
+    this.hall.opened();
     this.root.replaceChildren();
     this.render();
     this.root.querySelector<HTMLElement>('.win')?.focus({ preventScroll: true });
@@ -203,9 +212,10 @@ export class Windows {
     this.tip.hidden = true;
     const old = this.root.querySelector<HTMLElement>('.win > .body');
     const lists = () => [...this.root.querySelectorAll('.win > .body, .pane')], scroll = lists().map((l) => l.scrollTop);
-    const focus = (document.activeElement as HTMLElement | null)?.dataset?.k;
+    const was = document.activeElement, focus = (was as HTMLElement | null)?.dataset?.k, caret = was instanceof HTMLInputElement && was.type === 'text' ? was.selectionStart : null;
     // Never wipe a half-typed form.
     if (this.current === 'account' && old && store.user?.guest) return;
+    if (this.current === 'guild' && this.hall.keep(old)) return;
     // The trade is brought up to date in place, so a finger on the gold field keeps its keyboard.
     if (this.current === 'trade' && this.root.querySelector('.win.trade')) { this.laid(); if (focus) this.root.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true }); return; }
     const body = h('div', { class: 'body' }, this.content(this.current));
@@ -217,7 +227,7 @@ export class Windows {
     if (this.current === 'trade') this.laid();
     this.hooks.dock(innerWidth >= 900 && innerHeight > 480 ? win.offsetWidth + 10 : 0);
     lists().forEach((l, i) => { l.scrollTop = scroll[i] ?? 0; });
-    if (focus) win.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+    if (focus) { const f = win.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`); f?.focus({ preventScroll: true }); if (caret !== null && f instanceof HTMLInputElement) f.setSelectionRange(caret, caret); }
     else if (prev?.contains(document.activeElement)) win.focus({ preventScroll: true });
   }
   private content(w: WinId): Node[] {
@@ -236,6 +246,8 @@ export class Windows {
       case 'stable': return this.stable(c);
       case 'astral': return this.astral(c);
       case 'party': return this.party();
+      case 'guild': return this.hall.view();
+      case 'pit': return this.hall.pit(this.wearer.level);
       case 'trade': return this.trade();
       case 'travel': return this.travel(c);
       case 'events': return this.halls(c);
@@ -752,6 +764,7 @@ export class Windows {
     return [
       h('div', { class: 'who' }, h('strong', null, c.name), h('span', null, `${className(c.class, isGrown(c.class, c.trial))}, level ${lv}${c.resets ? `, ascended ${c.resets} ${c.resets === 1 ? 'time' : 'times'}` : ''}`),
         h('span', { class: 'dim' }, lv >= MAX_LEVEL ? 'Highest level reached' : `${num(store.me?.exp ?? c.exp)} of ${num(expToNext(lv))} experience`),
+        store.me?.inf ? h('span', { style: `color:${STANDING_COLOR[standingOf(store.me.inf * 60)]}` }, `${STANDING[standingOf(store.me.inf * 60)]}, for ${store.me.inf} more ${store.me.inf === 1 ? 'minute' : 'minutes'} in the wilds`) : '',
         vip > 0 && h('span', { class: 'gold' }, `VIP Seal active for ${vip > 86_400_000 ? `${Math.ceil(vip / 86_400_000)} days` : `${Math.ceil(vip / 3_600_000)} hours`}`)),
       h('div', { class: 'stats' }, (['str', 'agi', 'vit', 'ene'] as StatId[]).map((k) => h('div', { class: `stat${mainStat(c.class, gear) === k ? ' main' : ''}` },
         h('div', null, h('b', null, STAT_NAME[k]), h('small', null, STAT_TEXT[k])), h('output', null, c[k] + this.alloc[k]),
@@ -1089,7 +1102,7 @@ export class Windows {
         const from = entryLevel(z.id, c.class), fee = z.fee ?? 0, here = z.id === store.zone, shut = lv < from, levels = z.camps.map((k) => MOBS[k.mob].level);
         return h('li', { class: here ? 'here' : shut ? 'far' : '' }, landPicture(z.id, 62), h('div', null,
           h('h3', null, z.name),
-          h('p', { class: 'dim' }, [isTown(z.id) && 'Forge, shop and vault', levels.length && `Levels ${Math.min(...levels)} to ${Math.max(...levels)}`, z.wings && 'Wings or a Cloudrake needed'].filter(Boolean).join('. ')),
+          h('p', { class: 'dim' }, [isTown(z.id) && 'Forge, shop and vault', levels.length && `Levels ${Math.min(...levels)} to ${Math.max(...levels)}`, z.wings && 'Wings or a Cloudrake needed', z.pit && 'Heroes against heroes, for the gold the crowd throws'].filter(Boolean).join('. ')),
           raid?.lands.includes(z.id) && h('p', { class: 'raid' }, `${raid.kind === 'wyrm' ? 'Scaurn' : RAID_NAME.host} ${raid.open ? 'is here now' : 'comes here next'}`),
           here ? h('p', { class: 'good' }, 'You are here') : shut ? h('p', { class: 'bad' }, `Opens at level ${from}`)
             : this.button(fee ? `Go for ${num(fee)} gold` : 'Go for free', () => { this.hooks.send({ t: 'ride', to: z.id }); this.close(); }, { gold: gold >= fee, off: gold < fee, k: `ride-${z.id}` })));
@@ -1133,8 +1146,8 @@ export class Windows {
   private menu() {
     const u = store.user!;
     const keys = isTouch
-      ? [['Left thumb', 'Drag to walk'], ['Tap', 'Walk, attack, pick up, talk'], ['Swords', 'Auto-Hunt on or off'], ['Chest', 'Pick up nearby loot'], ['Tap a player', 'Trade, invite or mute']]
-      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['V or I', 'Bag'], ['C', 'Hero'], ['B', 'Astral shop'], ['Enter', 'Chat'], ['P', 'Party'], ['Click a player', 'Trade, invite or mute'], ['M', 'Map of the whole area'], ['T', 'Travel to another land'], ['Esc', 'Close a window, or open this menu']];
+      ? [['Left thumb', 'Drag to walk'], ['Tap', 'Walk, attack, pick up, talk'], ['Swords', 'Auto-Hunt on or off'], ['Chest', 'Pick up nearby loot'], ['Tap a player', 'Trade, duel, invite or mute']]
+      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['V or I', 'Bag'], ['C', 'Hero'], ['B', 'Astral shop'], ['Enter', 'Chat'], ['P', 'Party'], ['G', 'Guild'], ['Click a player', 'Trade, duel, invite or mute'], ['Ctrl click', 'Attack another hero'], ['M', 'Map of the whole area'], ['T', 'Travel to another land'], ['Esc', 'Close a window, or open this menu']];
     return [
       h('div', { class: 'who' }, h('strong', null, u.guest ? 'Guest' : u.email), u.guest && h('span', { class: 'dim' }, 'Progress lives in this browser until you create an account.')),
       u.guest ? this.button('Create account', () => this.open('account'), { gold: true, cls: 'wide' }) : '',

@@ -104,6 +104,26 @@ export const PROP_KIT: Partial<Record<PropKind, (k: Kit, c: Circle) => void>> = 
     for (let i = 0; i < 90; i++) { const a = i * 2.4, q = Math.sqrt((i + 0.5) / 90) * 1.16, up = Math.sqrt(Math.max(0, 1 - q * q)); k.box('cloth', ['#dcb964', '#b8923e', '#ecd084'][i % 3], 0.34 + (i % 4) * 0.05, 0.014, 0.018, { x: 1.3 + Math.cos(a) * q * 0.72, y: 0.012 + up * 0.4, z: -0.6 + Math.sin(a) * q * 0.62, ry: a * 1.7, rz: (((i * 7) % 9) - 4) * 0.1, rx: (((i * 5) % 7) - 3) * 0.1 }); }
     barrel(k, { x: -1.35, z: 0.55 }, 0.85);
   },
+  // Where the companies are written down: an oak desk with a book too big to steal, and the colours of the first three who signed it.
+  lectern(k) {
+    k.drum('flag', '#d8cec2', 0.95, 0.9, 0.14, {}, { seg: 10 }); k.drum('flag', '#c8beb2', 0.72, 0.68, 0.13, { y: 0.14 }, { seg: 10 });
+    k.box('wood', '#6a4a34', 0.4, 0.8, 0.32, { y: 0.27 }); k.box('wood', '#8a6448', 0.56, 0.12, 0.46, { y: 0.27 }); k.box('wood', '#8a6448', 0.5, 0.1, 0.42, { y: 1.02 });
+    for (const x of [-1, 1]) k.add('wood', tube([[x * 0.2, 0.5, 0.1], [x * 0.34, 0.72, 0.12], [x * 0.3, 1.0, 0.1], [x * 0.48, 1.14, 0.08]], [0.05, 0.045, 0.04, 0.05], { seg: 6 }), '#7a563c');
+    k.at({ y: 1.2, z: 0.02, rx: 0.5 }, () => {
+      k.box('wood', '#8a6448', 1.24, 0.07, 0.78, { y: -0.08 }); k.box('wood', '#6a4a34', 1.24, 0.09, 0.05, { y: -0.03, z: 0.4 });
+      k.box('cloth', '#5c1820', 1.06, 0.04, 0.66, { y: -0.01 });
+      for (const x of [-1, 1]) { const g = new THREE.PlaneGeometry(0.5, 0.6, 10, 1).rotateX(-Math.PI / 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const u = (p.getX(i) * x + 0.25) / 0.5; p.setY(i, 0.045 + Math.sin(Math.min(1, u * 1.6) * Math.PI * 0.62) * 0.075 * (1 - u * 0.45)); } g.computeVertexNormals(); k.add('plaster', g, '#f4e8cc', { x: x * 0.26 }); for (let i = 0; i < 8; i++) k.box('cloth', '#3a2c28', 0.34 - (i % 3) * 0.05, 0.004, 0.014, { x: x * 0.28 - (i % 3) * 0.02, y: 0.118 - Math.abs(0.02), z: -0.22 + i * 0.058, rz: x * -0.1 }); }
+      k.box('cloth', '#a02a2a', 0.035, 0.006, 0.8, { x: 0.02, y: 0.112, z: 0.12 });
+    });
+    for (const x of [-1, 1]) { k.drum('iron', '#c8a860', 0.05, 0.02, 0.1, { x: x * 0.6, y: 1.36, z: -0.26 }, { seg: 8 }); k.drum('plaster', '#efe4c8', 0.032, 0.028, 0.2, { x: x * 0.6, y: 1.45, z: -0.26 }, { seg: 7 }); k.add('glow', new THREE.IcosahedronGeometry(0.03, 0), '#ffb050', { x: x * 0.6, y: 1.69, z: -0.26, sy: 1.8 }); }
+    k.box('wood', '#6a4a34', 0.09, 3.1, 0.09, { z: -0.78 }); k.box('wood', '#6a4a34', 1.7, 0.07, 0.07, { y: 2.86, z: -0.78 }); k.add('iron', new THREE.ConeGeometry(0.07, 0.26, 6), '#c8a860', { y: 3.22, z: -0.78 });
+    [['#3f6f8a', '#e0d2a8'], ['#8a2630', '#e0b45c'], ['#3f6a44', '#d8dcc8']].forEach(([field, mark], i) => {
+      const x = (i - 1) * 0.55; k.box('cloth', field, 0.44, 0.86, 0.02, { x, y: 1.98, z: -0.73 });
+      for (const e of [-1, 1]) k.add('cloth', new THREE.CylinderGeometry(0.125, 0.125, 0.02, 3, 1).rotateX(Math.PI / 2).rotateZ(Math.PI), field, { x: x + e * 0.11, y: 1.93, z: -0.73 });
+      if (i === 0) k.add('cloth', new THREE.TorusGeometry(0.1, 0.025, 4, 18), mark, { x, y: 2.44, z: -0.715, sz: 0.3 }); else if (i === 1) { k.box('cloth', mark, 0.07, 0.44, 0.012, { x, y: 2.22, z: -0.716 }); k.box('cloth', mark, 0.26, 0.07, 0.012, { x, y: 2.48, z: -0.715 }); } else for (const e of [-1, 0, 1]) k.box('cloth', mark, 0.34, 0.05, 0.012, { x, y: 2.42 + e * 0.12, z: -0.716, rz: 0.5 });
+    });
+    for (const [x, y, a] of [[0.62, 0.34, 0.2], [0.72, 0.28, -0.5], [-0.66, 0.3, 0.9]] as const) k.add('plaster', new THREE.CylinderGeometry(0.05, 0.05, 0.5, 9).rotateZ(Math.PI / 2), '#e4d6b4', { x, y, z: 0.35, ry: a });
+  },
   // A hay cart with one bale rolled off the back.
   cart(k) {
     const straw = '#e8c472', hay = (p: { x: number; y: number; z: number; rx?: number; ry?: number }, s = 1) => k.at({ ...p, sx: s, sy: s, sz: s }, () => { k.add('cloth', new THREE.CylinderGeometry(0.52, 0.52, 0.95, 16).rotateZ(Math.PI / 2), straw); });

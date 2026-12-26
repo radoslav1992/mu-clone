@@ -45,9 +45,11 @@ To play from a phone on the same network, open the "Network" address that Vite p
 | Pack the bag or vault neatly | The Tidy button | The Tidy button |
 | Wear, store or take a piece | Double-click it | Tap it twice |
 | Open a casket or eat a fruit | Double-click it in the bag | Tap it, then Open or Eat |
-| Chat | `Enter`, then `Tab` to switch between everyone and your party | The speech button on the left |
+| Chat | `Enter`, then `Tab` to switch between everyone, your party and your guild | The speech button on the left |
 | Party | `P` | The button with three heads |
-| Trade, invite or mute | Click another player | Tap another player |
+| Guild | `G` | The button with the red flag |
+| Trade, duel, invite or mute | Click another player | Tap another player |
+| Attack another hero | `Ctrl` and click, or click and press Attack | Tap them and press Attack |
 | Offer a piece in a trade | Drag it to your tray, or double-click it | Tap it twice, or hold it and drag |
 | Menu, or close a window | `Esc` | The menu button |
 
@@ -66,6 +68,7 @@ Sound and music have separate switches in the menu. Browsers only allow sound af
 | Thalmere | 132 to 198, opens at 125 | Far south-east gate of Rimewold |
 | Sunscar Wastes | 204 to 285, opens at 190 | Gate at the far end of Thalmere |
 | The Firmament | 290 to 376, opens at 270, and only to heroes with wings or a Cloudrake | North-east gate of the Sunscar Wastes |
+| Hollowring | From 50, for heroes who fight heroes | Travel list |
 | Crimson Spire | Matched to the party | East gate of Haven, every 10 minutes |
 | The Widow's Keep | From 15, in six brackets | Tamsin Larke in Haven, or Events in the menu, with a Mourning Veil |
 | The Grey Muster | From 15, in the same six brackets | The same, with a Grey Tabard |
@@ -109,6 +112,14 @@ Three events run by the clock. Tamsin Larke, who stands south-east of the founta
 Monsters from level 10 up drop the halves of the tickets. The Rift Crucible joins two halves and a Rift Jewel into one, four times out of five.
 
 The times are in `wrangler.jsonc` as `SPIRE_`, `KEEP_` and `MUSTER_`, each with `PERIOD_MIN` and `OPEN_MIN`.
+
+## Heroes against heroes
+
+- **Duels**, from level 15: click a player and choose Duel. Three falls win it, and nobody loses anything. Adventurers take up a challenge too, if you are a match for them.
+- **Hollowring** is an arena on the travel list. Inside the rail anyone may strike anyone, and the crowd throws gold to whoever wins.
+- **In the wilds**, from level 50, heroes can attack each other. Whoever strikes an innocent can be struck by anyone for a minute. Whoever kills one is marked, then an outlaw, then a reaver, and loses more and more when they fall.
+- **Guilds** are written into the rolls by Ysolde Marrick, south-west of the fountain in Haven, from level 60 and for 100,000 gold. You paint the crest yourself. A guild has its own chat, officers and room for ten to fifty heroes.
+- **Guild wars** last 20 minutes or until one side has 20 points. The master of one guild declares it, and the master of the other has a minute to accept.
 
 ## Growing beyond the start
 
@@ -165,9 +176,11 @@ worker/       index.ts (REST routes), auth, characters, forge, crucible, shop, p
               zone.ts (the authoritative Durable Object), entities.ts,
               arts.ts (what every skill does), raids.ts and lords.ts,
               contest.ts with spire.ts, keep.ts and muster.ts (the events),
-              social.ts and trade.ts (chat, invitations, trades), party.ts (all parties)
+              social.ts and trade.ts (chat, invitations, trades), party.ts (all parties),
+              rivalry.ts (who may strike whom, duels), guild.ts (all guilds and wars)
 src/          game.ts (rendering loop, prediction, events), api, input, audio, music
   gfx/        Surfaces, sculpted models, lighting, scenery, effects, item pictures
-              lands.ts, sea.ts and desert.ts build the three lands past Rimewold
+              lands.ts, sea.ts and desert.ts build the three lands past Rimewold,
+              and ring.ts the arena
   ui/         HUD, windows and menus
 ```

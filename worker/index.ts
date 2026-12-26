@@ -7,10 +7,12 @@ import {
 import { raidTiming, sandboxEnabled, timetable, type Env } from './env';
 import { combine, eat } from './crucible';
 import { enrichItem, upgradeItem } from './forge';
+import { foundGuild } from './guild';
 import { ApiError, json, readJson } from './http';
 import { checkoutStatus, createCheckout, paymentWebhook, sandboxComplete } from './payments';
 import { purchase } from './shop';
 
+export { GuildHall } from './guild';
 export { PartyHall } from './party';
 export { ZoneRoom } from './zone';
 
@@ -81,6 +83,7 @@ async function characterPost(env: Env, url: URL, req: Request, path: string[]) {
     case 'bar': await setBar(env, c, body); break;
     case 'stats': await allocate(env, c, body); break;
     case 'ascend': await ascend(env, c); break;
+    case 'found': await foundGuild(env, c, body); break;
     case 'swear': extra = await swear(env, c); break;
     case 'upgrade': extra = { forge: await upgradeItem(env, c, body) }; break;
     case 'enrich': extra = { forge: await enrichItem(env, c, body) }; break;

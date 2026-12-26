@@ -34,6 +34,8 @@ function groundMask(zone: Zone) {
         for (const b of zone.boxes) if (b.prop !== 'fence') p = Math.max(p, 0.92 - Math.max(0, Math.hypot(Math.max(0, Math.abs(wx - b.x) - b.hw), Math.max(0, Math.abs(wz - b.z) - b.hd)) - 0.5) / 1.5);
         shade[i] *= 1 - 0.6 * Math.exp(-Math.max(0, zone.half + 0.4 - Math.max(Math.abs(wx), Math.abs(wz))) / 1.1);
       }
+      // Sand inside the rail, flagstones outside it, and dirt in the corners where nobody treads.
+      if (zone.pit) { const d = Math.hypot(wx, wz), g = zone.pit.r + 0.5; p = Math.min(1, Math.max(0, (d - g) * 2 + 0.5)); shade[i] *= 1 - 0.62 * Math.exp(-Math.max(0, Math.abs(d - g) - 0.4) / 0.6) * (Math.min(Math.abs(wx), Math.abs(wz)) > 2.3 ? 1 : 0.25) - 0.4 * Math.exp(-Math.max(0, 22.6 - d) / 0.8); }
       // In the sky, clouds keep clear of the round floors.
       if (zone.wings) for (const [x, z, r] of [[...zone.lord!.at[0], 12.5], [zone.spawn.x, zone.spawn.z, 5.5], [0, 0, 6]]) p = Math.max(p, 1 - Math.min(1, Math.max(0, (Math.hypot(wx - x, wz - z) - r) / 3)));
       for (const camp of zone.camps) p = Math.max(p, 0.8 - Math.min(1, Math.hypot(wx - camp.x, wz - camp.z) / (camp.r * 1.35)));
@@ -59,6 +61,7 @@ const FLOOR: Record<Exclude<ZoneId, 'sky' | 'muster'>, { a: SurfaceId; b: Surfac
   deep: { a: 'silt', b: 'mosaic', sa: 0.15, sb: 0.2, wet: 0, gain: 0.95, ember: 0, warp: 6, tone: 0.8 },
   sands: { a: 'sand', b: 'causeway', sa: 0.12, sb: 0.16, wet: 0, gain: 0.94, ember: 0, warp: 7, tone: 0.45 },
   keep: { a: 'flag', b: 'crypt', sa: 0.19, sb: 0.14, wet: 0.34, gain: 0.82, ember: 0, warp: 3, tone: 0.8 },
+  arena: { a: 'sand', b: 'flag', sa: 0.29, sb: 0.2, wet: 0, gain: 0.6, ember: 0, warp: 0.5, tone: 1 },
   spire: { a: 'crimson', b: 'crimson', sa: 0.165, sb: 0.165, wet: 0.12, gain: 0.8, ember: 1, warp: 1.2, tone: 1 },
 };
 

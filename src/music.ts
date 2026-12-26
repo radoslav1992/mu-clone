@@ -277,6 +277,27 @@ export const SCORES: Record<Place, Score> = {
     },
   },
 
+  // Hollowring: feet stamping on stone, and brass that has played this every evening for three hundred years.
+  arena: {
+    bpm: 116, bar: 8, gain: 0.95,
+    chords: 'Dm Dm Dm Dm Dm Eb Dm Cm Dm Eb Cm Dm Bb F Gm Dm Bb Eb Cm Dm Dm Eb Dm Dm',
+    lines: [
+      { voice: 'horn', bar: 4, vel: 0.68, tune: 'D4:3 A4:3 G4:2 | Bb4:4 G4:4 | F4:3 E4:1 D4:4 | Eb4:4 C4:4 | D4:3 A4:3 D5:2 | Eb5:4 Bb4:4 | C5:3 Bb4:1 G4:4 | A4:8' },
+      { voice: 'strings', bar: 12, vel: 0.52, tune: 'D5:4 F5:4 | C5:6 A4:2 | Bb4:4 D5:4 | A4:8 | D5:4 F5:4 | G5:6 Eb5:2 | C5:4 Eb5:4 | D5:8' },
+      { voice: 'horn', bar: 16, vel: 0.62, tune: 'F4:4 Bb4:4 | G4:4 Bb4:4 | Eb4:4 G4:4 | F4:8 | D5:3 A4:3 D5:2 | Eb5:6 Bb4:2 | A4:8 | D4:8' },
+    ],
+    play(put, bar, c, t) {
+      const r = above(c.root, 36), late = bar >= 12;
+      // Two stamps and a clap, over and over.
+      for (const [at, v] of [[0, 0.8], [2, 0.62]]) put('taiko', t + at, 2, 36, v);
+      put('frame', t + 4, 1, 54, 0.6);
+      if (bar % 4 === 3) for (const [at, v] of [[5, 0.3], [6, 0.42], [7, 0.54]]) put('tom', t + at, 1, 45, v);
+      if (bar >= 2) for (const [at, s, v] of [[0, 0, 0.5], [2, 0, 0.36], [3, 7, 0.32], [4, 0, 0.46], [6, 12, 0.34], [7, 7, 0.3]]) put('cello', t + at, 1, r + s, v);
+      if (bar >= 4) for (let i = 1; i < 8; i += 2) put('tick', t + i, 1, 60, 0.14);
+      if (late) for (const [pc, f] of [[c.root, 50], [c.fifth, 55]]) put('choir', t, 8, above(pc, f), 0.34);
+    },
+  },
+
   spire: {
     bpm: 132, bar: 8, gain: 0.95,
     chords: 'Cm Cm Db Cm Cm Cm Db Cm Cm Cm Db Cm Ab Bbm Db Cm Cm Cm Db Cm Ab Bbm Db Cm Ab Ab Bbm Bbm Db Db Cm Cm',

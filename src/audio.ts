@@ -188,6 +188,14 @@ class Audio {
     this.hiss('bandpass', 700, 1700, 6, 0, 0.26 * vol, 0.4, 1.2);
   }
   /** Something with a chest the size of a cart. */
+  /** A few hundred people on stone benches. `k` is how much they liked it. */
+  crowd(k = 1, vol = 1) {
+    if (!this.ready('crowd', 700)) return;
+    this.hiss('bandpass', 620, 980, 1.1, 0, 0.34 * vol * k, 0.28, 1.5 + k);
+    this.hiss('bandpass', 1500, 1150, 1.6, 0.06, 0.2 * vol * k, 0.36, 1.2 + k);
+    for (let i = 0; i < 7; i++) { const f = 210 + Math.random() * 260; this.tone('sawtooth', f, f * (1.12 + Math.random() * 0.2), 0.05 + Math.random() * 0.5, 0.022 * vol * k, 0.22, 0.6 + Math.random() * 0.7); }
+    if (k > 0.8) for (let i = 0; i < 14; i++) this.hiss('bandpass', 1700 + Math.random() * 900, 1400, 2.4, 0.5 + i * 0.1 + Math.random() * 0.07, 0.11 * vol * k, 0.003, 0.05);
+  }
   roar(vol = 1) {
     if (!this.ready('roar', 900)) return;
     [54, 81, 109].forEach((f, i) => { this.tone('sawtooth', f * 1.5, f * 0.8, i * 0.02, 0.2 * vol, 0.16, 1.25); this.tone('square', f * 2.3, f * 1.1, 0.05 + i * 0.03, 0.045 * vol, 0.2, 0.9); });

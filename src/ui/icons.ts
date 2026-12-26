@@ -409,6 +409,12 @@ const MISC: Record<string, (c: C) => void> = {
       c.restore();
     }
   },
+  guild(c) {
+    line(c, 'M20 10v78', '#0c090c', 11); line(c, 'M20 10v78', '#b8915a', 6);
+    shape(c, 'M22 16h60l-10 20 10 20H22z', '#8a2630');
+    shape(c, 'M34 24h24v14c0 9-6 13-12 16-6-3-12-7-12-16z', '#e0b04a', { line: 2.5 });
+    line(c, 'M46 27v22M38 35h16', '#6a1a22', 4.5);
+  },
   lead(c) { shape(c, 'M12 78V28l20 18 16-30 16 30 20-18v50z', '#f0c04a', { line: 5, hi: 0.6 }); },
 
 };

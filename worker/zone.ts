@@ -11,6 +11,7 @@ import type { ClientMsg, GameEvent, ServerMsg, Spawn, Update } from '../shared/p
 import {
   LOOT_RADIUS, PET_LOOT_RADIUS, PORTAL_RADIUS, ZONES, entryLevel, floorOf, isTown, isZone, needs, resolve, sameFloor, sees, step, type Portal, type Vec, type Zone, type ZoneId,
 } from '../shared/world';
+import { FORFEIT, RIVAL_LEVEL, inPit, standingOf } from '../shared/rivalry';
 import { PARTY_BONUS } from '../shared/social';
 import { SKILLS } from '../shared/skills';
 import { BEARERS, pointsPerLevel, proofs, trialOf } from '../shared/trials';
@@ -23,8 +24,10 @@ import { isAssertFailure, isUniqueFailure, secureRandom } from './http';
 import { Keep } from './keep';
 import { command, dismiss } from './lords';
 import { Muster } from './muster';
+import type { Guild } from './guild';
 import type { Party } from './party';
 import { Raids, type Field } from './raids';
+import { Rivalry } from './rivalry';
 import { Social } from './social';
 import { Spire } from './spire';
 import { rollGear, rollLesson, rollMate } from './spoils';
@@ -41,6 +44,10 @@ const DISCARD_LIFE_MS = 120_000;
 const BOT_FILL_BELOW = 5;
 const HUNT_RADIUS = 15;
 const HUNT_LEASH = 30;
+
+const HERO_SQL = `SELECT c.*, u.vip_until, (SELECT guild_id FROM guild_members WHERE character_id = c.id) AS guild_id
+  FROM characters c JOIN users u ON u.id = c.user_id WHERE c.id = ?`;
+type HeroRow = CharacterRow & { vip_until: number; guild_id: string | null };
 
 interface Attachment { room: string; charId: string; userId: string }
 
@@ -67,14 +74,27 @@ export class ZoneRoom extends DurableObject<Env> {
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastTick = 0;
   private slowAt = 0;
+  private rivalry = new Rivalry({
+    heroes: this.heroes,
+    zone: () => this.zone,
+    event: () => !!this.contest,
+    tell: (e) => { this.events.push(e); },
+    show: (h) => { this.added.push(h); },
+    fight: (h, foe, now) => { this.arts.choose(h, foe, dist(h, foe) - foe.radius, now); },
+    pay: (h, at, gold) => this.lay(at, 'gold', gold, undefined, 0, '', h, Date.now()),
+    forfeit: (v, by) => { this.ctx.waitUntil(this.forfeit(v, by).catch((e) => console.error('An outlaw kept everything', e))); },
+    warKill: (by, v) => this.social.warKill(by, v),
+  });
   private social = new Social({
-    env: this.env, heroes: this.heroes,
+    env: this.env, heroes: this.heroes, rivalry: this.rivalry,
     name: () => this.name,
     tell: (e) => { this.events.push(e); },
     wait: (work) => this.ctx.waitUntil(work),
     flush: (h) => this.flush(h),
     refresh: (h) => this.refresh(h),
     rouse: () => { if (this.players().length) this.start(); },
+    show: (h) => { if (this.heroes.has(h.id)) this.added.push(h); },
+    later: (ms, run) => this.wait(ms, run),
   });
 
   private arts = new Arts({
@@ -221,10 +241,10 @@ export class ZoneRoom extends DurableObject<Env> {
       const db = this.env.DB;
       const [, row, equips] = await db.batch([
         db.prepare('UPDATE characters SET session_nonce = ? WHERE id = ?').bind(nonce, a.charId),
-        db.prepare('SELECT c.*, u.vip_until FROM characters c JOIN users u ON u.id = c.user_id WHERE c.id = ?').bind(a.charId),
+        db.prepare(HERO_SQL).bind(a.charId),
         db.prepare(`SELECT * FROM inventory_items WHERE character_id = ? AND location = 'equip'`).bind(a.charId),
       ]);
-      const c = asHero((row.results[0] ?? null) as unknown as (CharacterRow & { vip_until: number }) | null);
+      const c = asHero((row.results[0] ?? null) as unknown as HeroRow | null);
       if (!c) throw new Error('character vanished');
       h = new Hero(this.nextId++);
       h.charId = c.id;
@@ -239,6 +259,8 @@ export class ZoneRoom extends DurableObject<Env> {
       if (c.zone !== this.name) await db.prepare('UPDATE characters SET zone = ? WHERE id = ? AND session_nonce = ?').bind(this.name, c.id, nonce).run();
       h.nextFlush = now + FLUSH_MS;
       h.saved = h.signature();
+      h.guildId = c.guild_id;
+      this.rivalry.spare(h, now);
       this.heroes.set(h.id, h);
       this.added.push(h);
     }
@@ -253,6 +275,7 @@ export class ZoneRoom extends DurableObject<Env> {
     if (!this.heroes.has(h.id)) return;
     this.welcome(h);
     this.social.enter(h);
+    this.social.report(h);
   }
 
   private welcome(h: Hero) {
@@ -263,7 +286,7 @@ export class ZoneRoom extends DurableObject<Env> {
       t: 'welcome', zone: this.zone.id, you: h.id, now,
       ents: [...this.heroes.values(), ...this.mobs.values(), ...this.beasts.values()].map((e) => e.spawnView()),
       drops: [...this.drops.values()].map(dropView),
-      me, event: this.contest?.view() ?? null,
+      me, event: this.contest?.view() ?? null, duels: this.rivalry.view(),
     });
   }
 
@@ -275,6 +298,7 @@ export class ZoneRoom extends DurableObject<Env> {
     this.removed.push(h.id);
     for (const m of this.mobs.values()) if (m.target === h.id) m.target = 0;
     this.contest?.left(h);
+    this.rivalry.left(h);
   }
 
   /** Saves a departing player, who may be on the way to another room. A quick reconnect waits for this so it cannot read stale rows. */
@@ -302,6 +326,7 @@ export class ZoneRoom extends DurableObject<Env> {
     this.stop();
     this.later = [];
     this.raids.forget();
+    this.rivalry.clear();
     if (this.contest) {
       this.mobs.clear();
       this.drops.clear();
@@ -377,6 +402,10 @@ export class ZoneRoom extends DurableObject<Env> {
   /** From the party hall. Answers with everyone who is here, so that it can put its list right. */
   async partyChanged(p: Party) { return this.social.partyChanged(p); }
   async partySay(id: string, name: string, text: string) { this.social.partySay(id, name, text); }
+  /** From the guild hall, in the same way. News goes to every member who is here. */
+  async guildChanged(g: Guild, news: string) { return this.social.guildChanged(g, news); }
+  async guildSay(id: string, name: string, text: string) { this.social.guildSay(id, name, text); }
+  async warAsked(charId: string, guild: string, name: string) { return this.social.warAsked(charId, guild, name); }
   /** Whether a character who belongs in this event may still come back to it. */
   async admits(room: string, charId: string) { this.open(room); return !!this.contest?.admits(charId); }
   /** Keeps a place in this event for a hero who is about to pay with a ticket. Answers with what stands in the way, if anything does. */
@@ -397,9 +426,9 @@ export class ZoneRoom extends DurableObject<Env> {
     try {
       const r = await this.env.DB.prepare(
         `UPDATE characters SET level = ?, exp = ?, hp = ?, mp = ?, x = ?, z = ?, gold = gold + ?,
-           hp_potions = MAX(0, hp_potions - ?), mp_potions = MAX(0, mp_potions - ?), stat_points = stat_points + ?
+           hp_potions = MAX(0, hp_potions - ?), mp_potions = MAX(0, mp_potions - ?), stat_points = stat_points + ?, infamy = ?
          WHERE id = ? AND session_nonce = ? AND resets = ?`,
-      ).bind(h.level, Math.floor(h.exp), Math.max(1, Math.round(h.hp)), Math.round(h.mp), h.x, h.z, p.gold, p.hpPot, p.mpPot, p.pts, h.charId, h.nonce, h.resets).run();
+      ).bind(h.level, Math.floor(h.exp), Math.max(1, Math.round(h.hp)), Math.round(h.mp), h.x, h.z, p.gold, p.hpPot, p.mpPot, p.pts, Math.ceil(h.infamy), h.charId, h.nonce, h.resets).run();
       h.saved = h.signature();
       if (r.meta.changes) return;
       // Either another room owns this character now, or the player has just ascended.
@@ -421,12 +450,13 @@ export class ZoneRoom extends DurableObject<Env> {
   private async refresh(h: Hero) {
     const db = this.env.DB;
     const [row, equips] = await db.batch([
-      db.prepare('SELECT c.*, u.vip_until FROM characters c JOIN users u ON u.id = c.user_id WHERE c.id = ?').bind(h.charId),
+      db.prepare(HERO_SQL).bind(h.charId),
       db.prepare(`SELECT * FROM inventory_items WHERE character_id = ? AND location = 'equip'`).bind(h.charId),
     ]);
-    const c = asHero((row.results[0] ?? null) as unknown as (CharacterRow & { vip_until: number }) | null);
+    const c = asHero((row.results[0] ?? null) as unknown as HeroRow | null);
     if (!c || !this.heroes.has(h.id)) return;
     h.apply(c, equips.results as unknown as ItemRow[], c.vip_until, false);
+    if (h.guildId !== c.guild_id) { h.guildId = c.guild_id; this.social.report(h); }
     this.added.push(h);
     if (!h.rose) return;
     this.events.push(['rise', h.id, h.rose]);
@@ -438,7 +468,7 @@ export class ZoneRoom extends DurableObject<Env> {
   // ================================================================ input
 
   private handle(h: Hero, m: ClientMsg) {
-    if (this.contest?.solo && (m.t === 'ask' || m.t === 'answer')) return h.say('Nobody has a name here.');
+    if (this.contest?.solo && (m.t === 'ask' || (m.t === 'answer' && m.k !== 'war'))) return h.say('Nobody has a name here.');
     if (this.social.handle(h, m)) return;
     const now = Date.now();
     if (h.dead && m.t !== 'auto') return;
@@ -457,13 +487,19 @@ export class ZoneRoom extends DurableObject<Env> {
         h.goal = null;
         return;
       case 'atk':
-        if (!this.foe(h, m.id)) return;
+        if (!this.foe(h, m.id)) {
+          const o = m.on === 1 && num(m.id) ? this.heroes.get(m.id) : undefined;
+          if (!o || o === h || o.dead) return;
+          const no = this.rivalry.pick(h, o, now);
+          if (no) return h.say(no);
+          if (!this.foe(h, m.id)) return;
+        }
         h.target = m.id;
         h.goal = null;
         h.lootGoal = 0;
         return;
       case 'sk':
-        if (typeof m.s === 'string') this.arts.cast(h, m.s, num(m.id) ? m.id : 0, now, num(m.x) && num(m.z) ? { x: m.x, z: m.z } : undefined);
+        if (typeof m.s === 'string' && h.duel?.phase !== 'ready') this.arts.cast(h, m.s, num(m.id) ? m.id : 0, now, num(m.x) && num(m.z) ? { x: m.x, z: m.z } : undefined);
         return;
       case 'pot':
         if (m.k === 'hp' || m.k === 'mp') this.drink(h, m.k, now);
@@ -471,7 +507,7 @@ export class ZoneRoom extends DurableObject<Env> {
       case 'loot': return this.lootNear(h, num(m.id) ? m.id : 0, now);
       case 'auto':
         if (m.on && this.zone.safe) return h.say('There is nothing to hunt inside the citadel.');
-        if (m.on && this.contest?.solo) return h.say('Nobody fights this one for you.');
+        if (m.on && (this.contest?.solo || this.zone.pit || h.duel)) return h.say('Nobody fights this one for you.');
         h.auto = m.on === true;
         h.anchor = h.auto ? { x: h.x, z: h.z } : null;
         h.autoPausedUntil = 0;
@@ -488,6 +524,7 @@ export class ZoneRoom extends DurableObject<Env> {
     if (!p || h.leaving || (!this.contest && dist(h, p) > PORTAL_RADIUS + 1.5)) return;
     if (p.land) return this.climb(h, p);
     if (to === 'spire') {
+      if (standingOf(h.infamy) > 1) return h.say('The Crimson Spire is closed to outlaws.');
       if (!eventWindow(now, timetable(this.env).spire).open) return h.say('The Crimson Spire is sealed. Wait for it to open.');
     }
     if (this.mayEnter(h, to)) this.travel(h, to);
@@ -519,6 +556,8 @@ export class ZoneRoom extends DurableObject<Env> {
     const fee = isZone(to) ? ZONES[to].fee : undefined;
     if (fee === undefined || to === this.zone.id || h.dead || h.leaving) return;
     if (this.contest) return h.say(`Nobody is carried out of ${EVENTS[this.contest.id].name}. Leave it first.`);
+    if (standingOf(h.infamy) > 1) return h.say('No carter takes an outlaw. You will have to walk.');
+    if (h.duel) return h.say('Finish your duel first.');
     if (now - h.lastHurt < 5000) return h.say('You are still in a fight. Get clear of it first.');
     if (!this.mayEnter(h, to)) return;
     if (h.gold < fee) return h.say(`The way to ${ZONES[to].name} costs ${fee.toLocaleString('en')} gold.`);
@@ -542,6 +581,8 @@ export class ZoneRoom extends DurableObject<Env> {
     const e = isEvent(to) ? EVENTS[to] : null;
     if (!e?.ticket || h.dead || h.leaving) return;
     if (this.contest) return h.say(`Leave ${EVENTS[this.contest.id].name} first.`);
+    if (standingOf(h.infamy) > 1) return h.say(`${e.name} is closed to outlaws.`);
+    if (h.duel) return h.say('Finish your duel first.');
     if (now - h.lastHurt < 5000) return h.say('You are still in a fight. Get clear of it first.');
     if (!this.mayEnter(h, to)) return;
     const name = roomFor(to, h.level), room = this.env.ZONE_ROOM.get(this.env.ZONE_ROOM.idFromName(name));
@@ -608,12 +649,16 @@ export class ZoneRoom extends DurableObject<Env> {
 
   // ================================================================ combat
 
-  /** Whom a hero can strike here. In the muster that is everyone else who still stands. */
-  private foes(h: Hero): Foe[] { return this.contest?.rivals ? [...this.heroes.values()].filter((o) => o !== h && !o.dead) : [...this.mobs.values()]; }
+  /** Whom a hero can strike here. In the muster that is everyone else who still stands. In a duel, nothing but the other one counts. */
+  private foes(h: Hero): Foe[] {
+    if (this.contest?.rivals) return [...this.heroes.values()].filter((o) => o !== h && !o.dead);
+    const rivals = this.rivalry.rivals(h, Date.now());
+    return h.duel ? rivals : rivals.length ? [...this.mobs.values(), ...rivals] : [...this.mobs.values()];
+  }
   private foe(h: Hero, id: number): Foe | undefined {
-    if (!this.contest?.rivals) return this.mobs.get(id);
-    const o = this.heroes.get(id);
-    return o && o !== h && !o.dead ? o : undefined;
+    const m = this.contest?.rivals || h.duel ? undefined : this.mobs.get(id), o = m ? undefined : this.heroes.get(id);
+    if (m || !o) return m;
+    return (this.contest?.rivals ? o !== h && !o.dead : this.rivalry.odds(h, o, Date.now())) ? o : undefined;
   }
 
   private nearestMob(at: Vec, range: number, ok: (m: Mob) => boolean = () => true) {
@@ -643,6 +688,7 @@ export class ZoneRoom extends DurableObject<Env> {
   /** One hero's blow against another. Heroes hit far harder than monsters do, so most of it is held back, and no single blow ends a fight. */
   private strike(h: Hero, v: Hero, raw: number, how: 0 | 1 | 2, now: number) {
     if (h.dead) return;
+    if (!this.contest) this.rivalry.struck(v, h, now);
     if (Math.random() < v.d.dodge) { this.events.push(['dmg', v.id, h.id, 0, 0]); return; }
     let dmg = mitigate(raw, v.d.def * (now < v.brokenUntil ? 0.7 : 1)) * (1 - v.d.absorbPct / 100) * RIVAL.scale(v.level) * (h.bot ? RIVAL.bot : 1);
     const blocked = Math.random() < v.d.block;
@@ -708,6 +754,7 @@ export class ZoneRoom extends DurableObject<Env> {
       killer.mp = Math.min(killer.d.maxMp, killer.mp + (killer.d.maxMp * killer.d.killMp) / 100);
     }
     if (m.camp >= 0) this.respawns.push({ at: now + rnd(6000, 11_000), camp: m.camp });
+    if (killer.infamy && m.level >= Math.min(killer.level, 200) * 0.4) this.rivalry.atonesFor(killer);
     if (m.def.calls) dismiss(this.field, m);
     if (this.raids.owns(m)) this.raids.fell(m, killer.name);
     this.contest?.killed(m);
@@ -773,6 +820,7 @@ export class ZoneRoom extends DurableObject<Env> {
     this.events.push(['level', h.id, h.level]);
     this.ctx.waitUntil(this.flush(h));
     if (h.party) this.social.enter(h);
+    if (h.guild) this.social.report(h);
   }
 
   /** The nearest hero in reach who has already drawn blood from this one. */
@@ -780,7 +828,7 @@ export class ZoneRoom extends DurableObject<Env> {
     let best = 0, bd = 16;
     for (const id of m.damage.keys()) {
       const h = this.heroes.get(id);
-      if (!h || h.dead || dist(h, this.zone.spawn) < this.zone.safeRadius || !sees(this.zone, m, h)) continue;
+      if (!h || h.dead || h.duel || dist(h, this.zone.spawn) < this.zone.safeRadius || !sees(this.zone, m, h)) continue;
       const d = dist(m, h);
       if (d < bd) { bd = d; best = id; }
     }
@@ -827,7 +875,8 @@ export class ZoneRoom extends DurableObject<Env> {
     h.poison = null;
     h.respawnAt = now + RESPAWN_MS;
     this.events.push(over ? ['fall', h.id, Math.round(over.x * 100) / 100, Math.round(over.z * 100) / 100] : ['die', h.id, by]);
-    this.contest?.fell(h, by);
+    if (this.contest) this.contest.fell(h, by); else this.rivalry.fell(h, this.heroes.get(by), now);
+    if (h.duel) return;
     h.deaths = [...h.deaths.filter((t) => now - t < 120_000), now];
     if (h.auto && !h.bot && h.deaths.length >= 3) {
       h.auto = false;
@@ -837,8 +886,29 @@ export class ZoneRoom extends DurableObject<Env> {
 
   // ================================================================ loot
 
-  private lay(m: Mob, k: Drop['k'], q: number, b: string | undefined, up: number, op: string, to: Hero, now: number) {
-    const a = Math.random() * Math.PI * 2, r = rnd(0.4, m.def.boss ? 3 : 1.3);
+  /** What a marked hero loses to the one who brought them down. The database has the last word on the gold, because the shop spends it too. */
+  private async forfeit(v: Hero, by: Hero) {
+    const { gold, piece } = FORFEIT[standingOf(v.infamy)], at = { x: v.x, z: v.z }, db = this.env.DB;
+    await this.flush(v);
+    const g = Math.floor(v.gold * gold);
+    if (g > 0 && (await db.prepare('UPDATE characters SET gold = gold - ? WHERE id = ? AND session_nonce = ? AND gold >= ?').bind(g, v.charId, v.nonce, g).run()).meta.changes) {
+      v.gold -= g;
+      this.lay(at, 'gold', g, undefined, 0, '', by, Date.now());
+      v.say(`You lost ${g.toLocaleString('en')} gold.`);
+    }
+    if (secureRandom() >= piece) return;
+    const bag = (await db.prepare(`SELECT * FROM inventory_items WHERE character_id = ? AND location = 'bag'`).bind(v.charId).all<ItemRow>()).results.filter((i) => ITEMS[i.base_id].kind === 'gear');
+    if (!bag.length) return;
+    const i = bag[Math.floor(secureRandom() * bag.length)];
+    const gone = await db.prepare(`DELETE FROM inventory_items WHERE id = ? AND character_id = ? AND location = 'bag' AND upgrade = ? AND opts = ?`).bind(i.id, v.charId, i.upgrade, i.opts).run();
+    if (!gone.meta.changes) return;
+    this.lay(at, 'item', 1, i.base_id, i.upgrade, i.opts, by, Date.now());
+    v.say(`You lost your ${ITEMS[i.base_id].name}.`);
+    if (this.heroes.has(v.id)) await this.reload(v);
+  }
+
+  private lay(m: Vec, k: Drop['k'], q: number, b: string | undefined, up: number, op: string, to: Hero, now: number) {
+    const a = Math.random() * Math.PI * 2, r = rnd(0.4, m instanceof Mob && m.def.boss ? 3 : 1.3);
     const d: Drop = {
       id: this.nextId++, k, b, up, op, q, x: m.x + Math.cos(a) * r, z: m.z + Math.sin(a) * r, o: to.id,
       ownerUntil: now + DROP_OWNER_MS, expires: now + DROP_LIFE_MS, claimed: false,
@@ -998,6 +1068,7 @@ export class ZoneRoom extends DurableObject<Env> {
     for (const m of [...this.mobs.values()]) if (!m.aloft) this.tickMob(m, dt, now);
     for (const d of this.drops.values()) if (now > d.expires && !d.claimed) this.removeDrop(d, 0);
     this.social.tick();
+    if (!this.contest) this.rivalry.tick(now);
 
     const ready = this.respawns.filter((r) => r.at <= now);
     if (ready.length) {
@@ -1019,6 +1090,7 @@ export class ZoneRoom extends DurableObject<Env> {
       this.slowAt = now + 1000;
       this.balanceBots();
       const players = this.players();
+      if (!this.contest && !this.zone.safe) for (const p of players) if (!p.dead) this.rivalry.penance(p, 1);
       if (this.zone.wings) for (const p of players) if (!flies(Object.values(p.gear)) && !p.leaving) this.travel(p, this.zone.portals[0].to, `Nothing holds you up in ${this.zone.name} without wings.`);
       if (this.zone.safe && players.length && players.every((p) => now - p.lastInput > TOWN_SLEEP_MS)) {
         players.forEach((p) => this.ctx.waitUntil(this.flush(p)));
@@ -1044,19 +1116,21 @@ export class ZoneRoom extends DurableObject<Env> {
       h.mp = h.d.maxMp;
       h.x = this.zone.spawn.x + rnd(-1.5, 1.5);
       h.z = this.zone.spawn.z + rnd(-1.5, 1.5);
+      this.rivalry.spare(h, now);
       this.added.push(h);
       return;
     }
     if (h.poison) { this.arts.tickPoison(h, now); if (h.dead) return; }
-    if (now < h.stunUntil) { h.moving = false; return; }
-    const calm = now - h.lastHurt > 4000, home = this.zone.safe || (isTown(this.zone.id) && calm && dist(h, this.zone.spawn) < this.zone.safeRadius);
+    if (now < h.stunUntil || h.duel?.phase === 'ready') { h.moving = false; return; }
+    const calm = now - h.lastHurt > 4000, home = this.zone.safe || (this.zone.pit && calm && !inPit(this.zone, h)) || (isTown(this.zone.id) && calm && dist(h, this.zone.spawn) < this.zone.safeRadius);
     h.hp = Math.min(h.d.maxHp, h.hp + h.d.maxHp * dt * ((home ? 0.12 : calm ? 0.02 : 0.004) + h.d.recover / 500) + (h.has('heal', now) ? h.buffs.get('heal')!.k * dt : 0));
     h.mp = Math.min(h.d.maxMp, h.mp + h.d.maxMp * dt * (home ? 0.12 : 0.025));
     this.tend(h, dt, calm, home, now);
 
     if (h.bot && this.contest) this.contest.drive(h, now);
+    else if (h.bot && (h.duel || this.zone.pit)) this.rivalry.drive(h, now);
     else if (h.bot && this.zone.safe) this.patrol(h, now);
-    else if ((h.auto || h.bot) && now > h.autoPausedUntil && !h.deal) this.hunt(h, now);
+    else if ((h.auto || h.bot) && now > h.autoPausedUntil && !h.deal) { if (!this.defend(h, now)) this.hunt(h, now); }
 
     if (h.lootGoal) {
       const d = this.drops.get(h.lootGoal);
@@ -1104,6 +1178,17 @@ export class ZoneRoom extends DurableObject<Env> {
     }
   }
 
+  /** Whoever hunts by themselves turns on a hero who strikes at them. */
+  private defend(h: Hero, now: number) {
+    const foe = this.rivalry.pressing(h, now);
+    if (!foe) return false;
+    if (h.hp < h.d.maxHp * 0.5) this.drink(h, 'hp', now);
+    h.target = foe.id;
+    h.goal = null;
+    h.lootGoal = 0;
+    this.arts.choose(h, foe, dist(h, foe) - foe.radius, now);
+    return true;
+  }
   /** Auto-Hunt. The same routine drives players who enable it and the bots in hunting zones. */
   private hunt(h: Hero, now: number) {
     if (h.hp < h.d.maxHp * 0.5) this.drink(h, 'hp', now);
@@ -1159,12 +1244,13 @@ export class ZoneRoom extends DurableObject<Env> {
     // Where floors hang apart, company keeps to the floors that players are on.
     if (this.zone.floors) for (const b of [...this.heroes.values()]) if (b.bot && !real.some((p) => sameFloor(this.zone, p, b))) this.drop(b);
     const bots = [...this.heroes.values()].filter((h) => h.bot);
-    const want = real.length === 0 || real.length >= BOT_FILL_BELOW ? 0 : real.length >= 3 ? 3 : 4;
-    for (const b of bots.slice(want)) this.drop(b);
+    // The pit needs a crowd, or there is nothing to walk into.
+    const full = this.zone.pit ? 8 : BOT_FILL_BELOW, want = real.length === 0 || real.length >= full ? 0 : this.zone.pit ? full - real.length : real.length >= 3 ? 3 : 4;
+    if (bots.length > want) for (const b of bots.filter((b) => !b.duel || !real.length).slice(want - bots.length)) this.drop(b);
     for (let i = bots.length; i < want; i++) {
       // Strong enough for the land they are in, and half of them about as strong as the heroes they meet.
-      const host = real[Math.floor(Math.random() * real.length)], near = host.level, least = Math.max(3, this.zone.level), most = this.zone.safe ? 380 : Math.max(...this.zone.camps.map((c) => MOBS[c.mob].level)) + 15;
-      const level = i % 2 === 0 ? Math.max(least, Math.min(most, near + Math.round(rnd(1, 8)))) : Math.round(rnd(Math.max(8, least), this.zone.safe ? 120 : most));
+      const host = real[Math.floor(Math.random() * real.length)], near = host.level, least = Math.max(3, this.zone.level), most = this.zone.safe || this.zone.pit ? 380 : Math.max(...this.zone.camps.map((c) => MOBS[c.mob].level)) + 15;
+      const level = this.zone.pit ? Math.max(RIVAL_LEVEL, Math.round(near * rnd(0.88, 1.1))) : i % 2 === 0 ? Math.max(least, Math.min(most, near + Math.round(rnd(1, 8)))) : Math.round(rnd(Math.max(8, least), this.zone.safe ? 120 : most));
       const s = this.zone.floors?.[floorOf(this.zone, host)] ?? this.zone.spawn;
       this.recruit(level, { x: s.x + rnd(-7, 7), z: s.z + rnd(-7, 7) });
     }
@@ -1215,7 +1301,7 @@ export class ZoneRoom extends DurableObject<Env> {
       m.thinkAt = now + 300;
       let bd = m.def.aggro;
       for (const h of [...this.heroes.values(), ...this.beasts.values()]) {
-        if (h.dead || dist(h, this.zone.spawn) < this.zone.safeRadius) continue;
+        if (h.dead || (h instanceof Hero && h.duel) || dist(h, this.zone.spawn) < this.zone.safeRadius) continue;
         const d = dist(h, m);
         if (d < bd && sees(this.zone, m, h)) { bd = d; m.target = h.id; }
       }
@@ -1223,7 +1309,7 @@ export class ZoneRoom extends DurableObject<Env> {
     if (m.target) {
       const h = this.heroes.get(m.target) ?? this.beasts.get(m.target);
       const leash = event ? 999 : m.def.boss ? 55 : 24;
-      if (!h || h.dead || !sameFloor(this.zone, m, h) || dist(m, m.home) > leash || dist(h, this.zone.spawn) < this.zone.safeRadius) {
+      if (!h || h.dead || (h instanceof Hero && h.duel) || !sameFloor(this.zone, m, h) || dist(m, m.home) > leash || dist(h, this.zone.spawn) < this.zone.safeRadius) {
         // A lord that has cut one hero down turns on the next, and does not send its helpers home while anyone still fights it.
         const next = m.def.boss && dist(m, m.home) <= leash ? this.nextFoe(m) : 0;
         if (next) { m.target = next; return; }
@@ -1300,6 +1386,7 @@ export class ZoneRoom extends DurableObject<Env> {
     if (this.dropsGone.length) c.dg = this.dropsGone;
     if (this.events.length) c.ev = this.events;
     if (this.eventDirty && this.contest) c.sp = this.contest.view();
+    if (this.rivalry.dirty) { c.du = this.rivalry.view(); this.rivalry.dirty = false; }
     this.added = [];
     this.removed = [];
     this.dropsAdded = [];
@@ -1311,6 +1398,7 @@ export class ZoneRoom extends DurableObject<Env> {
     const quiet = Object.keys(c).length === 0;
     const common = JSON.stringify(c);
     for (const [ws, h] of this.bySocket) {
+      if (!this.contest) h.heed(this.rivalry.rivals(h, now));
       const p = h.personal(now);
       if (quiet && !p) continue;
       this.sendRaw(ws, `{"t":"s","c":${common}${p ? `,"p":${JSON.stringify(p)}` : ''}}`);

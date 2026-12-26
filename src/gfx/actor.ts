@@ -56,6 +56,8 @@ export class Actor {
   dying = -1;
   /** Screen-space box for picking and labels, refreshed by the overlay. */
   sx = 0; sy = 0; sr = 0; top = 0; seen = false;
+  /** How far above the head its names reach. */
+  words = 22;
   hpShown: number;
   hurtAt = 0;
   /** Metres off the ground, for what takes to its wings. */

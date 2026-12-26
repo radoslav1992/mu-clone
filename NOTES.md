@@ -18,6 +18,7 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 
 - Zones use the WebSocket Hibernation API, but a running simulation needs a timer, and a timer keeps the object awake. Haven therefore stops its simulation after 3 minutes without input and wakes on the next click. The Ashen Plains and the Spire run while anyone is inside, because Auto-Hunt is meant to work while the player is away. Each player who leaves Auto-Hunt on keeps that zone's object active.
 - An empty zone does nothing.
+- `GuildHall` wakes when a member of a guild enters or leaves an area, when a guild changes, when someone speaks to their guild, and for every point in a war.
 - `PartyHall` wakes when a hero enters or leaves an area, when a party changes, and when someone speaks to their party.
 - Each zone is a single room. There is no sharding, so one busy zone is limited by one Durable Object.
 
@@ -173,15 +174,32 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 
 ## Playing together
 
-- **Chat** has two channels. "Everyone" reaches all players in the same area and shows the words over the speaker's head. "Party" reaches the party wherever its members are. A line holds 120 characters. A player can send five lines at once, then one every second and a half; faster lines are refused with a message, and nobody is disconnected for it. There is no word filter, no whispering between two players, and nothing is stored on the server.
+- **Chat** has three channels. "Everyone" reaches all players in the same area and shows the words over the speaker's head. "Party" and "Guild" reach the party or the guild wherever its members are. A line holds 120 characters. A player can send five lines at once, then one every second and a half; faster lines are refused with a message, and nobody is disconnected for it. There is no word filter, no whispering between two players, and nothing is stored on the server.
 - **Mute** works per browser. It hides a player's words and their requests.
 - **Parties** hold up to five heroes. The first member leads: only the leader invites and removes, and the next in line takes over when the leader leaves. A party survives travel, reloads and a restart of the server. A member who stays away for ten minutes is taken out.
 - **Sharing.** Members within 30 steps of a kill share it. Experience is 10% higher for each extra member and is split by level, so a strong hero cannot be drained by a weak one and a weak one still gains. Gold is split evenly when it is picked up. Gear and jewels are dealt out in turn, each with the usual 12 seconds for its owner.
 - **Trading** needs both heroes within 12 steps in the same area, and ends if they move more than 20 apart. Each side has a tray of 8 by 4 squares and a field for gold, and part of a stack of jewels can be offered. Worn and stored pieces cannot. Offered pieces stay in the bag, dimmed, until the end.
 - **What makes a trade safe.** Any change to either side takes back both acceptances. Accepting names the version of the offer that was on screen, so a swap at the last moment is refused by the server, and the Accept button also waits about two seconds after the other side changes something. The exchange is one database transaction that first checks that every offered piece, amount and coin is still exactly as it was offered. If one was sold, dropped, worn or spent meanwhile, or if a bag has no room, nothing moves and both players are told. Leaving, falling, reloading or closing the window calls the trade off.
 - **Requests** wait 30 seconds for an answer. After a refusal the same player cannot be asked again for 15 seconds.
-- **Adventurer bots** travel alone. They do not chat, join parties or trade, and their card says so.
+- **Adventurer bots** travel alone. They do not chat, join parties or guilds, or trade, and their card says so. They do fight duels.
 - **Where it lives.** One small Durable Object, `PartyHall`, holds all parties and tells the zone rooms about changes. Trades live in the memory of the zone room, since both heroes stand in it. Neither needed a change to the database.
+
+## Heroes against heroes
+
+The numbers are in `shared/rivalry.ts`, and the server decides everything in `worker/rivalry.ts` and `worker/guild.ts`.
+
+- **Who may fight.** From level 50, outside towns and events. Nobody can be struck in the first 12 seconds after they arrive or get up, unless they strike first. Party members and guild mates never hurt each other. A skill that covers an area only hurts heroes who are already at odds with its caster, so nobody becomes an outlaw by accident.
+- **Attacking on purpose** takes `Ctrl` and a click, or the Attack button on a player's card. The two are then each other's enemies until 20 seconds after the last blow, and Auto-Hunt strikes back.
+- **Law.** Striking an innocent lets anyone strike back for a minute, and shows as a yellow name. Killing one adds 20 minutes of infamy, up to ten times over. One makes a hero marked, two an outlaw and four a reaver, with names in orange to red. Infamy runs out only while the hero is in the wilds, 8 seconds faster for each monster killed.
+- **What an outlaw loses.** When another hero brings them down they drop 10, 20 or 30% of the gold they carry. An outlaw also drops a random piece of gear out of the bag one time in four, a reaver one time in two. Worn gear, jewels and the vault are never touched. In the original an outlaw can lose what they wear, and is refused by shops and by travel. I left both out as too harsh for a game this small.
+- **Damage between heroes** is scaled down to about a tenth, since gear is made for killing monsters, and one blow never takes more than a tenth of the victim's health. The Grey Muster uses the same rule.
+- **Duels** need level 15 and two heroes within 14 steps of each other. The first to three falls wins, or whoever is ahead after four minutes. Both start each round whole, on their marks, inside a ring of 13 steps. Five seconds outside it, leaving the land or a lost connection loses the duel. Monsters and everyone else ignore the two. Nothing is won but the news, which the whole land hears.
+- **Hollowring.** Inside the rail everyone is everyone's enemy, and nothing done there counts against anyone. The crowd throws the winner 40 gold and 12 more for each level of the loser, and pays for the same loser once in 45 seconds, so two friends cannot milk it. Adventurers fill the ranks up to eight.
+- **Guilds** cost 100,000 gold and need level 60 or an ascended hero. A guild holds ten heroes and one more for every ten levels of its master, so fifty at most. The master names officers, hands the guild over, changes the crest, declares war and disbands. Officers invite, and send members away. The crest is eight by eight squares in fifteen dyes, painted in the window.
+- **Guild war.** A member is worth 1 point, an officer 2 and the master 5. The first guild with 20 points wins, or whoever is ahead after 20 minutes. Wars are fought in every land outside towns and never count as murder. The same rules hold in the arena. The guild ball game of the original arena, alliances and Castle Siege are not built.
+- **Where it lives.** Members and ranks are in the database. One Durable Object, `GuildHall`, is the only one that writes them, so two changes at once cannot contradict each other. Where members are and how wars stand is in its own storage and survives a restart.
+- **The camera** steps back in the arena and in duels, so both sides fit on the screen.
+- **Not tested by people.** Two and four scripted players have fought through all of this, but whether damage between classes is fair has only been measured in short simulated fights.
 
 ## Closer to the classics
 
@@ -227,9 +245,10 @@ Everything is still made in code at start-up. No model, texture or picture file 
 
 ## Database
 
-- `vaelmoor-db` was created in Eastern Europe (`EEUR`) and holds the schema of `0001_init.sql` to `0004_growth.sql`, the last three applied on 26 December 2026. **`0005_fruit.sql` still has to be applied there** before this release goes live. It adds the column that counts the points a hero has eaten. Until then everything but eating works, and the fruit is kept. All are recorded in `d1_migrations`, so `npm run db:migrate:remote` will not apply them twice. Any other database needs all five before this version goes live, or no hero can be loaded.
+- `vaelmoor-db` was created in Eastern Europe (`EEUR`) and holds the schema of `0001_init.sql` to `0004_growth.sql`, the last three applied on 26 December 2026. **`0005_fruit.sql` and `0006_rivalry.sql` still have to be applied there** before this release goes live. The sixth is described below. The fifth adds the column that counts the points a hero has eaten. Until then everything but eating works, and the fruit is kept. All are recorded in `d1_migrations`, so `npm run db:migrate:remote` will not apply them twice. Any other database needs all five before this version goes live, or no hero can be loaded.
 - `0002_gear.sql` adds the options of items and the `kit` mark on heroes. It only adds columns, so the release before it keeps working on the new schema. The other way round does not work.
 - `0004_growth.sql` adds the calling, the trials passed and the lasting points of a hero (`calling`, `trial`, `boon`). It only adds columns too. `class` was created with a list of three classes, and changing that list would mean rebuilding a table that others refer to. So a Riftblade is stored as a knight with `calling = 'riftblade'`, and `asHero` in `worker/characters.ts` puts the right class back on every row it reads.
 - `0003_skills.sql` adds the learned skills and the bar to heroes. It only adds columns too. Heroes from before start with the three skills they had, in the same places.
+- `0006_rivalry.sql` adds the infamy of a hero (`infamy`) and two tables, `guilds` and `guild_members`. It changes nothing that exists, so the release before it keeps working on the new schema. The other way round does not work: every hero is read with their guild, so entering the game would fail.
 - Pieces that take several squares needed no migration. `slot` now means the top-left square, and `bag_rows` still counts from 4, with 4 more rows added in code (`BAG_EXTRA_ROWS`).
 - Bags filled before pieces had sizes are packed again the first time they are read. If everything no longer fits, the rest goes into shaded rows below the bag. Those pieces can be worn, sold, stored or moved up, and nothing is deleted.

@@ -1,11 +1,11 @@
-import type { CharacterView, DealView, EventView, Me, PartyView, ServerConfig, Session, UserView } from '../shared/protocol';
+import type { CharacterView, DealView, DuelView, EventView, GuildView, Me, PartyView, ServerConfig, Session, UserView } from '../shared/protocol';
 import { EQUIP_SLOTS, ITEMS } from '../shared/data';
 import { readOpts } from '../shared/options';
 import { knows, readBar, type BuffId } from '../shared/skills';
 import { isGrown } from '../shared/trials';
 import type { ZoneId } from '../shared/world';
 
-type Topic = 'me' | 'character' | 'user' | 'event' | 'zone' | 'cooldown' | 'party' | 'deal' | 'people' | 'buffs';
+type Topic = 'me' | 'character' | 'user' | 'event' | 'zone' | 'cooldown' | 'party' | 'deal' | 'people' | 'buffs' | 'guild' | 'duel';
 
 const WEAPON = EQUIP_SLOTS.indexOf('weapon');
 
@@ -30,6 +30,11 @@ class Store {
   /** The timed event this hero is in the middle of. */
   event: EventView | null = null;
   party: PartyView | null = null;
+  guild: GuildView | null = null;
+  /** The duels in this land. */
+  duels: DuelView[] = [];
+  /** Everyone whom the hero's blows would hit. The server says who that is. */
+  odds = new Set<number>();
   /** The trade that is open, as the server last described it. */
   deal: DealView | null = null;
   /** Players this browser does not want to hear from. */

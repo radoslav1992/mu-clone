@@ -88,7 +88,7 @@ function gorge() {
 }
 
 /** Cloth on poles or walls that has been out in the weather for years. */
-function rags(list: { x: number; y: number; z: number; ry: number; w: number; h: number }[], color: string, mark: string) {
+export function rags(list: { x: number; y: number; z: number; ry: number; w: number; h: number }[], color: string, mark: string) {
   const m = lit(new THREE.MeshStandardMaterial({ color, side: THREE.DoubleSide, roughness: 0.96 }), 'rags', {
     uniforms: { uMark: { value: new THREE.Color(mark) } },
     vPars: 'uniform float uTime; varying vec2 vRag; varying float vSeedR;',

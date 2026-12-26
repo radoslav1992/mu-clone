@@ -6,11 +6,14 @@ import {
 import { derive, gearFrom, mobStats, type Derived, type Gear, type MobStats } from '../shared/formulas';
 import { readOpts } from '../shared/options';
 import { F, type Appearance, type DropView, type HeroSpawn, type Me, type MobSpawn, type Personal, type Update } from '../shared/protocol';
+import { standingOf } from '../shared/rivalry';
 import { CLASS_SKILLS, COMBO, isAttack, knows, readBar, uses, type BuffId } from '../shared/skills';
 import { isGrown } from '../shared/trials';
 import type { Vec } from '../shared/world';
 import { appearance, bagRows, type CharacterRow } from './characters';
+import type { Guild } from './guild';
 import type { Party } from './party';
+import type { Duel } from './rivalry';
 import type { Deal } from './social';
 
 export interface Pending { gold: number; hpPot: number; mpPot: number; pts: number }
@@ -150,6 +153,25 @@ export class Hero extends Body {
 
   party: Party | null = null;
   deal: Deal | null = null;
+  /** The guild this hero belongs to by the book, and what the guild hall last said about it. */
+  guildId: string | null = null;
+  guild: Guild | null = null;
+
+  /** Seconds of infamy that are still to run out. See rivalry.ts. */
+  infamy = 0;
+  /** Has struck an innocent hero, so anyone may strike back until then. */
+  wrathUntil = 0;
+  /** Has only just arrived or got up, and is left alone until then. */
+  graceUntil = 0;
+  /** The last fight in the pit still counts until then, inside it or not. */
+  pitUntil = 0;
+  /** Fights won in the pit without a loss. */
+  streak = 0;
+  /** Heroes who have traded blows with this one lately, and until when that makes them enemies. */
+  quarrels = new Map<number, number>();
+  duel: Duel | null = null;
+  /** The enemies this hero's own screen knows of. */
+  private foes = '';
   /** Settles once the party hall has said whether this hero belongs to a party. */
   entered: Promise<void> = Promise.resolve();
   /** Chat lines this hero may still send in a row. */
@@ -167,6 +189,7 @@ export class Hero extends Body {
       this.exp = row.exp;
       this.resets = row.resets;
     }
+    if (fresh) this.infamy = row.infamy;
     if (!fresh && row.trial > this.trial) this.rose = row.trial;
     this.trial = row.trial;
     this.stats = { str: row.str, agi: row.agi, vit: row.vit, ene: row.ene };
@@ -237,13 +260,13 @@ export class Hero extends Body {
     this.pend.pts += p.pts;
   }
   signature() {
-    return `${this.level}|${this.exp}|${Math.round(this.hp)}|${Math.round(this.mp)}|${Math.round(this.x)}|${Math.round(this.z)}|${Object.values(this.pend).join()}`;
+    return `${this.level}|${this.exp}|${Math.round(this.hp)}|${Math.round(this.mp)}|${Math.round(this.x)}|${Math.round(this.z)}|${Object.values(this.pend).join()}|${Math.ceil(this.infamy)}`;
   }
 
   flags(now: number) {
     return (this.moving ? F.MOVING : 0) | (this.dead ? F.DEAD : 0) | (this.has('rage', now) ? F.RAGE : 0) | (this.has('shield', now) ? F.SHIELD : 0) |
       (this.has('heal', now) ? F.HEAL : 0) | (this.has('vigor', now) ? F.VIGOR : 0) | (this.has('ward', now) ? F.WARD : 0) | (this.has('might', now) ? F.MIGHT : 0) |
-      this.ailments(now) | (this.bearer ? F.BEARER : 0);
+      this.ailments(now) | (this.bearer ? F.BEARER : 0) | (now < this.wrathUntil ? F.WRATH : 0);
   }
   /** Heroes shake a stun off sooner, and are safe from the next one for a while. */
   override stun(ms: number, now: number) {
@@ -255,8 +278,10 @@ export class Hero extends Body {
   spawnView(): HeroSpawn {
     const at = { x: r2(this.x), z: r2(this.z), h: Math.round((this.hp / this.d.maxHp) * 100), f: this.flags(Date.now()) };
     if (this.masked) return { k: 'p', id: this.id, n: MASKED, c: this.cls, l: 0, r: 0, a: { ...TABARD, ...(this.look.wc ? { wc: this.look.wc } : {}) }, ...at };
+    const s = standingOf(this.infamy);
     return {
       k: 'p', id: this.id, n: this.name, c: this.cls, l: this.level, r: this.resets, a: this.look, ...at, ...(this.bot ? { bot: 1 as const } : {}),
+      ...(s ? { s } : {}), ...(this.guild ? { gd: [this.guild.name, this.guild.crest] as [string, string] } : {}),
     };
   }
 
@@ -266,12 +291,13 @@ export class Hero extends Body {
       lv: this.level, exp: Math.floor(this.exp), gold: this.gold, pts: this.pts, hpp: this.hpPot, mpp: this.mpPot,
       cd: Object.fromEntries(Object.entries(this.cd).filter(([, t]) => t > now).map(([id, t]) => [id, t - now])),
       bf: [...this.buffs].filter(([, b]) => b.until > now).map(([id, b]) => [id, b.until - now]),
-      ch: this.chain.length && now - this.chainAt < COMBO.window ? this.chain.length : 0, auto: this.auto ? 1 : 0, pal: this.pal(now),
+      ch: this.chain.length && now - this.chainAt < COMBO.window ? this.chain.length : 0, auto: this.auto ? 1 : 0, pal: this.pal(now), inf: Math.ceil(this.infamy / 60),
     };
   }
   /** Marks the current state as known to the client, after a full `me` went out in a welcome. */
   markSent(me: Me) {
     this.sent = { ...me, cd: undefined, bf: undefined };
+    this.foes = '';
     this.cdDirty = this.buffsDirty = false;
   }
 
@@ -303,6 +329,13 @@ export class Hero extends Body {
     const out = this.out;
     this.out = {};
     return Object.keys(out).length ? out : null;
+  }
+  /** Tells the hero's own screen whom they are at odds with, when that has changed. */
+  heed(foes: Hero[]) {
+    const ids = foes.map((f) => f.id).sort((a, b) => a - b), now = ids.join();
+    if (now === this.foes) return;
+    this.foes = now;
+    this.out.odds = ids;
   }
   say(text: string) {
     const list = (this.out.msg ??= []);

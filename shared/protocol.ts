@@ -1,6 +1,7 @@
 import type { ArmsId, ClassId, ItemRow } from './data';
 import type { MateId } from './companions';
 import type { EventId, Timetable } from './events';
+import type { Rank } from './rivalry';
 import type { BuffId } from './skills';
 import type { ZoneId } from './world';
 
@@ -43,6 +44,10 @@ export interface HeroSpawn {
   h: number;
   f: number;
   bot?: 1;
+  /** What others hold against them, from 1 to 3. See rivalry.ts. */
+  s?: 1 | 2 | 3;
+  /** The guild they belong to. */
+  gd?: [name: string, crest: string];
 }
 export interface MobSpawn {
   k: 'm'; id: number; m: string; l: number; x: number; z: number; h: number; f: number;
@@ -56,7 +61,9 @@ export type Update = [number, number, number, number, number];
 
 export const F = { MOVING: 1, DEAD: 2, STUN: 4, SLOW: 8, RAGE: 16, SHIELD: 32, HEAL: 64, VIGOR: 128, WARD: 256, MIGHT: 512, POISON: 1024, BROKEN: 2048, ALOFT: 4096,
   /** Carries the Dawnbrand. */
-  BEARER: 8192 } as const;
+  BEARER: 8192,
+  /** Has just struck an innocent hero, so anyone may strike back. */
+  WRATH: 16384 } as const;
 
 export interface DropView { id: number; k: 'gold' | 'item'; b?: string; up?: number; op?: string; q: number; x: number; z: number; o: number }
 
@@ -83,7 +90,11 @@ export type GameEvent =
   /** A blow has thrown someone back to this place. */
   | ['push', id: number, x: number, z: number]
   /** Someone has gone over the edge here. */
-  | ['fall', id: number, x: number, z: number];
+  | ['fall', id: number, x: number, z: number]
+  /** The crowd at the arena has seen somebody win, for the so-manieth time in a row. */
+  | ['cheer', id: number, streak: number]
+  /** Something the whole land talks about. */
+  | ['news', text: string];
 
 export interface Me {
   hp: number; mp: number; mhp: number; mmp: number;
@@ -98,7 +109,21 @@ export interface Me {
   auto: 0 | 1;
   /** What the companion can still bear, in percent. 0 without one, and below 0 the seconds until it is back. */
   pal: number;
+  /** Minutes until nobody holds anything against this hero any more. */
+  inf: number;
 }
+
+/** A duel in this land, for everyone to watch. */
+export interface DuelView {
+  id: number; x: number; z: number;
+  a: [Duellist, Duellist]; s: [number, number];
+  p: 'ready' | 'on' | 'rest' | 'over';
+  /** Server time when this phase ends. While they fight, when the duel does. */
+  u: number;
+  /** Who won, once it is over. Nobody, when they part as equals. */
+  w?: number;
+}
+export interface Duellist { id: number; n: string; c: ClassId; l: number; g?: 1 }
 
 /** How the event in this room stands. */
 export interface EventView {
@@ -121,8 +146,16 @@ export interface EventView {
 /** Heroes are known to each other by name, which is unique. `z` is null while a member is offline. */
 export interface PartyView { lead: string; m: { n: string; c: ClassId; l: number; z: ZoneId | null; g?: 1 }[] }
 
-export type AskKind = 'party' | 'trade';
-export interface AskView { k: AskKind; id: number; n: string }
+export interface GuildMember { n: string; c: ClassId; l: number; g?: 1; r: Rank; /** The land they are in, or null while they are away. */ z: ZoneId | null }
+export interface GuildView {
+  name: string; crest: string; cap: number; won: number; lost: number;
+  m: GuildMember[];
+  war: { n: string; crest: string; mine: number; theirs: number; until: number } | null;
+}
+
+export type AskKind = 'party' | 'trade' | 'duel' | 'guild' | 'war';
+/** `of` is the guild that asks. A declaration of war comes from another land, and `id` is 0. */
+export interface AskView { k: AskKind; id: number; n: string; of?: string }
 
 /** A piece on the trade tray. `slot` is where it lies there, and `q` how many of a stack are offered. */
 export interface DealPiece { id: string; b: string; up: number; op: string; q: number; slot: number }
@@ -137,8 +170,8 @@ export interface DealView {
 }
 
 export type ServerMsg =
-  | { t: 'welcome'; zone: ZoneId; you: number; now: number; ents: Spawn[]; drops: DropView[]; me: Me; event: EventView | null }
-  | { t: 's'; c: { u?: Update[]; n?: Spawn[]; g?: number[]; dn?: DropView[]; dg?: [number, number][]; ev?: GameEvent[]; sp?: EventView }; p?: Personal }
+  | { t: 'welcome'; zone: ZoneId; you: number; now: number; ents: Spawn[]; drops: DropView[]; me: Me; event: EventView | null; duels: DuelView[] }
+  | { t: 's'; c: { u?: Update[]; n?: Spawn[]; g?: number[]; dn?: DropView[]; dg?: [number, number][]; ev?: GameEvent[]; sp?: EventView; du?: DuelView[] }; p?: Personal }
   | { t: 'zone'; /** Said to a hero who did not choose to leave. */ why?: string }
   | { t: 'kick'; why: string };
 
@@ -158,12 +191,18 @@ export interface Personal {
   ask?: AskView[];
   party?: PartyView | null;
   deal?: DealView | null;
+  /** Guild chat, from this land or any other. */
+  gsay?: [name: string, text: string][];
+  guild?: GuildView | null;
+  /** Everyone whom this hero's blows would hit now, whether they are aimed at them or not. */
+  odds?: number[];
 }
 
 export type ClientMsg =
   | { t: 'mv'; x: number; z: number }
   | { t: 'stop' }
-  | { t: 'atk'; id: number }
+  /** With `on`, the hero turns on another hero who has done nothing to them. */
+  | { t: 'atk'; id: number; on?: 1 }
   /** The place is where to blink to. */
   | { t: 'sk'; s: string; id?: number; x?: number; z?: number }
   | { t: 'pot'; k: 'hp' | 'mp' }
@@ -175,9 +214,16 @@ export type ClientMsg =
   /** Asks for a place in an event that takes a ticket. */
   | { t: 'enter'; to: EventId }
   | { t: 'hb' }
-  | { t: 'say'; to: 'all' | 'party'; text: string }
+  | { t: 'say'; to: 'all' | 'party' | 'guild'; text: string }
   | { t: 'ask'; k: AskKind; id: number }
   | { t: 'answer'; k: AskKind; id: number; yes: boolean }
+  /** Gives up a duel. */
+  | { t: 'yield' }
+  | { t: 'guild'; do: 'leave' | 'disband' | 'yield' }
+  | { t: 'guild'; do: 'remove'; n: string }
+  | { t: 'guild'; do: 'rank'; n: string; r: Rank }
+  | { t: 'guild'; do: 'crest'; crest: string }
+  | { t: 'guild'; do: 'war'; n: string }
   | { t: 'party'; do: 'leave' }
   | { t: 'party'; do: 'remove'; n: string }
   | { t: 'deal'; do: 'put'; id: string; q: number }

@@ -13,6 +13,7 @@ import { Kit, mat4 } from './kit';
 import { barrow, deep, sands, type Stage } from './lands';
 import { heroGeometry, outfit } from './models';
 import { barkMaterial, boughMaterial, boulder, broadleaf, brokenColumn, conifer, deadTree, flowerMaterial, grassClump, grassMaterial, headstone, iceCluster, iceMaterial, instanced, join, lawn, leafMaterial, rockMaterial, shrub, type Spot } from './nature';
+import { arena as hollowring, type Crowd } from './ring';
 import { PROP_KIT, anvil, fence, forge, glass, house, lantern, stall, vault } from './props';
 import { posed } from './rig';
 import { tube } from './sculpt';
@@ -44,13 +45,15 @@ export const MOODS: Record<ZoneId, Mood> = {
   keep: { fog: '#121a26', near: 21, far: 56, hemi: ['#8ea6c6', '#343c48', 1.05], key: ['#c8daf4', 3.2], fire: '#ffa04a', mist: ['#2c3a4c', 0.34], sky: ['#1a2434', '#060a12', '#d4e2f8'], env: ['#3c5070', '#1c2028', '#c8dcff', '#d89a5a'] },
   // The eye of a storm that is not going anywhere.
   muster: { fog: '#1a1630', near: 26, far: 66, hemi: ['#b0aad8', '#54467c', 1.1], key: ['#e2dcf6', 3.3], fire: '#b69cff', mist: ['#3a3060', 0], sky: ['#2a2248', '#0a0816', '#e4dcff'], env: ['#5a5088', '#3a2c60', '#e4dcff', '#a88cf0'] },
+  // An hour before dark, with every torch in the place already lit.
+  arena: { fog: '#211b26', near: 24, far: 60, hemi: ['#9a9cc0', '#5e4c3e', 1.05], key: ['#ffdfc0', 3.0], fire: '#ff8e36', mist: ['#4a3c38', 0.16], sky: ['#4a3844', '#141628', '#ffe4c0'], env: ['#565680', '#4a3628', '#ffe0bc', '#c87a40'] },
   spire: { fog: '#1a0607', near: 24, far: 68, hemi: ['#a0626c', '#5a1a10', 0.8], key: ['#ffc0b0', 2.6], fire: '#ff4a26', mist: ['#2c0a0a', 0.3], sky: ['#2a080a', '#0c0204', '#ff9a84'], env: ['#4a161a', '#5a1608', '#ff9a88', '#ff4a1a'] },
 };
 
 /** The lands past the first gates build themselves. */
 const LANDS: Partial<Record<ZoneId, (s: Stage, zone: Zone) => void>> = { grove, gaol, barrow, deep, sands, sky: heaven, keep, muster: () => {} };
 /** What hangs in the air there. */
-const AIR: Partial<Record<ZoneId, (low: boolean) => THREE.Points>> = { grove: (low) => fireflies(low ? 60 : 130), barrow: (low) => dust(low ? 90 : 200), deep: (low) => bubbles(low ? 90 : 220), sands: (low) => blownSand(low ? 110 : 260), sky: (low) => stardust(low ? 70 : 160) };
+const AIR: Partial<Record<ZoneId, (low: boolean) => THREE.Points>> = { arena: (low) => dust(low ? 60 : 130), grove: (low) => fireflies(low ? 60 : 130), barrow: (low) => dust(low ? 90 : 200), deep: (low) => bubbles(low ? 90 : 220), sands: (low) => blownSand(low ? 110 : 260), sky: (low) => stardust(low ? 70 : 160) };
 
 export class Scenery {
   group = new THREE.Group();
@@ -58,6 +61,8 @@ export class Scenery {
   private emberAt = 0;
   /** The Rift Crucible, in the towns that have one. */
   crucible: Crucible | null = null;
+  /** The onlookers of Hollowring. */
+  crowd: Crowd | null = null;
   private day = false;
   private fog: THREE.Mesh;
   private grass: THREE.Mesh | null = null;
@@ -81,20 +86,21 @@ export class Scenery {
     world.uSea.value = zoneId === 'deep' ? 1 : 0;
     this.day = !!mood.day;
     this.group.add(ground(zone), sky(...mood.sky));
-    const far = LANDS[zoneId];
-    if (!far) for (const c of zone.circles) {
+    const far = LANDS[zoneId], stage: Stage = { kit, group: this.group, fires: this.fires, low };
+    if (!far && !zone.pit) for (const c of zone.circles) {
       const build = PROP_KIT[c.prop];
       if (build) kit.at({ x: c.x, z: c.z, ry: c.rot }, () => build(kit, c));
       if (c.prop === 'lamp') lantern(kit, this.fires, c.x + Math.cos(c.rot) * 0.55, 2.42, c.z - Math.sin(c.rot) * 0.55);
       if (c.prop === 'shrine') this.fires.push({ x: c.x + 0.5, y: 1.5, z: c.z + 0.5, size: 0, power: 0.8 });
       if (c.prop === 'brazier') this.fires.push({ x: c.x, y: 1.4, z: c.z, size: 1, power: 1 });
     }
-    if (far) far({ kit, group: this.group, fires: this.fires, low }, zone);
+    if (far) far(stage, zone);
+    else if (zone.pit) this.crowd = hollowring(stage, zone);
     else if (zoneId === 'haven') this.town(kit, zone);
     else if (zoneId === 'ashen') this.plains(kit, zone);
     else if (zoneId === 'rime') this.rime(kit, zone);
     else this.arena(kit, zone);
-    if (zoneId === 'muster') this.slab = new Slab({ kit, group: this.group, fires: this.fires, low });
+    if (zoneId === 'muster') this.slab = new Slab(stage);
     if (zoneId === 'keep' || zoneId === 'muster') this.storm = new Storm();
     if (zoneId === 'keep') { const fall = rain(low ? 420 : 1000, 'w.y > 38.0 ? abs(w.x) < 11.0 && w.y < 54.0 : w.y > -10.0 ? abs(w.x) < 6.0 : abs(w.x) < 20.0 && w.y > -54.0'); this.wet = fall.dry; this.group.add(...fall.parts); }
     const pot = zone.circles.find((c) => c.prop === 'crucible');
@@ -313,6 +319,7 @@ export class Scenery {
     this.fog.position.set(x, 0.55, z);
     for (const f of this.flakes) { const u = (f.material as THREE.ShaderMaterial).uniforms; u.c.value.set(x, 0, z); u.px.value = scale; }
     this.slab?.update(dt);
+    this.crowd?.update(dt);
     this.storm?.update(this.dawn > 0.2 ? 0 : dt);
     if (this.rising) this.dawn = Math.min(1, this.dawn + dt / 5);
     if (this.wet) this.wet.value = Math.min(1, this.dawn * 1.6);
@@ -323,7 +330,7 @@ export class Scenery {
     while (this.emberAt > 1) {
       this.emberAt--;
       for (const f of near) if (Math.random() < 0.085 * f.size) p.emit({ x: f.x + (Math.random() - 0.5) * 0.4 * f.size, y: f.y + 0.3, z: f.z + (Math.random() - 0.5) * 0.4 * f.size, vy: 1.6 + Math.random() * 1.8, vx: (Math.random() - 0.35) * 1.3, vz: (Math.random() - 0.5) * 1.3, life: 1 + Math.random() * 1.1, size: 0.05 + Math.random() * 0.05, color: SPARK });
-      if (this.zoneId === 'rime' || this.zoneId in LANDS) continue;
+      if (this.zoneId === 'rime' || this.zoneId === 'arena' || this.zoneId in LANDS) continue;
       if (this.zoneId === 'haven' && !this.day && Math.random() < 0.05) p.emit({ x: x + (Math.random() - 0.5) * 30, y: 0.4 + Math.random() * 1.8, z: z + (Math.random() - 0.5) * 30, vx: (Math.random() - 0.5) * 0.7, vy: (Math.random() - 0.4) * 0.35, vz: (Math.random() - 0.5) * 0.7, life: 3.5, size: 0.075, color: FIREFLY });
       if (Math.random() < 0.3) p.emit({ x: x + (Math.random() - 0.5) * 34, y: 0.3 + Math.random() * 5, z: z + (Math.random() - 0.5) * 34, vx: 0.5, vy: this.zoneId === 'spire' ? 0.9 : -0.12, vz: 0.25, life: 4, size: this.zoneId === 'spire' ? 0.075 : 0.05, color: this.zoneId === 'spire' ? fire : MOTE });
     }

@@ -25,7 +25,7 @@ export interface CharacterRow {
   /** The room, which `zoneOf` turns into a land. */
   zone: string; x: number; z: number; session_nonce: string | null; kit: number;
   skills: string; bar: string;
-  calling: ClassId | null; trial: number; boon: number; fruit: number;
+  calling: ClassId | null; trial: number; boon: number; fruit: number; infamy: number;
 }
 /** Puts the right class on a row as it comes from the table, where a Riftblade is a knight with a calling. */
 export const asHero = <T extends CharacterRow | null>(row: T): T => (row?.calling && CLASSES[row.calling] ? { ...row, class: row.calling } : row);
@@ -83,7 +83,7 @@ function keepAloft(c: CharacterRow, before: ItemRow[], after: ItemRow[]) {
 export async function characterView(env: Env, user: UserRow, id: string): Promise<CharacterView> {
   const c = await loadCharacter(env, user, id);
   const items = await loadItems(env.DB, id);
-  const { user_id, session_nonce, hp, mp, x, z, kit, calling, ...rest } = c;
+  const { user_id, session_nonce, hp, mp, x, z, kit, calling, infamy, ...rest } = c;
   return { ...rest, zone: zoneOf(c), bag_rows: bagRows(c), items };
 }
 

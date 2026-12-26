@@ -17,8 +17,8 @@ Done means built, tested and in `NOTES.md`. The slices are worked through in ord
 | Chaos machine | Chaos weapons, first and second wings, fruits | The Rift Crucible: three rift weapons, two shared pairs of wings and a last pair for each class, four fruits, the Verdant Jewel and the Stormcrest Feather | Done |
 | Events | Devil Square, Blood Castle, Chaos Castle, with tickets from the chaos machine | The Crimson Spire, the Widow's Keep and the Grey Muster. The last two take a ticket from the Rift Crucible and are split by level | Done |
 | Companions | Guardian Angel, Imp, Uniria, Dinorant, the last one from the chaos machine | The Candle Warden, the Cinder Spite, the Duskmare and the Cloudrake, the last one from the Rift Crucible, and a looting Imp | Done |
-| Rivalry | Player killing and outlaws, duels, guilds, guild war, Arena | None | To do, next |
-| Market | Personal stores | None | To do |
+| Rivalry | Player killing and outlaws, duels, guilds, guild war, Arena | Heroes can fight from level 50 on, and whoever kills an innocent becomes marked, an outlaw or a reaver. Duels to three falls, guilds with a crest they paint themselves, wars between guilds, and Hollowring, an arena with a crowd. The ball game between two guilds that the original plays in its arena is not built | Done |
+| Market | Personal stores | None | To do, next |
 
 ## Seasons 1 to 4
 
@@ -41,3 +41,4 @@ Every slice brings its own look. These stand on their own:
 - [x] Wings of a different shape for each class, with light running through them from +7
 - [x] Halls of their own for the events: a keep in the rain, and a slab over a storm that breaks away
 - [x] Mounts that carry their rider
+- [x] An arena with a crowd that rises and shouts, and guild crests over every head

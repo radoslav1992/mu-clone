@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { ASCEND_LEVEL, CLASSES, ITEMS, isJewel, isMelee, type ClassId } from '../shared/data';
-import { F, type AskView, type Appearance, type DropView, type EventView, type GameEvent, type Me, type Personal, type ServerMsg } from '../shared/protocol';
+import { F, type AskView, type Appearance, type DropView, type DuelView, type EventView, type GameEvent, type Me, type Personal, type ServerMsg } from '../shared/protocol';
 import { EXALTED, pieceName, readOpts } from '../shared/options';
+import { DUEL } from '../shared/rivalry';
 import { MATES } from '../shared/companions';
 import { WYRM } from '../shared/raids';
 import { CAST_GAP, SKILLS, needsAim } from '../shared/skills';
@@ -12,6 +13,7 @@ import { Net } from './api';
 import { audio } from './audio';
 import { music } from './music';
 import { Actor, bossColor, setAloft } from './gfx/actor';
+import { Bout } from './gfx/bout';
 import { Fx, Particles, dropMesh } from './gfx/fx';
 import { Steed, isSteed } from './gfx/mates';
 import { npcGeometry } from './gfx/models';
@@ -37,12 +39,14 @@ export interface GameHooks {
   prompt(i: Interactable | null): void;
   /** The hero has walked out of a town that has no walls. */
   strayed(): void;
-  died(until: number): void;
+  died(until: number, duel?: boolean): void;
   inventoryChanged(): void;
   kicked(why: string): void;
-  heard(name: string, text: string, to: 'all' | 'party'): void;
+  heard(name: string, text: string, to: 'all' | 'party' | 'guild'): void;
   /** Good news from the server. */
   note(text: string): void;
+  /** What the whole land talks about. */
+  news(text: string): void;
   asked(a: AskView): void;
   /** A player was clicked, at this point on the screen. */
   met(a: Actor, x: number, y: number): void;
@@ -78,6 +82,7 @@ export class Game {
   private scenery: Scenery | null = null;
   private npcs: { npc: Npc; actor: Actor }[] = [];
   private drops = new Map<number, DropActor>();
+  private bouts = new Map<number, Bout>();
   private ring: THREE.Mesh;
   private fire = new THREE.Color();
   private mode: 'lobby' | 'zone' = 'lobby';
@@ -255,7 +260,10 @@ export class Game {
     store.me = null;
     store.character = null;
     store.party = null;
+    store.guild = null;
     this.overlay.mates.clear();
+    this.enlist();
+    this.clearRivals();
     store.deal = null;
     this.mode = 'lobby';
     this.setZone('haven');
@@ -290,6 +298,8 @@ export class Game {
         this.meId = m.you;
         m.ents.forEach((e) => this.spawn(e));
         m.drops.forEach((d) => this.addDrop(d, true));
+        this.clearRivals();
+        this.fights(m.duels ?? [], true);
         const me = this.me!;
         this.pos = { x: me.x, z: me.z };
         this.srv = { ...this.pos };
@@ -297,7 +307,7 @@ export class Game {
         this.prime();
         // A trade never outlasts the connection it was made on. A party does, and the server says so in a moment.
         store.deal = null;
-        store.emit('zone', 'me', 'event', 'cooldown', 'deal', 'people', 'buffs');
+        store.emit('zone', 'me', 'event', 'cooldown', 'deal', 'people', 'buffs', 'duel');
         if (fresh) this.hooks.banner(ZONES[m.zone].name, ZONE_TEXT[m.zone]);
         this.hooks.inventoryChanged();
         if (this.farewell) this.hooks.toast(this.farewell, 'bad');
@@ -320,6 +330,7 @@ export class Game {
         m.c.dn?.forEach((d) => this.addDrop(d, false));
         m.c.dg?.forEach(([id, by]) => this.takeDrop(id, by));
         if (m.c.sp) this.contest(m.c.sp);
+        if (m.c.du) this.fights(m.c.du);
         if (m.p) this.personal(m.p);
         return;
       case 'zone':
@@ -384,8 +395,18 @@ export class Game {
     p.note?.forEach((t) => this.hooks.note(t));
     p.say?.forEach(([n, t]) => {
       this.hooks.heard(n, t, 'party');
-      this.bubble([...this.actors.values()].find((a) => a.hero && !a.hero.bot && a.name === n), t, true);
+      this.bubble([...this.actors.values()].find((a) => a.hero && !a.hero.bot && a.name === n), t, 'party');
     });
+    p.gsay?.forEach(([n, t]) => {
+      this.hooks.heard(n, t, 'guild');
+      this.bubble([...this.actors.values()].find((a) => a.hero && !a.hero.bot && a.name === n), t, 'guild');
+    });
+    if (p.guild !== undefined) { store.guild = p.guild; this.enlist(); store.emit('guild', 'people'); }
+    if (p.odds) {
+      store.odds = new Set(p.odds);
+      this.overlay.odds = store.odds;
+      if (this.wish && store.odds.has(this.wish.id)) { const { id, until } = this.wish; this.wish = null; if (performance.now() < until && this.canAct()) { this.setTarget(id); this.goal = null; } }
+    }
     if (p.party !== undefined) { store.party = p.party; this.overlay.mates = new Set(p.party?.m.map((m) => m.n)); store.emit('party', 'people'); }
     if (p.deal !== undefined) {
       const over = !p.deal && store.deal;
@@ -397,13 +418,57 @@ export class Game {
   }
 
   isMate(a: Actor) { return !!a.hero && !a.hero.bot && this.overlay.mates.has(a.name); }
-  private bubble(a: Actor | undefined, text: string, party = false) {
-    if (a && !store.muted.has(a.name)) this.overlay.say(a.id, text, party);
+  private bubble(a: Actor | undefined, text: string, to: 'all' | 'party' | 'guild' = 'all') {
+    if (a && !store.muted.has(a.name)) this.overlay.say(a.id, text, to);
+  }
+  /** Shows friend and foe over the heads of everyone in a guild. */
+  private enlist() { this.overlay.guild = store.guild?.name ?? ''; this.overlay.enemy = store.guild?.war?.n ?? ''; }
+
+  // ================================================================ duels
+
+  /** The duel this hero is in, or else the one they are standing close enough to watch. */
+  get duel(): DuelView | null {
+    const mine = store.duels.find((d) => d.a.some((h) => h.id === this.meId));
+    return mine ?? store.duels.find((d) => Math.hypot(d.x - this.pos.x, d.z - this.pos.z) < DUEL.ring + 8) ?? null;
+  }
+  get dueling() { return store.duels.some((d) => d.p !== 'over' && d.a.some((h) => h.id === this.meId)); }
+  /** Where nobody draws a blade against another hero. */
+  get sheltered() { const z = ZONES[store.zone]; return !!z.safe || Math.hypot(this.pos.x - z.spawn.x, this.pos.z - z.spawn.z) < z.safeRadius; }
+  private clearRivals() {
+    store.duels = [];
+    store.odds = new Set();
+    this.overlay.odds = store.odds;
+    this.wish = null;
+    for (const b of this.bouts.values()) b.dispose();
+    this.bouts.clear();
+  }
+  private fights(list: DuelView[], quiet = false) {
+    const old = new Map(store.duels.map((d) => [d.id, d]));
+    store.duels = list;
+    for (const [id, b] of this.bouts) if (!list.some((d) => d.id === id)) { b.dispose(); this.bouts.delete(id); }
+    for (const d of list) {
+      const was = old.get(d.id), i = d.a.findIndex((h) => h.id === this.meId), b = this.bouts.get(d.id);
+      if (b) b.set(d); else { const n = new Bout(d); this.bouts.set(d.id, n); this.scene.add(n.group); }
+      if (was?.p === d.p || quiet) continue;
+      const vol = this.vol(d.x, d.z);
+      if (d.p === 'ready') {
+        if (i >= 0) { this.goal = this.errand = null; this.setTarget(0); this.hooks.banner(was ? `${d.s[i]} to ${d.s[1 - i]}` : `You against ${d.a[1 - i].n}`, was ? undefined : `The first to bring the other down ${DUEL.falls} times wins.`); }
+        audio.ding();
+      }
+      if (d.p === 'on') { if (i >= 0 || vol > 0.3) audio.horn(); this.fx.shock(d.x, d.z, DUEL.ring, '#ff8a4a', 0.9); }
+      if (d.p === 'over' && i >= 0) {
+        const won = d.w === this.meId;
+        if (won) audio.levelUp();
+        this.hooks.banner(d.w === undefined ? 'You part as equals' : won ? 'The duel is yours' : `${d.a[1 - i].n} wins the duel`, `${d.s[i]} to ${d.s[1 - i]}`);
+      }
+      if (d.p === 'over' && d.w !== undefined) { const w = this.actors.get(d.w); if (w) this.fx.beam(w.x, w.z, 0.6, 7, '#ffdf9a', 1.4); }
+    }
+    store.emit('duel');
   }
 
   /** Other heroes are fair game here, and nobody can be told from anybody else. */
   get rivals() { return store.event?.id === 'muster' && store.event.phase === 'on'; }
-  foe(a: Actor) { return a.foe || (this.rivals && !!a.hero && a.id !== this.meId); }
+  foe(a: Actor) { return a.foe || store.odds.has(a.id) || (this.rivals && !!a.hero && a.id !== this.meId); }
   /** Some events change the lie of the land while they last. The hero's own steps are worked out here, so this side has to know. */
   private shape(e: EventView | null) {
     if (e?.id === 'keep') ZONES.keep.boxes = keepBoxes(e.step >= 3);
@@ -455,7 +520,7 @@ export class Game {
     const words = e.phase === 'won' ? 'It is warm. All these years I thought it would be cold.' : e.phase === 'lost' ? 'Morning, and still not mine. Go home, all of you.' : e.phase === 'on' && task
       ? { bridge: 'They hold my bridge. Take it from them.', gate: 'My husband had that gate forged in one piece. Break it.', hall: 'The Castellan sits in my hall and calls it his. Clear it.', reliquary: 'He locked it in the reliquary, at the very end. Break that open too.', carry: 'Bring it to me. Into my hands, and nobody else\'s.' }[task]
       : 'Wait for the bell. Then take my house back.';
-    this.overlay.say(-9, words, false, n);
+    this.overlay.say(-9, words, 'all', n);
   }
 
   /** How many of a raid are still standing in this land. */
@@ -527,7 +592,7 @@ export class Game {
           audio.fall();
           this.goal = this.errand = null;
           this.setTarget(0);
-          this.hooks.died(performance.now() + 4000);
+          this.hooks.died(performance.now() + (this.dueling ? DUEL.restMs : 4000), this.dueling);
         }
         return;
       }
@@ -587,13 +652,22 @@ export class Game {
         this.called = { at: e[2], until: performance.now() + 2500 };
         return;
       }
+      case 'cheer': {
+        const [, id, streak] = e, k = Math.min(1.6, 0.8 + streak * 0.16), a = this.actors.get(id);
+        this.scenery?.crowd?.cheer(k);
+        audio.crowd(Math.min(1.3, k));
+        if (a && streak > 1) this.overlay.float(a.x, 2.9, a.z, `${streak} in a row`, '#ffd23a', id === this.meId ? 21 : 15, 1.6);
+        if (a && streak > 2) this.fx.beam(a.x, a.z, 0.5, 5, '#ffcf6a', 1);
+        return;
+      }
+      case 'news': return this.hooks.news(e[1]);
       case 'heal': return;
       case 'notice': return this.hooks.banner(e[1]);
       case 'say': {
         const a = this.actors.get(e[1]);
         if (!a) return;
         // What a lord shouts hangs over its head. The chat is for people.
-        if (a.mob) return this.overlay.say(a.id, e[2], false);
+        if (a.mob) return this.overlay.say(a.id, e[2]);
         this.hooks.heard(a.name, e[2], 'all');
         return this.bubble(a, e[2]);
       }
@@ -685,10 +759,12 @@ export class Game {
     if (tell) this.net.send({ t: 'mv', x: this.goal.x, z: this.goal.z });
   }
 
-  /** Left click or tap on the world. Returns true when a drag should keep steering. */
-  click(cx: number, cy: number): boolean {
+  /** Left click or tap on the world. Returns true when a drag should keep steering. With `force`, a click on another hero is a blow. */
+  click(cx: number, cy: number, force = false): boolean {
     if (!this.canAct()) return false;
     this.errand = null;
+    const victim = force && this.pickHero(cx, cy);
+    if (victim) { this.turnOn(victim); return false; }
     const mob = this.pickMob(cx, cy);
     if (mob) { this.attack(mob.id); return false; }
     const drop = this.pickDrop(cx, cy);
@@ -748,6 +824,15 @@ export class Game {
     this.goal = null;
     this.net.send({ t: 'atk', id });
   }
+  /** Attacks a hero who has done nothing. The server decides whether that is allowed, and only then does the hero go for them. */
+  turnOn(a: Actor) {
+    if (!this.canAct()) return;
+    if (this.foe(a)) return this.attack(a.id);
+    this.wish = { id: a.id, until: performance.now() + 2000 };
+    this.net.send({ t: 'atk', id: a.id, on: 1 });
+  }
+  /** Whom the hero means to attack, until the server agrees. */
+  private wish: { id: number; until: number } | null = null;
   attackNearest() {
     if (!this.canAct()) return;
     const keep = this.actors.get(this.targetId), n = keep && !keep.dead ? keep : this.nearestMob(16);
@@ -895,6 +980,7 @@ export class Game {
     }
     for (const a of this.lobby.actors) a.update(dt, this.time, this.particles, false, true);
     for (const n of this.npcs) n.actor.update(dt, this.time, this.particles, false, false);
+    for (const b of this.bouts.values()) b.update(dt);
     if (this.tied) { const at = this.tied.group.position; if ((this.tied.group.visible = Math.hypot(at.x - this.focus.x, at.z - this.focus.z) < 32)) this.tied.update(dt, false, false, 0); }
     for (const d of this.drops.values()) {
       const gem = d.mesh.getObjectByName('spin');
@@ -954,7 +1040,7 @@ export class Game {
     }
 
     const mob = this.actors.get(this.targetId);
-    if (this.targetId && (!mob || mob.dead)) this.setTarget(0);
+    if (this.targetId && (!mob || mob.dead || (mob.hero && !this.foe(mob)))) this.setTarget(0);
     const ox = this.pos.x, oz = this.pos.z;
     if (this.dash) {
       const d = this.dash, left = 0.17 - d.t, k = Math.min(1, dt / Math.max(0.001, left));
@@ -962,7 +1048,7 @@ export class Game {
       this.pos.z += (d.z - this.pos.z) * k;
       d.t += dt;
       if (k >= 1) this.dash = null;
-    } else if (!store.me.hp || auto) {
+    } else if (!store.me.hp || auto || this.held) {
       // The server is driving: follow it as we follow everyone else.
       const k = Math.min(1, dt * 11);
       this.pos.x += (this.srv.x - this.pos.x) * k;
@@ -1008,6 +1094,8 @@ export class Game {
     }
   }
   private home = false;
+  /** Before each round of a duel both sides stand on their marks. */
+  private get held() { return store.duels.some((d) => d.p === 'ready' && d.a.some((h) => h.id === this.meId)); }
   private reachable(): Interactable | null {
     const zone = ZONES[store.zone];
     for (const npc of zone.npcs) if (this.inReach({ kind: 'npc', npc })) return { kind: 'npc', npc };
@@ -1021,6 +1109,8 @@ export class Game {
     if (n && n.id !== this.targetId && n.hp < 100) this.setTarget(n.id);
   }
 
+  /** How far the camera has stepped back to take in a fight between heroes. */
+  private back = 1;
   private view(dt: number) {
     const portrait = innerWidth < innerHeight;
     if (this.mode === 'lobby') {
@@ -1039,7 +1129,9 @@ export class Game {
       this.shake = Math.max(0, this.shake - dt * 1.6);
       const j = this.shake * this.shake * 1.2, sx = (Math.random() - 0.5) * j, sy = (Math.random() - 0.5) * j;
       // Low and close enough to see faces, house fronts and tree trunks, not just roofs.
-      const s = portrait ? 1.12 : innerHeight < 480 ? 0.92 : 1;
+      // Fighting other people calls for a wider view, and the stands are worth seeing.
+      this.back += ((ZONES[store.zone].pit ? 1.3 : this.dueling ? 1.22 : 1) - this.back) * Math.min(1, dt * 2.5);
+      const s = (portrait ? 1.12 : innerHeight < 480 ? 0.92 : 1) * this.back;
       this.camera.position.set(this.focus.x + 6.9 * s + sx, 9.7 * s + sy, this.focus.z + 6.9 * s - sx);
       this.camera.lookAt(this.focus.x + sx, 0.9 + sy, this.focus.z - sx);
     }
@@ -1115,5 +1207,6 @@ const ZONE_TEXT: Record<ZoneId, string> = {
   spire: 'Survive seven waves.',
   keep: 'Lady Corisande wants her house back, and what is locked in it.',
   muster: 'Fourteen in the same grey tabard, and no friends among them.',
+  arena: 'Inside the rail anyone may strike anyone. Outside it nobody may.',
 };
 const HIT = new THREE.Color('#ffb070'), DUST = new THREE.Color('#8a8098'), SOUL = new THREE.Color('#7a9ab0'), HEALTH = new THREE.Color('#ff5a4a'), MANA = new THREE.Color('#5a8aff'), JEWEL = new THREE.Color(), DAWN = new THREE.Color('#ffd6a0');

@@ -27,6 +27,7 @@ const link = h('div', { id: 'link', role: 'status', hidden: true }, 'Connection 
 const social: Social = new Social(game, {
   toast: (t, tone) => hud.toast(t, tone),
   openParty: () => windows.open('party'),
+  openGuild: () => windows.open('guild'),
   covered: () => isTouch && windows.showing,
 });
 const hud: Hud = new Hud(game, social, (w) => windows.open(w), (place) => windows.openSkills(place));
@@ -62,10 +63,11 @@ game.hooks = {
   openNpc: (id) => { const w = (id === 'herald' ? 'events' : id) as WinId; if (windows.current !== w) windows.open(w); },
   prompt: (i) => hud.setPrompt(i),
   strayed: () => windows.leaveTown(),
-  died: (until) => { hud.died(until); if (until) windows.close(); },
+  died: (until, duel) => { hud.died(until, duel); if (until) windows.close(); },
   inventoryChanged: () => { clearTimeout(refetch); refetch = window.setTimeout(() => void windows.refresh(), 120); },
   heard: (n, t, to) => social.heard(n, t, to),
   note: (t) => hud.toast(t),
+  news: (t) => social.note(t),
   asked: (a) => social.ask(a),
   met: (a, x, y) => social.meet(a, x, y),
   openSkills: (place) => windows.openSkills(place),
@@ -85,6 +87,7 @@ bindInput(canvas, game, stick, {
   shop: () => playing && windows.open('astral'),
   map: () => playing && hud.map.toggle(),
   party: () => playing && windows.open('party'),
+  guild: () => playing && windows.open('guild'),
   travel: () => playing && windows.open('travel'),
   chat: () => playing && social.speak(),
   escape: () => {

@@ -24,16 +24,19 @@
   ],
 
   // One authoritative room per zone, and one per level bracket of the Keep and the Muster. A single party hall keeps every party
-  // together while its members are in different zones. `wrangler deploy` creates both by itself.
+  // together while its members are in different zones, and a single guild hall does the same for guilds and their wars.
+  // `wrangler deploy` creates all of them by itself.
   "durable_objects": {
     "bindings": [
       { "name": "ZONE_ROOM", "class_name": "ZoneRoom" },
-      { "name": "PARTY_HALL", "class_name": "PartyHall" }
+      { "name": "PARTY_HALL", "class_name": "PartyHall" },
+      { "name": "GUILD_HALL", "class_name": "GuildHall" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["ZoneRoom"] },
-    { "tag": "v2", "new_sqlite_classes": ["PartyHall"] }
+    { "tag": "v2", "new_sqlite_classes": ["PartyHall"] },
+    { "tag": "v3", "new_sqlite_classes": ["GuildHall"] }
   ],
 
   // Settings for branch and pull request builds, which run `wrangler preview`. That command fails

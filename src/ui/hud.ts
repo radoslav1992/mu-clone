@@ -11,6 +11,8 @@ import { isTouch, store } from '../state';
 import { clock, h, num, press } from './dom';
 import { icon } from './icons';
 import { MiniMap } from './minimap';
+import { DUEL, WAR } from '../../shared/rivalry';
+import { crestImg } from './crest';
 import type { Social } from './social';
 import type { WinId } from './windows';
 
@@ -42,6 +44,9 @@ export class Hud {
   toasts = h('div', { class: 'toasts', 'aria-live': 'polite' });
   private banner = h('div', { class: 'banner', role: 'status' });
   private death = h('div', { class: 'death', hidden: true });
+  /** The score of the duel at hand, or else of the guild's war. */
+  private bout = h('div', { class: 'bout', role: 'status', hidden: true });
+  private boutSig = '';
   private heroBtn: HTMLButtonElement;
   map: MiniMap;
   private deathAt = 0;
@@ -83,11 +88,11 @@ export class Hud {
     this.map = new MiniMap(game);
     this.root = h('div', { id: 'hud', hidden: true },
       this.map.sheet,
-      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, h('div', { class: 'place' }, this.zone, this.coords), h('div', { class: 'purse' }, img('gold'), this.gold)), h('div', { class: 'aides' }, this.mate, this.buffs), this.event, this.raid, isTouch && social.doors, social.mates, isTouch && social.chat),
+      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, h('div', { class: 'place' }, this.zone, this.coords), h('div', { class: 'purse' }, img('gold'), this.gold)), h('div', { class: 'aides' }, this.mate, this.buffs), this.event, this.raid, isTouch && this.bout, isTouch && social.doors, social.mates, isTouch && social.chat),
       !isTouch && social.chat,
       h('nav', { class: 'top-right', 'aria-label': 'Windows' },
         press(h('button', { class: 'nav shards', 'aria-label': 'Astral shop', title: isTouch ? null : 'Astral shop (B)' }, img('shard'), this.shards), () => open('astral')), isTouch && doors, this.map.el),
-      this.banner, this.prompt,
+      !isTouch && this.bout, this.banner, this.prompt,
       h('div', { class: 'console' },
         this.hp.el,
         h('div', { class: 'deck' }, h('div', { class: 'slots' }, this.hpPot, this.mpPot, h('u'), this.skills, h('u'), this.auto, loot, isTouch ? attack : [h('u'), doors]), h('div', { class: 'exp' }, this.level, h('div', { class: 'track' }, this.exp), this.expText)),
@@ -98,6 +103,8 @@ export class Hud {
     store.on('cooldown', () => this.vitals());
     store.on('zone', () => { this.zone.textContent = ZONES[store.zone].name; this.tickSlow(); this.died(0); });
     store.on('event', () => this.tickSlow());
+    store.on('duel', () => this.tickBout());
+    store.on('guild', () => this.tickBout());
     this.openEvents = () => open('events');
     store.on('user', () => { this.shards.textContent = num(store.user?.shards ?? 0); });
     store.on('character', () => this.setSkills());
@@ -208,6 +215,26 @@ export class Hud {
     if (this.event.firstElementChild!.textContent !== text) this.event.firstElementChild!.textContent = text;
     this.event.classList.toggle('hot', hot);
     this.tickRaid(now);
+    this.tickBout();
+  }
+
+  private tickBout() {
+    const d = this.game.duel, w = store.guild?.war, now = store.serverNow(), left = (at: number) => clock(Math.max(0, at - now));
+    const pips = (n: number) => h('span', { class: 'pips', role: 'img', 'aria-label': `${n} of ${DUEL.falls}` }, Array.from({ length: DUEL.falls }, (_, i) => h('i', { class: i < n ? 'on' : '' })));
+    this.bout.hidden = !d && !w;
+    if (!d && !w) return;
+    const sig = d ? `${d.id}|${d.s}|${d.p}` : `${w!.n}|${w!.crest}|${store.guild!.crest}|${w!.mine}|${w!.theirs}`;
+    if (sig !== this.boutSig || !this.bout.childElementCount) {
+      this.boutSig = sig;
+      this.bout.classList.toggle('war', !d);
+      const time = h('time');
+      this.bout.replaceChildren(...(d
+        ? [h('b', { class: d.w === d.a[0].id ? 'won' : '' }, d.a[0].n), pips(d.s[0]), time, pips(d.s[1]), h('b', { class: d.w === d.a[1].id ? 'won' : '' }, d.a[1].n)]
+        : [crestImg(store.guild!.crest, 22, store.guild!.name), h('b', null, store.guild!.name), h('strong', null, w!.mine), time, h('strong', null, w!.theirs), h('b', null, w!.n), crestImg(w!.crest, 22, w!.n)]));
+    }
+    const t = this.bout.querySelector('time')!, text = !d ? left(w!.until) : d.p === 'on' ? left(d.u) : d.p === 'ready' ? String(Math.max(1, Math.ceil((d.u - now) / 1000))) : d.p === 'over' ? 'Over' : 'Down';
+    if (t.textContent !== text) t.textContent = text;
+    if (!isTouch) this.bout.title = d ? `The first to ${DUEL.falls} falls wins` : `The first to ${WAR.points} points wins the war`;
   }
 
   /** How the event the hero is in is going, and whether it is pressing. */
@@ -267,10 +294,11 @@ export class Hud {
     this.banner.classList.add('on');
     this.bannerTimer = window.setTimeout(() => this.banner.classList.remove('on'), 3600);
   }
-  died(until: number) {
+  died(until: number, duel = false) {
     this.deathAt = until;
+    this.death.classList.toggle('light', duel);
     this.death.hidden = !until;
-    if (until) this.death.replaceChildren(h('strong', null, 'You have fallen'), h('span'));
+    if (until) this.death.replaceChildren(h('strong', null, duel ? 'You are down' : 'You have fallen'), h('span'));
   }
 }
 

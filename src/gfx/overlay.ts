@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { F } from '../../shared/protocol';
+import { STANDING_COLOR, WRATH_COLOR } from '../../shared/rivalry';
 import type { Actor } from './actor';
+import { crestPicture } from './crest';
 
 interface Float { x: number; y: number; z: number; text: string; color: string; size: number; t: number; dur: number; dx: number; rise: number }
 type Box = [left: number, top: number, right: number, bottom: number];
@@ -11,6 +13,8 @@ const FONT = 'Tahoma, Verdana, "DejaVu Sans", sans-serif';
 
 /** Party members carry this colour over their heads and on the maps. */
 export const PARTY_COLOR = '#4fe3e0';
+export const GUILD_COLOR = '#a8e07a';
+const SPEECH = { all: ['#d6b882', '#f4ead4'], party: [PARTY_COLOR, '#c6fbf9'], guild: [GUILD_COLOR, '#e2f8d0'] };
 
 /** One 2D canvas above the scene for names, health bars and damage numbers. */
 export class Overlay {
@@ -23,6 +27,11 @@ export class Overlay {
   labels: Label[] = [];
   /** Names of the heroes in the player's party. */
   mates = new Set<string>();
+  /** The hero's own guild, and the one it is at war with. */
+  guild = '';
+  enemy = '';
+  /** Everyone who would be hurt by the hero's blows. */
+  odds = new Set<number>();
   private words = new Map<number, { pic: HTMLCanvasElement; from: number; until: number; at?: { x: number; z: number } }>();
   /** Everyone else is an enemy, and nobody can tell who is who. */
   rivals = false;
@@ -61,8 +70,30 @@ export class Overlay {
     this.cache.set(key, c);
     return c;
   }
+  /** The crest of a guild with its name beside it. */
+  private banner(name: string, crest: string, color: string) {
+    const key = `#${crest}${color}${name}`;
+    let c = this.cache.get(key);
+    if (c) return c;
+    if (this.cache.size > 400) this.cache.clear();
+    const t = this.sprite(name, color, 10.5, true), s = Math.round(13 * this.dpr), pic = crestPicture(crest, s);
+    c = document.createElement('canvas');
+    c.width = s + t.width;
+    c.height = Math.max(s, t.height);
+    const x = c.getContext('2d')!;
+    x.fillStyle = 'rgba(6,5,8,.8)';
+    x.fillRect(0, 0, s, c.height);
+    x.imageSmoothingEnabled = pic.width > s;
+    x.drawImage(pic, 0, (c.height - s) / 2, s, s);
+    x.drawImage(t, s, (c.height - t.height) / 2);
+    this.cache.set(key, c);
+    return c;
+  }
   private text(s: string, color: string, size: number, x: number, y: number, alpha = 1, scale = 1, plate = true) {
-    const c = this.sprite(s, color, size, plate), w = c.width / this.dpr * scale, h = c.height / this.dpr * scale;
+    this.blit(this.sprite(s, color, size, plate), x, y, alpha, scale);
+  }
+  private blit(c: HTMLCanvasElement, x: number, y: number, alpha = 1, scale = 1) {
+    const w = c.width / this.dpr * scale, h = c.height / this.dpr * scale;
     this.ctx.globalAlpha = alpha;
     this.ctx.drawImage(c, x - w / 2, y - h / 2, w, h);
     this.ctx.globalAlpha = 1;
@@ -75,7 +106,7 @@ export class Overlay {
   clear() { this.floats = []; this.labels = []; this.words.clear(); }
 
   /** Shows what someone said over their head, long enough to read it. `at` is for townsfolk, who never walk away. */
-  say(id: number, text: string, party: boolean, at?: { x: number; z: number }) {
+  say(id: number, text: string, to: keyof typeof SPEECH = 'all', at?: { x: number; z: number }) {
     const pic = document.createElement('canvas'), x = pic.getContext('2d')!, k = this.dpr, px = 12.5 * k, lh = px * 1.3, padX = 8 * k, padY = 5 * k, tail = 5 * k, max = 190 * k;
     const font = `${px}px ${FONT}`, lines = [''];
     x.font = font;
@@ -101,12 +132,12 @@ export class Overlay {
     x.lineTo(w / 2 + tail, h - 0.5);
     x.fillStyle = 'rgba(20,16,20,.88)';
     x.fill();
-    x.fillStyle = party ? PARTY_COLOR : '#d6b882';
+    x.fillStyle = SPEECH[to][0];
     x.fillRect(0, 0, w, 1.5 * k);
     x.font = font;
     x.textAlign = 'center';
     x.textBaseline = 'middle';
-    x.fillStyle = party ? '#c6fbf9' : '#f4ead4';
+    x.fillStyle = SPEECH[to][1];
     lines.forEach((l, i) => x.fillText(l, w / 2, padY + lh * (i + 0.5)));
     const now = performance.now();
     this.words.set(id, { pic, from: now, until: now + 3500 + text.length * 55, at });
@@ -159,11 +190,16 @@ export class Overlay {
           if (!(a.flags & F.DEAD) && (this.rivals || a.hpShown < 99.5)) this.bar(head.x, head.y, 46, a.hpShown, '#c43a34');
           continue;
         }
-        this.text(a.name, self ? '#ffe9b8' : !a.hero.bot && this.mates.has(a.name) ? PARTY_COLOR : a.hero.bot ? '#a9b8a4' : '#dfe6ff', 12, head.x, head.y - 9);
-        if (a.hero.bot) this.text('Adventurer', '#7d8c7a', 10, head.x, head.y - 22);
-        else if (a.hero.r > 0) this.text(`Ascended ${a.hero.r}`, '#d9a0ff', 10, head.x, head.y - 22);
-        if (a.hpShown < 99.5 && !(a.flags & F.DEAD)) this.bar(head.x, head.y + 1, 44, a.hpShown, self ? '#5fbf6a' : '#6f9fd0');
-        if (self && this.combo) this.pips(head.x, head.y - (a.hero.r > 0 ? 40 : 27), this.combo);
+        // What a hero has done to others shows before anything else about them.
+        const { s, gd, bot, r } = a.hero, odds = this.odds.has(a.id);
+        this.text(a.name, a.flags & F.WRATH ? WRATH_COLOR : s ? STANDING_COLOR[s] : self ? '#ffe9b8' : !bot && this.mates.has(a.name) ? PARTY_COLOR : bot ? '#a9b8a4' : STANDING_COLOR[0], 12, head.x, head.y - 9);
+        let up = head.y - 22;
+        if (bot) { this.text('Adventurer', '#7d8c7a', 10, head.x, up); up -= 13; }
+        else if (r > 0) { this.text(`Ascended ${r}`, '#d9a0ff', 10, head.x, up); up -= 13; }
+        if (gd) { this.blit(this.banner(gd[0], gd[1], gd[0] === this.guild ? GUILD_COLOR : gd[0] === this.enemy ? '#ff8a7a' : '#c9bfa8'), head.x, up - 1); up -= 15; }
+        a.words = head.y - up;
+        if ((odds || a.hpShown < 99.5) && !(a.flags & F.DEAD)) this.bar(head.x, head.y + 1, 44, a.hpShown, odds ? '#d8402f' : self ? '#5fbf6a' : '#6f9fd0');
+        if (self && this.combo) this.pips(head.x, up - 5, this.combo);
       } else if (a.mob) {
         const hot = now - a.hurtAt < 5000;
         if (a.master) { this.text(a.name, a.master === meId ? '#bff0c8' : '#8fae98', 10, head.x, head.y - 9); if (hot || a.hpShown < 99) this.bar(head.x, head.y, 40, a.hpShown, '#6fb8a0'); continue; }
@@ -185,7 +221,7 @@ export class Overlay {
       if (!a.seen) continue;
       const x = this.project(cam, a.x, a.tall * a.scale, a.z).x;
       c.globalAlpha = Math.min(1, (now - s.from) / 120, (s.until - now) / 400);
-      c.drawImage(s.pic, Math.max(4, Math.min(this.w - w - 4, x - w / 2)), Math.max(4, a.top - (a.hero && (a.hero.bot || a.hero.r > 0) ? 32 : 20) - h), w, h);
+      c.drawImage(s.pic, Math.max(4, Math.min(this.w - w - 4, x - w / 2)), Math.max(4, a.top - (a.hero ? a.words - 2 : 20) - h), w, h);
       c.globalAlpha = 1;
     }
     for (let i = this.floats.length - 1; i >= 0; i--) {
