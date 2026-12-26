@@ -9,7 +9,7 @@ import type { CharacterView, ClientMsg, DealSide, DealView, ForgeResult } from '
 import { BAR, CLASS_SKILLS, COMBO, SKILLS, buffPower, learned, rankSkill, type SkillDef } from '../../shared/skills';
 import { PARTY_BONUS, PARTY_MAX, SHARE_RANGE, TRADE_ROWS } from '../../shared/social';
 import { BEARERS, TRIALS, canSwear, className, isGrown, pointsPerLevel, proofs, trialOf } from '../../shared/trials';
-import { TRAVEL, ZONES, entryLevel } from '../../shared/world';
+import { TRAVEL, ZONES, entryLevel, isTown } from '../../shared/world';
 import { api, HttpError, type CharacterReply } from '../api';
 import { audio } from '../audio';
 import type { Actor } from '../gfx/actor';
@@ -33,9 +33,11 @@ interface PieceOptions {
 type Landing = { loc: Loc | 'tray'; slot: number };
 
 const TITLE: Record<WinId, string> = {
-  bag: 'Bag', hero: 'Hero', forge: "Brakka's forge", shop: "Mirelle's wares", vault: 'Vault', oath: 'Sister Averil', astral: 'Astral shop', party: 'Party', trade: 'Trade', travel: 'Travel', menu: 'Menu', account: 'Create your account',
+  bag: 'Bag', hero: 'Hero', forge: 'Forge', shop: 'Shop', vault: 'Vault', oath: 'Sister Averil', astral: 'Astral shop', party: 'Party', trade: 'Trade', travel: 'Travel', menu: 'Menu', account: 'Create your account',
 };
 const TOWN: WinId[] = ['forge', 'shop', 'vault', 'oath'];
+/** The forge and the shop go by the name of whoever keeps them here. */
+const titleOf = (w: WinId) => { const who = (w === 'forge' || w === 'shop') && ZONES[store.zone].npcs.find((n) => n.id === w); return who ? `${who.name.replace('Old ', '').split(' ')[0]}'s ${w === 'forge' ? 'forge' : 'wares'}` : TITLE[w]; };
 const SLOT_NAME: Record<EquipSlot, string> = { helmet: 'Helmet', armor: 'Armor', weapon: 'Weapon', wings: 'Wings', gloves: 'Gloves', pants: 'Trousers', boots: 'Boots', offhand: 'Off-hand', pendant: 'Pendant', ring: 'Ring' };
 const OFFHAND_NAME = { knight: 'Shield', warlock: 'Tome', ranger: 'Quiver', riftblade: 'Off-hand' };
 const STAT_NAME: Record<StatId, string> = { str: 'Strength', agi: 'Agility', vit: 'Vitality', ene: 'Energy' };
@@ -112,9 +114,11 @@ export class Windows {
     });
     store.on('deal', () => this.dealChanged());
     for (const t of ['party', 'people'] as const) store.on(t, () => { if (this.current === 'party') this.render(); });
-    store.on('zone', () => { if (this.current && TOWN.includes(this.current) && store.zone !== 'haven') this.close(); else if (this.current === 'travel') this.render(); });
+    store.on('zone', () => { if (this.current && TOWN.includes(this.current) && !ZONES[store.zone].npcs.some((n) => n.id === this.current)) this.close(); else if (this.current === 'travel') this.render(); });
   }
 
+  /** Forge, shop and vault are only for those who stand in front of them. */
+  leaveTown() { if (this.current && TOWN.includes(this.current)) this.close(); }
   open(w: WinId, tab = '') {
     if (this.current === w && !tab) return this.close();
     this.leaveTrade(w);
@@ -196,8 +200,8 @@ export class Windows {
     // The trade is brought up to date in place, so a finger on the gold field keeps its keyboard.
     if (this.current === 'trade' && this.root.querySelector('.win.trade')) { this.laid(); if (focus) this.root.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true }); return; }
     const body = h('div', { class: 'body' }, this.content(this.current));
-    const win = h('section', { class: `win ${this.current}`, role: 'dialog', 'aria-label': TITLE[this.current], tabindex: '-1' },
-      h('header', null, h('h2', null, TITLE[this.current]), h('button', { class: 'x', 'aria-label': 'Close', 'data-k': 'x', onclick: () => this.close() }, '✕')), body);
+    const win = h('section', { class: `win ${this.current}`, role: 'dialog', 'aria-label': titleOf(this.current), tabindex: '-1' },
+      h('header', null, h('h2', null, titleOf(this.current)), h('button', { class: 'x', 'aria-label': 'Close', 'data-k': 'x', onclick: () => this.close() }, '✕')), body);
     const prev = this.root.querySelector('.win');
     if (prev) { win.classList.add('still'); prev.replaceWith(win); } else this.root.prepend(win);
     if (!prev) this.root.append(this.tip);
@@ -963,7 +967,7 @@ export class Windows {
         const from = entryLevel(z.id, c.class), fee = z.fee ?? 0, here = z.id === store.zone, shut = lv < from, levels = z.camps.map((k) => MOBS[k.mob].level);
         return h('li', { class: here ? 'here' : shut ? 'far' : '' }, landPicture(z.id, 62), h('div', null,
           h('h3', null, z.name),
-          h('p', { class: 'dim' }, z.safe ? 'Forge, shop and vault' : `Levels ${Math.min(...levels)} to ${Math.max(...levels)}`),
+          h('p', { class: 'dim' }, [isTown(z.id) && 'Forge, shop and vault', levels.length && `Levels ${Math.min(...levels)} to ${Math.max(...levels)}`, z.wings && 'Wings needed'].filter(Boolean).join('. ')),
           here ? h('p', { class: 'good' }, 'You are here') : shut ? h('p', { class: 'bad' }, `Opens at level ${from}`)
             : this.button(fee ? `Go for ${num(fee)} gold` : 'Go for free', () => { this.hooks.send({ t: 'ride', to: z.id }); this.close(); }, { gold: gold >= fee, off: gold < fee, k: `ride-${z.id}` })));
       })),
@@ -1005,10 +1009,10 @@ const GEAR_STATS: [label: string, k: keyof Derived, unit: (n: number) => string]
 ];
 
 const JEWEL_USE: Record<JewelId, string> = {
-  jewel_ember: 'Brakka uses it to upgrade gear to +6.',
+  jewel_ember: 'A forge master uses it to upgrade gear to +6.',
   jewel_umbral: 'Needed for upgrades from +7, and for wings.',
   jewel_rift: 'Needed for +10 and +11, and for wings.',
-  jewel_vital: 'Brakka uses it to add a bonus to a piece of gear, or to raise the one it has.',
+  jewel_vital: 'A forge master uses it to add a bonus to a piece of gear, or to raise the one it has.',
 };
 
 export function credentials(label: string, submit: (email: string, password: string) => Promise<void>, autocomplete: string) {

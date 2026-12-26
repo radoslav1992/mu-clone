@@ -7,6 +7,7 @@ import { heroGeometry } from './models';
 import { mobGeometry } from './monsters';
 import { B, P, Part, Rig, RigBuilder, glowColor, rigMaterial } from './rig';
 import { Clay, tube } from './sculpt';
+import { sharedTime } from './shading';
 import { Skin } from './surfaces';
 import { Wings } from './wings';
 
@@ -14,11 +15,15 @@ export type ActKind = 'swing' | 'shoot' | 'cast' | 'spin' | 'slam' | 'buff' | 's
 const ACT_MS: Record<ActKind, number> = { swing: 520, shoot: 480, cast: 560, spin: 560, slam: 700, buff: 700, smash: 850, thrust: 460, rise: 600 };
 
 /** The colour a lord fights in: embers, blood, frost, grave fire, deep water or the sun. */
-export const bossColor = (m: MobDef) => ({ queen: '#6fd4ff', wraith: '#5affc0', hydra: '#4fe8e0', sunlord: '#ffb02a' } as Record<string, string>)[m.model] ?? (m.skin ? '#ff2a3a' : '#ff7a1e');
+export const bossColor = (m: MobDef) => ({ queen: '#6fd4ff', wraith: '#5affc0', hydra: '#4fe8e0', sunlord: '#ffb02a', treant: '#b8ff4a', fiend: '#ff6a1e', drake: '#b69aff' } as Record<string, string>)[m.model] ?? (m.skin ? '#ff2a3a' : '#ff7a1e');
 
-const v = new THREE.Vector3(), c = new THREE.Color(), stride: Stride = { phase: 0, walk: 0, strike: -1, fallen: 0, t: 0 };
+const v = new THREE.Vector3(), c = new THREE.Color(), stride: Stride = { phase: 0, walk: 0, strike: -1, fallen: 0, t: 0, clock: 0 };
 
-const LOW = new Set<string>(['spider', 'hound', 'worm', 'hydra']);
+const LOW = new Set<string>(['spider', 'hound', 'worm', 'hydra', 'harpy', 'drake', 'roc', 'treant', 'fiend', 'thornling']);
+
+/** Set in lands with no ground, where everybody flies. */
+let aloft = false;
+export const setAloft = (on: boolean) => { aloft = on; };
 
 export class Actor {
   id: number;
@@ -80,7 +85,7 @@ export class Actor {
       this.scale = this.mob.scale;
       const g = mobGeometry(this.mob.model, this.mob.skin);
       this.rig = new Rig(g);
-      if (LOW.has(this.mob.model)) { if (!g.boundingBox) g.computeBoundingBox(); this.tall = g.boundingBox!.max.y + 0.3; }
+      if (LOW.has(this.mob.model)) { if (!g.boundingBox) g.computeBoundingBox(); this.tall = g.boundingBox!.max.y + (this.mob.model === 'harpy' ? 0.7 : 0.3); }
     }
     this.group.add(this.rig.mesh);
     this.group.scale.setScalar(this.scale);
@@ -191,7 +196,7 @@ export class Actor {
     }
     this.pose();
 
-    if (this.wings) this.wings.update(dt, moving);
+    if (this.wings) this.wings.update(dt, moving || (aloft && !this.dead));
     if (this.aura) this.aura.rotation.y += dt * 0.55;
     if (this.flags & F.SHIELD) {
       if (!this.bubble) g.add((this.bubble = shieldBubble()));
@@ -201,16 +206,18 @@ export class Actor {
   }
 
   private pose() {
-    const b = this.rig.bones, w = this.walk, s = Math.sin(this.phase), idle = Math.sin(this.phase * 0.95) * (1 - w);
+    // In the sky nobody walks. They ride on their wings, legs trailing.
+    const up = aloft && !this.dead && (this.cls !== null || this.mob?.model === 'darkknight');
+    const b = this.rig.bones, w = this.walk * (up ? 0.12 : 1), s = Math.sin(this.phase), idle = Math.sin(this.phase * 0.95) * (1 - w);
     const set = (i: B, x: number, y = 0, z = 0) => b[i].rotation.set(x, y, z);
     const m = this.mob?.model, gait = m && GAITS[m];
     if (gait) {
-      stride.phase = this.phase; stride.walk = w; stride.strike = this.act && !this.dead ? this.actT : -1; stride.fallen = this.dead ? Math.min(1, this.dying / 0.7) : 0; stride.t = this.dead ? 0 : this.phase;
+      stride.phase = this.phase; stride.walk = w; stride.strike = this.act && !this.dead ? this.actT : -1; stride.fallen = this.dead ? Math.min(1, this.dying / 0.7) : 0; stride.t = this.dead ? 0 : this.phase; stride.clock = sharedTime.value + this.id * 0.37;
       gait(b, stride);
       this.rig.mesh.position.y = this.dead ? -Math.max(0, this.dying - 1.1) * 0.7 : 0;
       return;
     }
-    const hunch = m === 'goblin' ? 0.32 : m === 'mane' ? 0.3 : m === 'golem' ? 0.12 : m === 'boss' ? 0.16 : m === 'skeleton' ? 0.1 : m === 'finned' ? 0.24 : m === 'wraith' ? 0.12 : 0.03;
+    const hunch = m === 'goblin' ? 0.32 : m === 'mane' ? 0.3 : m === 'golem' ? 0.12 : m === 'boss' ? 0.16 : m === 'skeleton' ? 0.1 : m === 'finned' ? 0.24 : m === 'wraith' ? 0.12 : m === 'fiend' ? 0.26 : m === 'brute' ? 0.2 : m === 'treant' ? 0.1 : m === 'thornling' ? 0.14 : 0.03;
     let hipY = 1 - Math.abs(Math.cos(this.phase)) * 0.045 * w - 0.012 * idle;
     let hipR = 0, twist = s * 0.12 * w, lean = hunch + 0.15 * w + idle * 0.014;
 
@@ -222,7 +229,10 @@ export class Actor {
     else if (m === 'wraith') { aRx = -0.62; fRx = -0.78; aLx = -0.72; fLx = -0.7; aRz = -0.3; aLz = 0.3; }
     else if (m === 'boss' || m === 'darkknight') { aRx = -0.2; fRx = -0.7; aLx = -0.1; fLx = -0.6; aRz = -0.2; aLz = 0.2; }
     else if (m === 'queen' || m === 'naga' || m === 'sunlord') { aRx = -0.4; fRx = -0.98; aLx = -0.12; fLx = -0.5; aRz = -0.2; aLz = 0.22; }
-    else if (m === 'mane' || m === 'golem') { aRx = -0.12; fRx = -0.42; aLx = -0.02; fLx = -0.5; aRz = -0.14; aLz = 0.16; }
+    else if (m === 'magus') { aRx = -0.42; fRx = -1.02; aLx = -0.5; fLx = -0.95; aRz = -0.16; aLz = 0.2; }
+    else if (m === 'poacher') { aRx = 0.08; fRx = -0.4; aLx = -0.42; fLx = -0.72; }
+    else if (m === 'fiend') { aRx = -0.28; fRx = -0.72; aLx = -0.4; fLx = -0.85; aRz = -0.24; aLz = 0.3; }
+    else if (m === 'mane' || m === 'golem' || m === 'treant' || m === 'brute') { aRx = -0.12; fRx = -0.42; aLx = -0.02; fLx = -0.5; aRz = -0.14; aLz = 0.16; }
     else { aRx = -0.3; fRx = -0.75; aLx = -0.35; fLx = -0.6; aRz = -0.13; aLz = 0.13; }
     const grip = this.arms === 'warlock' ? 0.35 : 1;
     aRx += s * 0.42 * w * grip + idle * 0.03;
@@ -319,6 +329,13 @@ export class Actor {
       // Monsters sink away. Heroes stay down until they respawn.
       this.rig.mesh.position.y = this.mob ? -Math.max(0, this.dying - 1.1) * 0.7 : 0;
     } else this.rig.mesh.position.y = 0;
+    if (up) {
+      const t = sharedTime.value * 1.9 + this.id, trail = this.walk;
+      this.rig.mesh.position.y = 0.4 + Math.sin(t) * 0.075;
+      lean += 0.34 * trail; headX -= 0.26 * trail;
+      set(B.legL, 0.1 + 0.62 * trail + Math.sin(t * 0.8) * 0.05, 0, 0.05); set(B.legR, -0.12 + 0.5 * trail + Math.sin(t * 0.8 + 1.2) * 0.05, 0, -0.05);
+      set(B.shinL, 0.42 + 0.2 * trail); set(B.shinR, 0.72 - 0.1 * trail);
+    }
 
     b[B.hips].position.y = hipY;
     set(B.hips, hipR, spinY);
@@ -333,6 +350,13 @@ export class Actor {
     set(B.cape2, 0.03 + w * 0.26 + Math.sin(ph - 0.9) * sway * 1.3, 0, Math.sin(this.phase * 0.8 - 0.7) * 0.04);
     set(B.cape3, 0.02 + w * 0.2 + Math.sin(ph - 1.8) * sway * 1.7, 0, Math.sin(this.phase * 0.8 - 1.4) * 0.05);
     set(B.skirt, 0.03 * idle - 0.05 * w, 0, s * 0.03 * w);
+    if (m === 'fiend') {
+      // Wings half shut, opening as it comes on; the tail does as it likes.
+      const t = sharedTime.value + this.id, k = this.act && !this.dead ? kf(this.actT, [[0, 0], [0.32, 1], [0.6, -0.5], [1, 0]]) : 0, f = this.dead ? Math.min(1, this.dying / 0.55) : 0;
+      const open = (0.1 + 0.22 * w + Math.sin(t * (1.6 + w * 5)) * (0.06 + 0.16 * w) + 0.4 * k) * (1 - f) - 0.5 * f;
+      set(B.off, 0.1 * w, -0.35 + open * 0.9, open); set(B.main, 0.1 * w, 0.35 - open * 0.9, -open);
+      set(B.cape, 0.12 - lean * 0.6, Math.sin(t * 1.3) * 0.22, 0); set(B.cape2, 0.05, Math.sin(t * 1.3 - 0.9) * 0.3, 0); set(B.cape3, -0.1, Math.sin(t * 1.3 - 1.8) * 0.4, 0);
+    }
     if (m === 'naga') slither(b, this.phase, w, this.dead ? Math.min(1, this.dying / 0.55) : 0);
   }
 

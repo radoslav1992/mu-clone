@@ -6,7 +6,7 @@ import { Skin } from './surfaces';
 /** What heroes, townsfolk and monsters are all put together from: bodies, faces, capes and armour. */
 
 export interface Tier { main: string; trim: string; cloth: string; metal: number; layer: Skin }
-/** One palette per gear tier: worn leather, bone and steel, cinder bronze, dreadsteel, wyrm crimson, tomb bronze, tideglass, sun gold. */
+/** One palette per gear tier: worn leather, bone and steel, cinder bronze, dreadsteel, wyrm crimson, tomb bronze, tideglass, sun gold, star porcelain. */
 export const TIERS: Tier[] = [
   { main: '#6b4c33', trim: '#9a8468', cloth: '#57493a', metal: 0.06, layer: Skin.leather },
   { main: '#a7a59c', trim: '#d8c79c', cloth: '#4d4a40', metal: 0.86, layer: Skin.plate },
@@ -16,9 +16,10 @@ export const TIERS: Tier[] = [
   { main: '#2c5546', trim: '#d9b052', cloth: '#14231d', metal: 0.92, layer: Skin.plate },
   { main: '#1c6a8a', trim: '#cdebf0', cloth: '#0d2a3b', metal: 0.94, layer: Skin.plate },
   { main: '#c07a1e', trim: '#ffe9ae', cloth: '#5b1c12', metal: 0.95, layer: Skin.plate },
+  { main: '#c9cee6', trim: '#8a62e8', cloth: '#231a4a', metal: 0.72, layer: Skin.plate },
 ];
 /** The stone set into the pieces of each tier. */
-export const GEMS = ['#c08a4a', '#8dffb4', '#ff8a2a', '#6a98ff', '#ff3a4a', '#38f59a', '#3ad4ff', '#ffc436'];
+export const GEMS = ['#c08a4a', '#8dffb4', '#ff8a2a', '#6a98ff', '#ff3a4a', '#38f59a', '#3ad4ff', '#ffc436', '#c49aff'];
 export const FLESH = '#bd937a', BELT = '#3a281b', HAND: V3 = [-0.39, 0.86, 0.04];
 export const PI = Math.PI;
 
@@ -218,7 +219,9 @@ export function web(r: RigBuilder, bone: B, ribs: [V3, V3][], spine: PartOpts, s
   put(g, skin);
 }
 
-/** What the last three sets wear on the head: a barrow king's crown, the fins of the deep, the rays of the sun. */
+/** Slivers of a star: they hang in the air by whatever they belong to, touching nothing. */
+export const sliver = (r: RigBuilder, bone: B, at: V3, l: number, tilt: number, c: string, slot = 0, pair = false, glow = 1.15) => { const o: PartOpts = { c, glow, slot, layer: Skin.bone, at, rot: [0, 0.4, tilt], scale: [l * 0.26, l, l * 0.2] }; if (pair) r.pair(P.gem, bone, o); else r.add(P.gem, bone, o); };
+/** What the last four sets wear on the head: a barrow king's crown, the fins of the deep, the rays of the sun, a broken star. */
 export function crest(r: RigBuilder, h: number, trim: PartOpts, gem: string) {
   if (h === 6) {
     for (let i = 0; i < 9; i++) {
@@ -234,6 +237,12 @@ export function crest(r: RigBuilder, h: number, trim: PartOpts, gem: string) {
     }), trim, { c: '#2a9ab8', glow: 0.16, slot: 2, layer: Skin.scale });
     fin(0, 1.86, 0.06, 6, 0.25, 0); fin(0.095, 1.8, 0.02, 5, 0.27, 1); fin(-0.095, 1.8, 0.02, 5, 0.27, -1);
     r.add(P.gem, B.head, { c: gem, glow: 1, slot: 2, at: [0, 1.88, 0.138], scale: [0.032, 0.05, 0.024] });
+  } else if (h === 9) {
+    // Two long horns of porcelain sweep back, and the pieces of a halo float between them.
+    r.pair(tube([[0.09, 1.86, 0.05], [0.16, 1.94, -0.03], [0.2, 2.07, -0.12], [0.17, 2.24, -0.16]], [0.03, 0.027, 0.018, 0.002], { seg: 7, steps: 12, squash: 0.6 }), B.head, { ...trim, c: '#dfe3f4', metal: 0.7 });
+    r.pair(tube([[0.1, 1.81, 0.04], [0.17, 1.83, -0.06], [0.21, 1.9, -0.15]], [0.022, 0.017, 0.002], { seg: 6, steps: 8, squash: 0.6 }), B.head, trim);
+    for (let i = 0; i < 7; i++) { const a = (i / 6 - 0.5) * 2.5; sliver(r, B.head, [Math.sin(a) * 0.2, 1.93 + Math.cos(a) * 0.2, -0.14], 0.13 - Math.abs(i - 3) * 0.014, -a, gem, 2); }
+    r.add(P.gem, B.head, { c: gem, glow: 1.3, slot: 2, at: [0, 1.9, 0.135], scale: [0.04, 0.1, 0.026] });
   } else {
     // A half disc stands behind the brow and throws out its rays.
     r.add(new THREE.TorusGeometry(0.155, 0.011, 6, 26, Math.PI), B.head, { ...trim, at: [0, 1.85, -0.07] });
@@ -247,7 +256,10 @@ export function crest(r: RigBuilder, h: number, trim: PartOpts, gem: string) {
 /** The same three ideas on the shoulders. */
 export function mantle(r: RigBuilder, tier: number, trim: PartOpts, gem: string, x = 0.35, y = 1.58, one = false) {
   const put = (g: THREE.BufferGeometry | THREE.BufferGeometry[], o: PartOpts) => (one ? r.add(g, B.armL, o) : r.pair(g, B.armL, o));
-  if (tier === 6) for (let i = 0; i < 4; i++) put(tube([[x - 0.05 + i * 0.052, y + 0.02 - i * 0.02, 0.03], [x - 0.03 + i * 0.07, y + 0.14 - i * 0.02, 0.0], [x - 0.045 + i * 0.085, y + 0.27 - i * 0.045, -0.03]], [0.03, 0.022, 0.002], { seg: 5, steps: 6, squash: 0.5 }), trim);
+  if (tier === 9) {
+    for (let i = 0; i < 3; i++) put(tube([[x - 0.02 + i * 0.05, y + 0.01 - i * 0.025, 0.05 - i * 0.05], [x + 0.03 + i * 0.075, y + 0.1 - i * 0.03, 0.02 - i * 0.06], [x + 0.03 + i * 0.1, y + 0.21 - i * 0.05, -0.04 - i * 0.07]], [0.034, 0.024, 0.002], { seg: 5, steps: 7, squash: 0.4 }), i ? trim : { ...trim, c: '#dfe3f4', metal: 0.7 });
+    for (let i = 0; i < 3; i++) put(P.gem, { c: gem, glow: 1.15, slot: trim.slot, layer: Skin.bone, at: [x + 0.1 + i * 0.07, y + 0.27 - i * 0.09, -0.02 - i * 0.05], rot: [0, 0.4, -0.35 - i * 0.35], scale: [0.036, 0.15 - i * 0.025, 0.03] });
+  } else if (tier === 6) for (let i = 0; i < 4; i++) put(tube([[x - 0.05 + i * 0.052, y + 0.02 - i * 0.02, 0.03], [x - 0.03 + i * 0.07, y + 0.14 - i * 0.02, 0.0], [x - 0.045 + i * 0.085, y + 0.27 - i * 0.045, -0.03]], [0.03, 0.022, 0.002], { seg: 5, steps: 6, squash: 0.5 }), trim);
   else if (tier === 7) for (let i = 0; i < 5; i++) put(tube([[x + 0.03, y + 0.02 - i * 0.01, 0.07 - i * 0.042], [x + 0.13 + i * 0.012, y + 0.1 - i * 0.012, 0.02 - i * 0.06], [x + 0.2 + i * 0.018, y + 0.24 - i * 0.03, -0.06 - i * 0.075]], [0.034, 0.026, 0.002], { seg: 5, steps: 7, squash: 0.35 }), i % 2 ? { ...trim, c: '#2a9ab8' } : trim);
   else for (let i = 0; i < 7; i++) { const a = 0.15 + (i / 6) * 2.1, l = i % 2 ? 0.13 : 0.22; put(tube([[x - 0.03 + Math.cos(a) * 0.09, y - 0.04 + Math.sin(a) * 0.09, -0.02], [x - 0.03 + Math.cos(a) * (0.09 + l), y - 0.04 + Math.sin(a) * (0.09 + l), -0.05]], [0.024, 0.002], { seg: 4, steps: 2, squash: 0.5 }), trim); }
   if (tier === 8) put(P.ball, { ...trim, c: gem, metal: 0, glow: 0.6, layer: Skin.bone, at: [x - 0.015, y - 0.02, 0.12], scale: [0.07, 0.07, 0.04] });

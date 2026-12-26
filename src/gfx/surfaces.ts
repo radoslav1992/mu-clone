@@ -204,6 +204,14 @@ const RECIPES = {
       vec4 s = st(uv); float k = smoothstep(0.015, 0.07, s.x), n = fbm(uv, 6.0), b = fbm2(uv, vec2(2.0, 18.0));
       vec3 stone = mix(vec3(0.275, 0.190, 0.112), vec3(0.420, 0.318, 0.200), s.w * 0.6 + b * 0.4); stone *= (0.58 + 0.8 * n) * (0.86 + 0.28 * fbm(uv, 40.0));
       c = mix(vec3(0.190, 0.126, 0.068), stone, k); r = 0.86 + 0.08 * n; ao = mix(0.62, 1.0, smoothstep(0.0, 0.12, s.x)); }` },
+  // Palace marble: pale, veined with violet, and mended in places with gold.
+  marble: { depth: 7, code: `
+    float vein(vec2 uv, float n, float w) { vec2 q = uv + (vec2(fbm(uv, 4.0), fbm(uv + 0.37, 4.0)) - 0.5) * 0.34; return smoothstep(w, 0.0, abs(fbm(q, n) - 0.5)); }
+    float H(vec2 uv) { return 0.62 + (fbm(uv, 7.0) - 0.5) * 0.16 - 0.16 * smoothstep(0.62, 0.72, fbm(uv, 15.0)) - 0.10 * vein(uv + 0.5, 3.0, 0.005); }
+    void L(vec2 uv, float h, out vec3 c, out float r, out float ao) {
+      float n = fbm(uv, 5.0), a = vein(uv, 4.0, 0.035), b = vein(uv + 0.2, 9.0, 0.02), g = vein(uv + 0.5, 3.0, 0.005);
+      c = mix(vec3(0.420, 0.385, 0.415), vec3(0.560, 0.520, 0.500), n) * (0.92 + 0.16 * fbm(uv, 40.0)); c = mix(c, vec3(0.225, 0.190, 0.290), a * 0.6 + b * 0.25);
+      c = mix(c, vec3(0.62, 0.40, 0.13), g * 0.9); r = mix(0.34 + 0.22 * n, 0.24, g); ao = mix(0.75, 1.0, smoothstep(0.35, 0.6, h)); }` },
   // A road under that sand, showing only where the wind has swept it.
   causeway: { depth: 15, code: `
     vec4 st(vec2 uv) { vec2 w = vec2(noise(uv * 9.0, vec2(9)), noise(uv * 9.0 + 5.0, vec2(9))) - 0.5; return blocks(uv * vec2(5, 7) + w * 0.14, vec2(5, 7), vec2(1.5, 1.0), 0.45); }

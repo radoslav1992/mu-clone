@@ -74,7 +74,7 @@ export class Net {
       if (ws !== this.ws || e.data === 'pong') return;
       const m = JSON.parse(e.data) as ServerMsg;
       if (m.t === 'welcome') this.tries = 0;
-      if (m.t === 'zone') return this.open();
+      if (m.t === 'zone') { this.open(); if (!m.why) return; }
       if (m.t === 'kick') this.close();
       this.onMessage(m);
     };

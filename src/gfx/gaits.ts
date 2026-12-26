@@ -12,6 +12,8 @@ export interface Stride {
   /** 0 alive, 1 lying dead. */
   fallen: number;
   t: number;
+  /** Seconds since the start, which run on while everything else about it stands still. */
+  clock: number;
 }
 
 /** Piecewise-linear keyframes with eased segments. */
@@ -111,4 +113,26 @@ export function slither(b: Joints, phase: number, w: number, fallen: number) {
   });
 }
 
-export const GAITS: Partial<Record<MobDef['model'], (b: Joints, s: Stride) => void>> = { spider, hound, worm, hydra };
+/** On the wing: a slow, heavy beat with the body riding it. `rest` is the height of the hips and `up` how far it stands upright. */
+const flier = (rest: number, keel: number, reach: number, slow: number) => (b: Joints, s: Stride) => {
+  const { walk: w, fallen: f } = s, up = wind(s.strike), hit = blow(s.strike), live = 1 - f, beat = s.clock * 5.2 * slow + s.phase * 0.32, flap = sin(beat), late = sin(beat - 0.85);
+  // Every downstroke lifts it, and the blow is a stoop: back and up, then down and through.
+  b[B.hips].position.set(0, (rest - cos(beat - 0.4) * 0.07 + sin(s.t * 0.4) * 0.05 + 0.28 * up - 0.42 * hit) * live + f * 0.3, (-0.26 * up + reach * hit) * live);
+  b[B.hips].rotation.set((keel + 0.16 * w - 0.38 * up + 0.42 * hit) * live + f * 0.12, 0, sin(s.t * 0.33) * 0.05 * live + f * 0.55);
+  b[B.torso].rotation.set(-0.05 * flap * live - 0.12 * up + 0.12 * hit, 0, 0);
+  const inner = (0.08 + 0.5 * flap + 0.55 * up - 0.75 * hit) * live - f * 0.95, outer = (0.02 + 0.52 * late + 0.3 * up - 0.35 * hit) * live + f * 0.5, sweep = (-0.12 * w - 0.35 * hit) * live - f * 0.8;
+  b[B.armL].rotation.set(-0.1 * late * live, -sweep, inner); b[B.armR].rotation.set(-0.1 * late * live, sweep, -inner);
+  b[B.foreL].rotation.set(0, -sweep * 0.6, outer); b[B.foreR].rotation.set(0, sweep * 0.6, -outer);
+  // The head stays level whatever the body does.
+  const level = -(keel * 0.9 + 0.14 * w - 0.34 * up + 0.3 * hit) * live, look = sin(s.t * 0.27) * 0.22 * (1 - w) * live;
+  if (rest > 1.45) b[B.skirt].rotation.set(level * 0.5 - 0.22 * up + 0.3 * hit + f * 0.5 + sin(s.t * 0.6) * 0.04, look * 0.5, 0);
+  b[B.head].rotation.set(level * (rest > 1.45 ? 0.5 : 1) + 0.12 * up - 0.12 * hit, look, 0);
+  b[B.main].rotation.set(0.06 + 0.42 * up + 0.3 * hit * (1 - hit * 0.6) + f * 0.35, 0, 0);
+  // Talons trail, then swing to the front.
+  const legs = (0.5 + 0.35 * w + 0.3 * up - 1.55 * hit) * live + f * 0.9 + 0.08 * late * live;
+  b[B.legL].rotation.set(legs, 0, 0.06); b[B.legR].rotation.set(legs + 0.1 * live, 0, -0.06); b[B.shinL].rotation.set((0.55 - 0.45 * hit) * live, 0, 0); b[B.shinR].rotation.set((0.65 - 0.5 * hit) * live, 0, 0);
+  const wave = (lag: number) => sin(s.clock * 2.1 - lag) * 0.1 * live, lift = (0.1 * late - 0.25 * hit + 0.2 * up) * live - f * 0.15;
+  b[B.cape].rotation.set(lift + wave(0) * 0.6 - keel * 0.6, wave(0.4), 0); b[B.cape2].rotation.set(lift * 0.7 + wave(1) * 0.8, wave(1.4) * 1.3, 0); b[B.cape3].rotation.set(lift * 0.4 + wave(2), wave(2.4) * 1.6, 0);
+};
+
+export const GAITS: Partial<Record<MobDef['model'], (b: Joints, s: Stride) => void>> = { spider, hound, worm, hydra, harpy: flier(1.42, 0.3, 0.7, 1.15), drake: flier(1.5, 0.02, 0.55, 0.82), roc: flier(1.5, 0.05, 0.6, 0.95) };

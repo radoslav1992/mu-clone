@@ -3,14 +3,21 @@ import type { ClassId } from './data';
 // Zone layouts. Both sides build the same obstacles from the same seed, so the client can predict
 // movement and the server can enforce it.
 
-export type ZoneId = 'haven' | 'ashen' | 'rime' | 'spire' | 'barrow' | 'deep' | 'sands';
+export type ZoneId = 'haven' | 'grove' | 'ashen' | 'rime' | 'gaol' | 'spire' | 'barrow' | 'deep' | 'sands' | 'sky';
 export type PropKind = 'tree' | 'pine' | 'rock' | 'column' | 'grave' | 'brazier' | 'statue' | 'house' | 'pillar' | 'crate' | 'forge' | 'stall' | 'vault' | 'gate' | 'well' | 'cart' | 'oak' | 'bush' | 'crystal' | 'lamp' | 'fence' | 'shrine'
-  | 'wall' | 'pier' | 'tomb' | 'ruin' | 'idol' | 'coral' | 'kelp' | 'shell' | 'vent' | 'dune' | 'cactus' | 'palm' | 'rib' | 'obelisk' | 'temple';
+  | 'wall' | 'pier' | 'tomb' | 'ruin' | 'idol' | 'coral' | 'kelp' | 'shell' | 'vent' | 'dune' | 'cactus' | 'palm' | 'rib' | 'obelisk' | 'temple'
+  | 'elder' | 'stump' | 'toadstool' | 'menhir' | 'cage' | 'post' | 'stair' | 'skyrock';
 
 export interface Circle { x: number; z: number; r: number; prop: PropKind; rot: number; s: number }
 export interface Box { x: number; z: number; hw: number; hd: number; prop: PropKind; rot: number; h: number }
-export interface Portal { to: ZoneId; x: number; z: number; name: string }
-export interface Npc { id: 'forge' | 'shop' | 'vault' | 'oath'; name: string; title: string; x: number; z: number; rot: number }
+export interface Portal {
+  to: ZoneId; x: number; z: number; name: string;
+  /** Set on a stair: it leads to another floor of the same land, and comes out here. */
+  land?: { x: number; z: number };
+  /** What a hero must have reached to climb it. */
+  level?: number;
+}
+export interface Npc { id: 'forge' | 'shop' | 'vault' | 'oath'; name: string; title: string; x: number; z: number; rot: number; /** Which figure to draw, when it is not the one in Haven. */ look?: string }
 /** A lord that walks the far end of a zone, comes back a few minutes after it falls, and never strays outside `roam`. */
 export interface Lord { mob: string; at: [number, number][]; roam: { x: [min: number, max: number]; z: [min: number, max: number] }; wakes: string; falls: string }
 /** A doorway between two chambers. `wide` is the axis it opens along. */
@@ -43,6 +50,10 @@ export interface Zone {
   lord?: Lord;
   /** Set in places made of walled chambers: which chamber a spot is in, and the doors between them. */
   rooms?: { of: (x: number, z: number) => number; doors: Door[] };
+  /** Round floors hanging apart from each other over a drop. Nobody steps off the one they stand on. */
+  floors?: { x: number; z: number; r: number }[];
+  /** There is no ground here. Only heroes who wear wings get in, and they keep them on. */
+  wings?: boolean;
 }
 
 export function rng(seed: number) {
@@ -90,6 +101,7 @@ function buildHaven(): Zone {
       { to: 'ashen', x: 2, z: -28, name: 'Ashen Plains' },
       { to: 'rime', x: -28, z: -7, name: 'Rimewold' },
       { to: 'spire', x: 28, z: 6, name: 'Crimson Spire' },
+      { to: 'grove', x: -2, z: 28, name: 'Elmhallow' },
     ],
     npcs: [
       { id: 'forge', name: 'Brakka Emberhand', title: 'Forge Master', x: -14.2, z: -11, rot: 0.9 },
@@ -98,7 +110,7 @@ function buildHaven(): Zone {
       { id: 'oath', name: 'Sister Averil', title: 'Keeper of Oaths', x: 17.2, z: 15.3, rot: 0.35 },
     ],
     camps: [],
-    paths: [[[2, -30], [0, 0], [6, 14]], [[30, 6], [0, 0], [-16, 11]], [[-13, -10], [0, 0], [14, -15]], [[-30, -7], [-14, -4], [0, 0]]],
+    paths: [[[2, -30], [0, 0], [6, 14]], [[30, 6], [0, 0], [-16, 11]], [[-13, -10], [0, 0], [14, -15]], [[-30, -7], [-14, -4], [0, 0]], [[6, 14], [4.6, 19], [-2, 30]]],
   };
 }
 
@@ -198,7 +210,7 @@ function buildRime(): Zone {
     circles: [],
     // What is left of a village, snowed in.
     boxes: [box('house', -44, -66, 4, 3.4, 5), box('house', -66, -43, 3.4, 4, 5.5), box('house', -31, -64, 3.4, 3.2, 4.8), box('house', -65, -28, 3.2, 3.6, 5)],
-    portals: [{ to: 'haven', x: -62.5, z: -62.5, name: 'Haven Citadel' }, { to: 'deep', x: 64, z: 64, name: 'Thalmere' }],
+    portals: [{ to: 'haven', x: -62.5, z: -62.5, name: 'Haven Citadel' }, { to: 'deep', x: 64, z: 64, name: 'Thalmere' }, { to: 'gaol', x: 64, z: -64, name: 'The Wyrmgaol' }],
     npcs: [],
     camps: [
       { mob: 'rimeling', x: -38, z: -50, r: 6, count: 6 },
@@ -218,6 +230,7 @@ function buildRime(): Zone {
       [[-63, -63], [-50, -46], [-32, -34], [-14, -16], [0, 0], [24, 24], [64, 64]],
       [[-32, -34], [-18, -40], [4, -44], [20, -28], [40, -12], [24, 24]],
       [[-32, -34], [-42, -14], [-48, 6], [-30, 20], [-10, 38], [24, 24]],
+      [[20, -28], [40, -56], [64, -64]],
     ],
     pools: [{ x: 1, z: 1, r: 12 }, { x: -22, z: -6, r: 7 }, { x: 34, z: 42, r: 8 }, { x: 40, z: -40, r: 9 }],
     lord: { mob: 'ysmira', at: [[46, 46], [44, 8], [8, 42]], roam: { x: [-6, 60], z: [-6, 60] }, wakes: 'Ysmira the Pale Queen walks the frozen court.', falls: 'Ysmira the Pale Queen has fallen.' },
@@ -360,7 +373,7 @@ function buildSands(): Zone {
       box('ruin', -14, -46, 0.8, 5, 3.4), box('ruin', 14, -46, 0.8, 5, 3.4), box('ruin', -36, 34, 5, 0.8, 2.8), box('ruin', 34, 36, 0.8, 5, 2.8),
       box('ruin', -8, 16, 5, 0.8, 3), box('ruin', 38, 2, 5, 0.8, 3), box('ruin', -40, -4, 0.8, 5, 3), box('ruin', -64, 24, 0.8, 5, 2.8), box('ruin', 62, 22, 4, 0.8, 2.8),
     ],
-    portals: [{ to: 'deep', x: 0, z: 65, name: 'Thalmere' }],
+    portals: [{ to: 'deep', x: 0, z: 65, name: 'Thalmere' }, { to: 'sky', x: 64, z: -64, name: 'The Firmament' }],
     npcs: [],
     camps: [
       { mob: 'scorpion', x: -24, z: 46, r: 6.5, count: 6 },
@@ -380,6 +393,7 @@ function buildSands(): Zone {
       [[0, 65], [0, 46], [2, 30], [2, 4], [0, -20], [0, -62]],
       [[2, 30], [-22, 32], [-44, 22], [-50, -6], [-46, -30], [-24, -36], [0, -30]],
       [[2, 30], [26, 30], [46, 20], [50, -8], [46, -32], [24, -38], [0, -30]],
+      [[46, -32], [60, -46], [64, -64]],
     ],
     pools: [{ x: -14, z: -2, r: 6 }, { x: 58, z: 58, r: 7.5 }, { x: -60, z: 60, r: 7 }],
     lord: { mob: 'khepraan', at: [[0, -46], [-20, -52], [20, -52]], roam: { x: [-34, 34], z: [-60, -26] }, wakes: 'Khepraan the Sun-Eater walks before his temple.', falls: 'Khepraan the Sun-Eater has fallen, and the sun with him.' },
@@ -397,6 +411,153 @@ function buildSands(): Zone {
   scatter('rock', 60, 0.95, 0.6, 1.7);
   scatter('cactus', 60, 0.5, 0.7, 1.4);
   scatter('column', 16, 0.75, 0.6, 1.2);
+  return zone;
+}
+
+/**
+ * The forest home. Its folk live in a grove under the oldest elm, where nothing wild comes, and the wood
+ * around them turns wilder toward the far corner.
+ */
+function buildGrove(): Zone {
+  const zone: Zone = {
+    id: 'grove', name: 'Elmhallow', safe: false, level: 1, fee: 0, shape: 'box', half: 72,
+    spawn: { x: 44, z: 48 }, safeRadius: 21,
+    circles: [
+      circle('elder', 36, 38, 2.3, 0.4, 1.25),
+      ...([[48.5, 53], [39, 54.5], [48.6, 34], [30.6, 47.8], [56, 57.5], [34, 30.5]] as const).map(([x, z], i) => circle('lamp', x, z, 0.3, i * 2.1)),
+      circle('crate', 29.8, 57.6, 1.1, 0.4), circle('cart', 58.4, 34.4, 1.35, 2.3), circle('crate', 48.2, 27.2, 1.1, 1.3),
+    ],
+    boxes: [
+      box('forge', 24, 54.6, 3.6, 3, 4.6), box('vault', 24.6, 41, 3, 3.2, 5), box('stall', 54, 29.4, 3.4, 2, 4),
+      box('fence', 38, 60, 3, 0.1, 1), box('fence', 61.5, 43, 0.1, 3, 1),
+    ],
+    portals: [{ to: 'haven', x: 64, z: 64, name: 'Haven Citadel' }],
+    npcs: [
+      { id: 'forge', name: 'Tamsin Rootwright', title: 'Forge Master', x: 29.2, z: 54, rot: 1.1, look: 'rootwright' },
+      { id: 'shop', name: 'Wren Alder', title: 'Shopkeeper', x: 54, z: 32.8, rot: 0, look: 'alder' },
+      { id: 'vault', name: 'Hollin Greywarden', title: 'Vault', x: 29, z: 41, rot: 1.4, look: 'greywarden' },
+    ],
+    camps: [
+      { mob: 'thornling', x: 6, z: 56, r: 6, count: 6 },
+      { mob: 'thornling', x: 56, z: 7, r: 6, count: 6 },
+      { mob: 'barkback', x: -15, z: 50, r: 6, count: 6 },
+      { mob: 'barkback', x: 50, z: -15, r: 6, count: 6 },
+      { mob: 'poacher', x: 5, z: 30, r: 6, count: 5 },
+      { mob: 'poacher', x: 29, z: 5, r: 6, count: 5 },
+      { mob: 'mosswolf', x: -36, z: 36, r: 6.5, count: 6 },
+      { mob: 'mosswolf', x: 35, z: -37, r: 6.5, count: 6 },
+      { mob: 'treant', x: -18, z: 13, r: 6.5, count: 4 },
+      { mob: 'treant', x: 12, z: -20, r: 6.5, count: 4 },
+      { mob: 'mossgolem', x: -55, z: 7, r: 6.5, count: 5 },
+      { mob: 'mossgolem', x: 6, z: -55, r: 6.5, count: 5 },
+    ],
+    paths: [
+      [[64, 64], [44, 48], [42, 36], [30, 25], [10, 8], [-10, -10], [-30, -30], [-46, -46]],
+      [[44, 48], [26, 47.4], [8, 46], [-12, 41], [-32, 28], [-46, 12], [-42, -14], [-30, -30]],
+      [[42, 36], [45, 22], [46, -2], [40, -26], [12, -44], [-14, -42], [-30, -30]],
+      [[30, 25], [12, 22], [-8, 14], [-10, -10]],
+    ],
+    pools: [{ x: 51.5, z: 42.5, r: 3.6 }, { x: -2, z: 1, r: 5 }, { x: -58, z: 38, r: 7 }, { x: 27, z: -14, r: 4.5 }, { x: 36, z: -60, r: 6.5 }],
+    lord: { mob: 'harrowroot', at: [[-46, -46], [-44, -20], [-20, -46]], roam: { x: [-60, -8], z: [-60, -8] }, wakes: 'Old Harrowroot has pulled his feet out of the ground.', falls: 'Old Harrowroot is firewood.' },
+  };
+  const rand = rng(419), scatter = scatterer(zone, rand, 62, 62);
+  // The ring of standing stones the forest grew around, and long before the folk of the grove.
+  for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2 + 0.35, x = -46 + Math.cos(a) * 11, z = -46 + Math.sin(a) * 11; if (pathDistance(zone, x, z) > 2.4) zone.circles.push(circle('menhir', x, z, 0.8, a, 0.85 + rand() * 0.45)); }
+  // Elms as old as the one in the grove, far enough apart that none stands in another's light.
+  for (const [x, z, s] of [[18, 37, 1.05], [-4, 66, 1.1], [20, -2, 0.9], [66, -8, 1.1], [-24, 58, 1], [60, -40, 1.05], [-34, 6, 1.15], [2, -34, 1.1], [-60, -16, 1.2], [-16, -62, 1.15], [-24, -8, 1], [-8, -26, 1], [-62, 62, 1.2], [62, -62, 1.2]] as const) if (pathDistance(zone, x, z) > 3.6 && zone.camps.every((c) => Math.hypot(x - c.x, z - c.z) > c.r + 2)) zone.circles.push(circle('elder', x, z, 1.85 * s, x * 1.7, s));
+  scatter('oak', 150, 0.55, 0.85, 1.5);
+  // Nobody here would plant a tree where it hides a doorway from whoever walks up to it.
+  zone.circles = zone.circles.filter((c) => c.prop !== 'oak' || zone.npcs.every((n) => { const dx = c.x - n.x, dz = c.z - n.z; return dx + dz < 0 || dx + dz > 22 || Math.abs(dx - dz) > 9; }));
+  scatter('stump', 24, 0.7, 0.8, 1.3);
+  scatter('rock', 46, 0.9, 0.6, 1.5);
+  scatter('toadstool', 46, 0.5, 0.7, 1.4);
+  scatter('bush', 90, 0.55, 0.8, 1.35);
+  return zone;
+}
+
+/**
+ * A prison tower built to hold dragons. It has come apart: seven round floors hang on chains over the fire
+ * at its foot. Six of them climb in a ring, and the last hangs in the middle.
+ */
+function buildGaol(): Zone {
+  const RING = 48, turn = (i: number) => Math.PI / 4 + (i * Math.PI) / 3, ord = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'last'], kinds = ['shade', 'hornbrute', 'magus', 'chainknight', 'gargoyle', 'flayer'];
+  const floors = [...Array.from({ length: 6 }, (_, i) => ({ x: Math.cos(turn(i)) * RING, z: Math.sin(turn(i)) * RING, r: 18 })), { x: 0, z: 0, r: 21 }];
+  const out = { x: Math.SQRT1_2, z: Math.SQRT1_2 }, on = (i: number, a: number, d: number) => ({ x: floors[i].x + Math.cos(a) * d, z: floors[i].z + Math.sin(a) * d });
+  const hop = (p: Vec, a: number, d: number): [number, number] => [p.x + Math.cos(a) * d, p.z + Math.sin(a) * d];
+  const zone: Zone = {
+    id: 'gaol', name: 'The Wyrmgaol', safe: false, level: 50, fee: 1000, shape: 'box', half: 72,
+    spawn: { x: floors[0].x + out.x * 9.4, z: floors[0].z + out.z * 9.4 }, safeRadius: 7,
+    circles: [], boxes: [], floors,
+    portals: [{ to: 'rime', x: floors[0].x + out.x * 14.2, z: floors[0].z + out.z * 14.2, name: 'Rimewold' }],
+    npcs: [], camps: [], paths: [[[floors[0].x + out.x * 14, floors[0].z + out.z * 14], [floors[0].x, floors[0].z]]],
+    lord: { mob: 'baldrak', at: [[-7, 4], [4, -7], [-6, -6]], roam: { x: [-12, 9], z: [-12, 9] }, wakes: 'Baldrak the Chained has pulled another link out of the wall.', falls: 'Baldrak the Chained hangs still on his chains.' },
+  };
+  // A stair at the edge of every floor, up to the next one, and the same stair down again.
+  const stairs: Vec[] = [zone.portals[0]];
+  for (let i = 0; i < 6; i++) {
+    const a = Math.atan2(floors[i + 1].z - floors[i].z, floors[i + 1].x - floors[i].x), up = on(i, a, 14.6), down = on(i + 1, a + Math.PI, floors[i + 1].r - 3.4);
+    zone.portals.push({ to: 'gaol', ...up, name: `Up to the ${ord[i + 1]} floor`, land: on(i + 1, a + Math.PI, floors[i + 1].r - 7.8), level: 60 + i * 10 });
+    zone.portals.push({ to: 'gaol', ...down, name: `Down to the ${ord[i]} floor`, land: on(i, a, 10.2) });
+    zone.paths.push([[floors[i].x, floors[i].z], [up.x, up.z]], [[down.x, down.z], [floors[i + 1].x, floors[i + 1].z]]);
+    // The steps themselves, past the spot where a hero takes them.
+    zone.circles.push(circle('stair', ...hop(up, a, 2.4), 1.65, a), circle('stair', ...hop(down, a + Math.PI, 2.4), 1.65, a + Math.PI));
+    stairs.push(up, down);
+  }
+  floors.forEach((_, i) => {
+    // The prisoners keep to either side of the way between the stairs.
+    const [p, q] = i === 0 ? [turn(0) - 1.75, turn(0) + 2.97] : i === 6 ? [turn(5) + 1.57, turn(5) - 1.57] : [turn(i), turn(i) + Math.PI], own = kinds[Math.min(i, 5)], far = i === 6 ? 11.5 : 8.6, a = on(i, p, far), b = on(i, q, far);
+    zone.camps.push({ mob: own, ...a, r: 5, count: 6 }, { mob: own, ...b, r: 4.6, count: i === 5 ? 5 : 3 });
+    if (i < 5) zone.camps.push({ mob: kinds[i + 1], ...b, r: 4, count: 2 });
+  });
+  // Posts for the chains round every rim, cages between them, and fire by the stairs.
+  floors.forEach((f, i) => {
+    for (let k = 0; k < 9; k++) {
+      const a = (k / 9) * Math.PI * 2 + 0.2 + i, { x, z } = on(i, a, f.r - 1.5);
+      if (stairs.every((s) => Math.hypot(s.x - x, s.z - z) > 4.4)) zone.circles.push(circle(k % 3 === 1 ? 'cage' : 'post', x, z, k % 3 === 1 ? 1.05 : 0.75, -a, 1));
+    }
+    for (const s of stairs) if (Math.hypot(s.x - f.x, s.z - f.z) < f.r) { const a = Math.atan2(s.z - f.z, s.x - f.x); for (const q of [-1, 1]) zone.circles.push(circle('brazier', s.x + Math.cos(a + Math.PI / 2) * q * 3.1, s.z + Math.sin(a + Math.PI / 2) * q * 3.1, 0.7)); }
+  });
+  return zone;
+}
+
+/** Above the weather, where a palace came apart. Nothing holds a hero up but their own wings. */
+function buildSky(): Zone {
+  const zone: Zone = {
+    id: 'sky', name: 'The Firmament', safe: false, level: 270, fee: 15000, shape: 'box', half: 72, wings: true,
+    spawn: { x: 57, z: 57 }, safeRadius: 9,
+    // The throne nobody sits on.
+    circles: [], boxes: [box('temple', -57.4, -57.4, 2.3, 2.3, 7)],
+    portals: [{ to: 'sands', x: 64, z: 64, name: 'Sunscar Wastes' }],
+    npcs: [],
+    camps: [
+      { mob: 'harrier', x: 27, z: 53, r: 6.5, count: 5 },
+      { mob: 'harrier', x: 53, z: 27, r: 6.5, count: 5 },
+      { mob: 'skydrake', x: 1, z: 40, r: 6.5, count: 5 },
+      { mob: 'skydrake', x: 40, z: 1, r: 6.5, count: 5 },
+      { mob: 'starknight', x: -28, z: 54, r: 6.5, count: 5 },
+      { mob: 'starknight', x: 54, z: -28, r: 6.5, count: 5 },
+      { mob: 'stormroc', x: -26, z: 18, r: 6.5, count: 5 },
+      { mob: 'stormroc', x: 18, z: -26, r: 6.5, count: 5 },
+      { mob: 'elderdrake', x: -55, z: 22, r: 6.5, count: 4 },
+      { mob: 'elderdrake', x: 22, z: -55, r: 6.5, count: 4 },
+      { mob: 'duskphoenix', x: -53, z: -15, r: 6.5, count: 4 },
+      { mob: 'duskphoenix', x: -15, z: -53, r: 6.5, count: 4 },
+    ],
+    paths: [
+      [[64, 64], [44, 44], [22, 22], [0, 0], [-22, -22], [-46, -46]],
+      [[22, 22], [14, 38], [-12, 46], [-36, 34], [-42, 6], [-30, -30]],
+      [[22, 22], [38, 14], [46, -12], [34, -36], [6, -42], [-30, -30]],
+    ],
+    lord: { mob: 'vaerisyx', at: [[-46, -46], [-44, -30], [-30, -44]], roam: { x: [-60, -10], z: [-60, -10] }, wakes: 'The clouds are turning. Vaerisyx the Storm Wyrm is awake.', falls: 'Vaerisyx the Storm Wyrm falls out of the sky.' },
+  };
+  const rand = rng(911), scatter = scatterer(zone, rand, 60, 60);
+  // What stands of the palace: its long colonnade, and the ring of the throne room.
+  for (let i = 0; i < 12; i++) for (const s of [-1, 1]) { const t = 40 - i * 7, x = t + s * 3.7, z = t - s * 3.7; if (pathDistance(zone, x, z) > 2.6 && Math.hypot(x + 46, z + 46) > 14 && zone.camps.every((c) => Math.hypot(x - c.x, z - c.z) > c.r)) zone.circles.push(circle('column', x, z, 0.75, i, 0.7 + rand() * 0.8)); }
+  for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 + 0.2, x = -46 + Math.cos(a) * 12, z = -46 + Math.sin(a) * 12; if (pathDistance(zone, x, z) > 2.4) zone.circles.push(circle('column', x, z, 0.75, a, 0.9 + rand() * 0.6)); }
+  for (const [x, z] of [[52, 60], [60, 52], [36, 41], [-26, -33], [-33, -26]] as const) zone.circles.push(circle('brazier', x, z, 0.7));
+  scatter('crystal', 40, 0.8, 0.8, 1.6);
+  scatter('skyrock', 64, 1.5, 0.7, 1.7);
+  zone.circles = zone.circles.filter((c) => c.prop === 'column' || c.prop === 'brazier' || Math.hypot(c.x + 46, c.z + 46) > 15);
   return zone;
 }
 
@@ -418,9 +579,17 @@ function buildSpire(): Zone {
   };
 }
 
-export const ZONES: Record<ZoneId, Zone> = { haven: buildHaven(), ashen: buildAshen(), rime: buildRime(), spire: buildSpire(), barrow: buildBarrow(), deep: buildDeep(), sands: buildSands() };
+export const ZONES: Record<ZoneId, Zone> = {
+  haven: buildHaven(), grove: buildGrove(), ashen: buildAshen(), rime: buildRime(), gaol: buildGaol(), spire: buildSpire(), barrow: buildBarrow(), deep: buildDeep(), sands: buildSands(), sky: buildSky(),
+};
+/** A gate or a stair asks for a level. Riftblades slip through at two thirds of it. */
+export const needs = (level: number, cls: ClassId) => (cls === 'riftblade' ? Math.ceil((level * 2) / 3) : level);
 /** The level a hero of this class needs to enter a land. */
-export const entryLevel = (id: ZoneId, cls: ClassId) => (cls === 'riftblade' ? Math.ceil((ZONES[id].level * 2) / 3) : ZONES[id].level);
+export const entryLevel = (id: ZoneId, cls: ClassId) => needs(ZONES[id].level, cls);
+/** Lands with a smith, a shop and a vault. */
+export const isTown = (id: string) => isZone(id) && ZONES[id].npcs.length > 0;
+/** Where a hero of this class first wakes. */
+export const homeOf = (cls: ClassId): ZoneId => (cls === 'ranger' ? 'grove' : 'haven');
 /** Where the travel list leads, in the order heroes get there. */
 export const TRAVEL = (Object.values(ZONES) as Zone[]).filter((z) => z.fee !== undefined).sort((a, b) => a.level - b.level || (a.fee ?? 0) - (b.fee ?? 0));
 export const isZone = (z: unknown): z is ZoneId => typeof z === 'string' && Object.hasOwn(ZONES, z);
@@ -449,6 +618,14 @@ function gridFor(zone: Zone) {
 
 export interface Vec { x: number; z: number }
 
+/** The floor a spot belongs to: the one it stands on, or the nearest. */
+export function floorOf(zone: Zone, p: Vec) {
+  let best = 0, least = Infinity;
+  zone.floors?.forEach((f, i) => { const d = Math.hypot(p.x - f.x, p.z - f.z) - f.r; if (d < least) { least = d; best = i; } });
+  return best;
+}
+export const sameFloor = (zone: Zone, a: Vec, b: Vec) => !zone.floors || floorOf(zone, a) === floorOf(zone, b);
+
 /** Pushes `p` out of every obstacle and back inside the zone. */
 export function resolve(zone: Zone, p: Vec, radius: number) {
   const near = gridFor(zone).get(Math.floor(p.x / CELL) * 1000 + Math.floor(p.z / CELL));
@@ -471,6 +648,11 @@ export function resolve(zone: Zone, p: Vec, radius: number) {
       if (ox < oz) p.x += dx < 0 ? -ox : ox;
       else p.z += dz < 0 ? -oz : oz;
     }
+  }
+  if (zone.floors) {
+    const f = zone.floors[floorOf(zone, p)], d = Math.hypot(p.x - f.x, p.z - f.z), most = f.r - radius;
+    if (d > most) { p.x = f.x + ((p.x - f.x) / d) * most; p.z = f.z + ((p.z - f.z) / d) * most; }
+    return;
   }
   const lim = zone.half - radius;
   if (zone.shape === 'box') {
@@ -543,8 +725,8 @@ function doorway(zone: Zone, p: Vec, tx: number, tz: number): Vec | null {
   const s = of(x, z + 2) === from ? -1 : 1, k = (z - p.z) / (tz - p.z || 1);
   return { x: clamp(k > 0 && k < 1 ? p.x + (tx - p.x) * k : x, x), z: z + s * 1.4 };
 }
-/** Whether two spots can see each other. Only the walls of a place made of chambers are high enough to matter. */
-export const sees = (zone: Zone, a: Vec, b: Vec) => !zone.rooms || (Math.hypot(a.x - b.x, a.z - b.z) < 40 && !zone.boxes.some((w) => crosses(w, 0, a.x, a.z, b.x, b.z)));
+/** Whether two spots can see each other. Only the walls of a place made of chambers are high enough to matter, and the drop between two floors. */
+export const sees = (zone: Zone, a: Vec, b: Vec) => (!zone.floors || sameFloor(zone, a, b)) && (!zone.rooms || (Math.hypot(a.x - b.x, a.z - b.z) < 40 && !zone.boxes.some((w) => crosses(w, 0, a.x, a.z, b.x, b.z))));
 
 /** Moves `p` one step toward the goal, sliding around obstacles. Returns true on arrival. */
 export function step(zone: Zone, p: Vec, tx: number, tz: number, dist: number, radius = HERO_RADIUS): boolean {

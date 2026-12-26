@@ -54,12 +54,12 @@ export function ruin(k: Kit, b: Box, set: SurfaceId, tone: [string, string], see
 
 const GHOST = '#4fffb4', TORCH = '#ff9440';
 
-const skull = () => carve(0.026, 0.03, (c) => {
+export const skull = () => carve(0.026, 0.03, (c) => {
   c.ball(0, [0, 0.19, 0], [0.15, 0.155, 0.17]).ball(0, [0, 0.08, 0.1], [0.095, 0.09, 0.085]);
   for (const s of [-1, 1]) c.ball(0, [s * 0.062, 0.16, 0.16], [0.042, 0.045, 0.06], { mode: 'cut', k: 0.012 });
   c.ball(0, [0, 0.1, 0.2], [0.018, 0.03, 0.03], { mode: 'cut', k: 0.01 });
 });
-const bone = () => join([tube([[-0.34, 0.05, 0], [0, 0.06, 0.02], [0.34, 0.05, 0]], [0.034, 0.024, 0.034], { seg: 6, steps: 4 }), ...[-1, 1].flatMap((s) => [0.035, -0.035].map((z) => new THREE.IcosahedronGeometry(0.05, 1).translate(s * 0.36, 0.05, z)))]);
+export const bone = () => join([tube([[-0.34, 0.05, 0], [0, 0.06, 0.02], [0.34, 0.05, 0]], [0.034, 0.024, 0.034], { seg: 6, steps: 4 }), ...[-1, 1].flatMap((s) => [0.035, -0.035].map((z) => new THREE.IcosahedronGeometry(0.05, 1).translate(s * 0.36, 0.05, z)))]);
 
 /** A cluster of shafts with a leafed head, and the first stones of the vault it used to carry. */
 function pier() {

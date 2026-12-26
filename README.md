@@ -56,15 +56,18 @@ Sound and music have separate switches in the menu. Browsers only allow sound af
 
 | Place | Suggested levels | How to get there |
 | --- | --- | --- |
-| Haven Citadel | Safe town | Every hero starts here |
+| Haven Citadel | Safe town | Knights, warlocks and Riftblades start here |
+| Elmhallow | 3 to 50, with a safe grove around the elm | Rangers start here. South gate of Haven |
 | Ashen Plains | 1 and up | North gate of Haven |
 | Rimewold | 15 and up | West gate of Haven |
+| The Wyrmgaol | 56 to 118, opens at 50. Each floor up asks for ten levels more | Far north-east gate of Rimewold |
 | The Barrowdeep | 84 to 134, opens at 80 | Far north-west gate of the Ashen Plains |
 | Thalmere | 132 to 198, opens at 125 | Far south-east gate of Rimewold |
 | Sunscar Wastes | 204 to 285, opens at 190 | Gate at the far end of Thalmere |
+| The Firmament | 290 to 376, opens at 270, and only to heroes with wings | North-east gate of the Sunscar Wastes |
 | Crimson Spire | Matched to the party | East gate of Haven, every 10 minutes |
 
-The travel list carries a hero to any land that is open to them, for gold. The way to Haven is free. A Riftblade gets into the last three lands at two thirds of the level.
+The travel list carries a hero to any land that is open to them, for gold. The ways to Haven and Elmhallow are free. A Riftblade gets into every land that opens at a level at two thirds of it.
 
 ## Growing beyond the start
 

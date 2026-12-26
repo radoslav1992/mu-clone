@@ -162,18 +162,18 @@ function fish(s: Stage) {
 }
 
 /** Shafts of light, standing where the surface happens to let them through. */
-function shafts(count: number) {
+export function shafts(count: number, tone = [0.16, 0.4, 0.36]) {
   const g = new THREE.InstancedBufferGeometry(), card = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
   g.setIndex(card.index); g.setAttribute('position', card.attributes.position); g.setAttribute('uv', card.attributes.uv);
   g.setAttribute('aRay', new THREE.InstancedBufferAttribute(new Float32Array(count * 4).map(() => Math.random()), 4)); g.instanceCount = count;
   const m = new THREE.ShaderMaterial({
-    uniforms: { ...world }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { ...world, tone: { value: new THREE.Vector3(...tone) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     vertexShader: `attribute vec4 aRay; uniform float uTime; uniform vec3 uHero; varying vec2 vUv; varying float vK;
       void main() { vUv = uv; vec2 from = uHero.xz - 21.0, at = from + mod(aRay.xy * 42.0 + uTime * 0.05 - from, 42.0), e = min(at - from, from + 42.0 - at);
         vec3 side = normalize(vec3(viewMatrix[0][0], 0.0, viewMatrix[2][0])); float w = 0.7 + aRay.z * 2.0;
         vec3 p = vec3(at.x, 0.0, at.y) + side * position.x * w * (1.0 + 0.5 * (1.0 - uv.y)) + vec3(-0.62, 1.0, 0.45) * position.y * 9.0;
         vK = smoothstep(0.0, 5.0, min(e.x, e.y)) * (0.45 + 0.55 * sin(uTime * (0.2 + aRay.w * 0.3) + aRay.z * 40.0)); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
-    fragmentShader: `varying vec2 vUv; varying float vK; uniform sampler2D uNoise; uniform float uTime; void main() { float x = abs(vUv.x - 0.5) * 2.0, n = texture2D(uNoise, vec2(vUv.x * 0.5 + vK * 0.1, uTime * 0.02)).r; float a = smoothstep(1.0, 0.0, x) * smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.45, vUv.y) * max(vK, 0.0) * (0.4 + n); gl_FragColor = vec4(vec3(0.16, 0.40, 0.36) * a * 0.30, 1.0);\n#include <colorspace_fragment>\n}`,
+    fragmentShader: `varying vec2 vUv; varying float vK; uniform sampler2D uNoise; uniform float uTime; uniform vec3 tone; void main() { float x = abs(vUv.x - 0.5) * 2.0, n = texture2D(uNoise, vec2(vUv.x * 0.5 + vK * 0.1, uTime * 0.02)).r; float a = smoothstep(1.0, 0.0, x) * smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.45, vUv.y) * max(vK, 0.0) * (0.4 + n); gl_FragColor = vec4(tone * a * 0.30, 1.0);\n#include <colorspace_fragment>\n}`,
   });
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 4;
   return mesh;

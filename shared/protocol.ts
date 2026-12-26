@@ -112,7 +112,7 @@ export interface DealView {
 export type ServerMsg =
   | { t: 'welcome'; zone: ZoneId; you: number; now: number; ents: Spawn[]; drops: DropView[]; me: Me; spire: SpireView | null }
   | { t: 's'; c: { u?: Update[]; n?: Spawn[]; g?: number[]; dn?: DropView[]; dg?: [number, number][]; ev?: GameEvent[]; sp?: SpireView }; p?: Personal }
-  | { t: 'zone' }
+  | { t: 'zone'; /** Said to a hero who did not choose to leave. */ why?: string }
   | { t: 'kick'; why: string };
 
 export interface Personal {

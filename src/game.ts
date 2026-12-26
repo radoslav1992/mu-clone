@@ -4,11 +4,11 @@ import { type AskView, type Appearance, type DropView, type GameEvent, type Me, 
 import { EXALTED, pieceName, readOpts } from '../shared/options';
 import { CAST_GAP, SKILLS, needsAim } from '../shared/skills';
 import { className, pointsPerLevel, trialOf } from '../shared/trials';
-import { LOOT_RADIUS, NPC_RANGE, PORTAL_RADIUS, TRAVEL, ZONES, entryLevel, sees, spireWindow, step, type Npc, type Portal, type ZoneId } from '../shared/world';
+import { LOOT_RADIUS, NPC_RANGE, PORTAL_RADIUS, TRAVEL, ZONES, entryLevel, isTown, sees, spireWindow, step, type Npc, type Portal, type ZoneId } from '../shared/world';
 import { Net } from './api';
 import { audio } from './audio';
 import { music } from './music';
-import { Actor, bossColor } from './gfx/actor';
+import { Actor, bossColor, setAloft } from './gfx/actor';
 import { Fx, Particles, dropMesh } from './gfx/fx';
 import { npcGeometry } from './gfx/models';
 import { blessed, comboBurst, perform, rise, shoot, type Stage } from './gfx/spells';
@@ -31,6 +31,8 @@ export interface GameHooks {
   banner(title: string, sub?: string): void;
   openNpc(id: Npc['id']): void;
   prompt(i: Interactable | null): void;
+  /** The hero has walked out of a town that has no walls. */
+  strayed(): void;
   died(until: number): void;
   inventoryChanged(): void;
   kicked(why: string): void;
@@ -168,6 +170,7 @@ export class Game {
     this.clearZone();
     const night = this.mode === 'lobby', m = night ? NIGHT : MOODS[id];
     this.scenery = new Scenery(id, isTouch, m);
+    setAloft(!!ZONES[id].wings);
     if (this.sparse) this.scenery.thin();
     this.scene.add(this.scenery.group);
     this.scene.background = new THREE.Color(m.fog);
@@ -182,14 +185,14 @@ export class Game {
     this.scene.environmentIntensity = 0.55;
     const zone = ZONES[id];
     for (const n of zone.npcs) {
-      const a = new Actor({ k: 'p', id: -1, n: n.name, c: n.id === 'shop' || n.id === 'oath' ? 'warlock' : 'knight', l: 1, r: 0, a: BARE, x: n.x, z: n.z, h: 100, f: 0 });
-      a.rig.setGeometry(npcGeometry(n.id));
+      const a = new Actor({ k: 'p', id: -1, n: n.name, c: n.look === 'alder' ? 'ranger' : n.id === 'shop' || n.id === 'oath' ? 'warlock' : 'knight', l: 1, r: 0, a: BARE, x: n.x, z: n.z, h: 100, f: 0 });
+      a.rig.setGeometry(npcGeometry(n.look ?? n.id));
       a.facing = n.rot;
       this.scene.add(a.group);
       this.npcs.push({ npc: n, actor: a });
       this.overlay.labels.push({ x: n.x, y: 2.5, z: n.z, text: n.name, sub: n.title, color: '#ffd98a', size: 13, range: 26 });
     }
-    if (id !== 'spire') for (const p of zone.portals) this.overlay.labels.push({ x: p.x, y: 6.6, z: p.z, text: p.name, color: `#${new THREE.Color(gateColor(id, p.to)).lerp(new THREE.Color('#fff'), 0.45).getHexString()}`, size: 14, range: 32 });
+    if (id !== 'spire') for (const p of zone.portals) this.overlay.labels.push({ x: p.x, y: p.land ? (p.level ? 4.4 : 2.2) : 6.6, z: p.z, text: p.name, color: `#${new THREE.Color(gateColor(id, p.to)).lerp(new THREE.Color('#fff'), 0.45).getHexString()}`, size: 14, range: 32 });
   }
   private clearZone() {
     this.actors.forEach((a) => a.dispose());
@@ -247,6 +250,8 @@ export class Game {
   /** Map coordinates counted from the far corner, the way players tell each other where to meet. */
   get where() { const half = ZONES[store.zone].half; return { x: Math.round(this.pos.x + half), z: Math.round(this.pos.z + half) }; }
 
+  /** Why the last land let go of the hero, told once they stand in the next. */
+  private farewell = '';
   private receive(m: ServerMsg) {
     switch (m.t) {
       case 'welcome': {
@@ -273,6 +278,8 @@ export class Game {
         store.emit('zone', 'me', 'spire', 'cooldown', 'deal', 'people', 'buffs');
         if (fresh) this.hooks.banner(ZONES[m.zone].name, ZONE_TEXT[m.zone]);
         this.hooks.inventoryChanged();
+        if (this.farewell) this.hooks.toast(this.farewell, 'bad');
+        this.farewell = '';
         return;
       }
       case 's':
@@ -292,6 +299,9 @@ export class Game {
         m.c.dg?.forEach(([id, by]) => this.takeDrop(id, by));
         if (m.c.sp) this.spire(m.c.sp);
         if (m.p) this.personal(m.p);
+        return;
+      case 'zone':
+        this.farewell = m.why!;
         return;
       case 'kick':
         this.hooks.kicked(m.why);
@@ -450,7 +460,7 @@ export class Game {
         if (!a) return;
         a.level = e[2];
         this.fx.levelUp(a.x, a.z);
-        if (e[1] === this.meId) { audio.levelUp(); { const c = store.character, t = c && trialOf(c.class, c.trial), land = c && TRAVEL.find((z) => z.level > 1 && entryLevel(z.id, c.class) === e[2]); this.hooks.banner(`Level ${e[2]}`, t?.level === e[2] ? 'Sister Averil in Haven Citadel has a trial for you.' : e[2] === ASCEND_LEVEL ? 'You may ascend now, or go on.' : land ? `${land.name} is open to you. ${isTouch ? 'Travel there from the menu.' : 'Press T to travel there.'}` : `You have ${c ? pointsPerLevel(c.class, c.trial) : 5} new stat points.`); } }
+        if (e[1] === this.meId) { audio.levelUp(); { const c = store.character, t = c && trialOf(c.class, c.trial), land = c && TRAVEL.find((z) => z.level > 1 && entryLevel(z.id, c.class) === e[2]); this.hooks.banner(`Level ${e[2]}`, t?.level === e[2] ? 'Sister Averil in Haven Citadel has a trial for you.' : e[2] === ASCEND_LEVEL ? 'You may ascend now, or go on.' : land ? `${land.name} is open to you${land.wings ? ', as long as you wear wings' : ''}. ${isTouch ? 'Travel there from the menu.' : 'Press T to travel there.'}` : `You have ${c ? pointsPerLevel(c.class, c.trial) : 5} new stat points.`); } }
         return;
       }
       case 'rise': {
@@ -662,7 +672,7 @@ export class Game {
   }
   potion(k: 'hp' | 'mp') {
     if (!this.canAct()) return;
-    if ((k === 'hp' ? store.me!.hpp : store.me!.mpp) < 1) return this.hooks.toast(`No ${k === 'hp' ? 'health' : 'mana'} potions left. Mirelle sells them in Haven Citadel.`, 'bad');
+    if ((k === 'hp' ? store.me!.hpp : store.me!.mpp) < 1) return this.hooks.toast(`No ${k === 'hp' ? 'health' : 'mana'} potions left. The shopkeepers in Haven Citadel and Elmhallow sell them.`, 'bad');
     this.net.send({ t: 'pot', k });
   }
   loot() { if (this.canAct()) this.net.send({ t: 'loot' }); }
@@ -859,12 +869,16 @@ export class Game {
       this.prompted = close;
       this.hooks.prompt(close);
     }
+    const land = ZONES[store.zone], home = !land.safe && isTown(land.id) && Math.hypot(this.pos.x - land.spawn.x, this.pos.z - land.spawn.z) < land.safeRadius + 3;
+    if (this.home && !home) this.hooks.strayed();
+    this.home = home;
     this.ring.visible = !!mob && !mob.dead;
     if (mob) {
       this.ring.position.set(mob.x, 0.05, mob.z);
       this.ring.scale.setScalar(mob.scale * (1 + Math.sin(now / 160) * 0.05));
     }
   }
+  private home = false;
   private reachable(): Interactable | null {
     const zone = ZONES[store.zone];
     for (const npc of zone.npcs) if (this.inReach({ kind: 'npc', npc })) return { kind: 'npc', npc };
@@ -889,7 +903,8 @@ export class Game {
       this.camera.position.set(LOBBY.x + (d + sway) * 0.7071 - side * 0.7071, 1.75 - drop * 0.4, LOBBY.z + (d - sway) * 0.7071 + side * 0.7071);
       this.camera.lookAt(LOBBY.x - side * 0.7071, 1.35 - drop, LOBBY.z + side * 0.7071);
     } else {
-      const k = Math.min(1, dt * 9);
+      // Glides after a walk, and jumps after a stair, a blink or a gate.
+      const k = Math.hypot(this.pos.x - this.focus.x, this.pos.z - this.focus.z) > 14 ? 1 : Math.min(1, dt * 9);
       this.focus.x += (this.pos.x - this.focus.x) * k;
       this.focus.z += (this.pos.z - this.focus.z) * k;
       this.shake = Math.max(0, this.shake - dt * 1.6);
@@ -956,16 +971,19 @@ export class Game {
   }
 }
 
-const key = (i: Interactable) => (i.kind === 'npc' ? i.npc.id : i.portal.to);
+const key = (i: Interactable) => (i.kind === 'npc' ? i.npc.id : `${i.portal.to}${i.portal.x},${i.portal.z}`);
 const LOBBY = { x: 2.2, z: 8.6 };
 const BARE: Appearance = { helmet: null, armor: null, weapon: null, gloves: null, pants: null, boots: null, offhand: null, wings: null, wingUp: 0, aura: null, pet: false };
 const ZONE_TEXT: Record<ZoneId, string> = {
   haven: 'No blade is drawn inside these walls.',
+  grove: 'The trees here were old before there were kings. Some of them remember.',
   ashen: 'Camps grow deadlier the further you walk from the gate.',
   rime: 'The cold keeps what it kills. The lake is frozen hard enough to cross.',
+  gaol: 'Seven floors, held up by chains. Each one holds something worse.',
   barrow: 'Kings were walled in here, and not all of them were dead.',
   deep: 'The city sank in one night. Its people are still inside.',
   sands: 'The sun has not set here since someone ate it.',
+  sky: 'There is no floor here but the one your wings give you.',
   spire: 'Survive seven waves.',
 };
 const HIT = new THREE.Color('#ffb070'), SOUL = new THREE.Color('#7a9ab0'), HEALTH = new THREE.Color('#ff5a4a'), MANA = new THREE.Color('#5a8aff'), JEWEL = new THREE.Color();

@@ -8,7 +8,7 @@ import { optWorth, readOpts } from '../shared/options';
 import { BAR, SKILLS, knows, learned, rankSkill, readBar, uses } from '../shared/skills';
 import type { Appearance, CharacterSummary, CharacterView, Look, UserView } from '../shared/protocol';
 import { className, isGrown, proofs, trialOf } from '../shared/trials';
-import { ZONES, isZone, type ZoneId } from '../shared/world';
+import { ZONES, homeOf, isTown, isZone, type ZoneId } from '../shared/world';
 import type { UserRow } from './auth';
 import type { Env } from './env';
 import { ApiError, assertSql, int, isAssertFailure, isCheckFailure, isUniqueFailure, str } from './http';
@@ -65,7 +65,11 @@ export async function loadCharacter(env: Env, user: UserRow, id: string): Promis
 }
 
 export function requireTown(c: CharacterRow) {
-  if (c.zone !== 'haven') throw new ApiError(409, 'Return to Haven Citadel to do this.');
+  if (!isTown(c.zone)) throw new ApiError(409, 'Return to Haven Citadel or Elmhallow to do this.');
+}
+/** Above the clouds, wings are the only thing between a hero and the ground. */
+function keepWings(c: CharacterRow, item: Pick<ItemRow, 'base_id' | 'location'>) {
+  if (item.location === 'equip' && item.base_id.startsWith('wings_') && ZONES[zoneOf(c)].wings) throw new ApiError(409, `You would fall. Take your wings off once you have left ${ZONES[zoneOf(c)].name}.`);
 }
 
 export async function characterView(env: Env, user: UserRow, id: string): Promise<CharacterView> {
@@ -130,7 +134,7 @@ export async function createCharacter(env: Env, user: UserRow, nameIn: unknown, 
   const rift = cls.id === 'riftblade';
   const id = crypto.randomUUID();
   const now = Date.now();
-  const { x, z } = ZONES.haven.spawn;
+  const home = homeOf(cls.id), { x, z } = ZONES[home].spawn;
   const item = (base: string, slot: EquipSlot) =>
     env.DB.prepare(`INSERT INTO inventory_items (id, character_id, base_id, location, slot, created_at) VALUES (?, ?, ?, 'equip', ?, ?)`)
       .bind(crypto.randomUUID(), id, base, slotOf(slot), now);
@@ -140,8 +144,8 @@ export async function createCharacter(env: Env, user: UserRow, nameIn: unknown, 
       ...(rift ? [assertSql(env.DB, 'EXISTS (SELECT 1 FROM characters WHERE user_id = ? AND (level >= ? OR resets > 0))', user.id, RIFTBLADE_LEVEL)] : []),
       env.DB.prepare(
         `INSERT INTO characters (id, user_id, name, class, str, agi, vit, ene, hp, mp, gold, hp_potions, mp_potions, zone, x, z, kit, calling, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 9999, 9999, 300, 20, 10, 'haven', ?, ?, 1, ?, ?)`,
-      ).bind(id, user.id, name, rift ? 'knight' : cls.id, cls.base.str, cls.base.agi, cls.base.vit, cls.base.ene, x, z, rift ? cls.id : null, now),
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 9999, 9999, 300, 20, 10, ?, ?, ?, 1, ?, ?)`,
+      ).bind(id, user.id, name, rift ? 'knight' : cls.id, cls.base.str, cls.base.agi, cls.base.vit, cls.base.ene, home, x, z, rift ? cls.id : null, now),
       item(`weapon_${cls.arms[0]}_1`, 'weapon'),
       item('armor_1', 'armor'),
       item('pants_1', 'pants'),
@@ -203,6 +207,7 @@ export async function moveItem(env: Env, c: CharacterRow, body: Record<string, u
 
   const m = planMove(items, item, to, slot, { bag: bagRows(c), vault: VAULT_ROWS }, c);
   if (typeof m === 'string') throw new ApiError(409, m);
+  if (m.other?.to !== 'equip') keepWings(c, item);
   const at = (i: ItemRow) => assertSql(db, 'EXISTS (SELECT 1 FROM inventory_items WHERE id = ? AND location = ? AND slot = ? AND quantity = ?)', i.id, i.location, i.slot, i.quantity);
   const place = (id: string, loc: string, s: number) => db.prepare('UPDATE inventory_items SET location = ?, slot = ? WHERE id = ?').bind(loc, s, id);
   const batch = [at(item)], other = items.find((i) => i.id === (m.merge ?? m.other?.id));
@@ -267,9 +272,10 @@ export async function sellItem(env: Env, c: CharacterRow, body: Record<string, u
 
 /** Throws a piece on the ground beside the hero, where others can take it after a while. */
 export async function dropItem(env: Env, c: CharacterRow, body: Record<string, unknown>) {
-  const item = await env.DB.prepare(`SELECT id, base_id, upgrade, quantity, opts FROM inventory_items WHERE id = ? AND character_id = ? AND location IN ('bag', 'equip') AND quantity > 0`)
+  const item = await env.DB.prepare(`SELECT id, base_id, location, upgrade, quantity, opts FROM inventory_items WHERE id = ? AND character_id = ? AND location IN ('bag', 'equip') AND quantity > 0`)
     .bind(str(body.itemId, 'itemId'), c.id).first<ItemRow>();
   if (!item) throw new ApiError(404, 'That item is no longer there.');
+  keepWings(c, item);
   const r = c.session_nonce ? await env.ZONE_ROOM.get(env.ZONE_ROOM.idFromName(c.zone)).discard(c.id, item) : 'away';
   if (r === 'away') throw new ApiError(409, 'You cannot drop anything right now.');
   if (r === 'changed') throw new ApiError(409, 'Your inventory just changed. Try again.');
@@ -289,7 +295,7 @@ export async function bagInsert(db: D1Database, characterId: string, rows: numbe
 export async function buyWithGold(env: Env, c: CharacterRow, body: Record<string, unknown>) {
   requireTown(c);
   const offer = goldShop(c.class).find((o) => o.sku === body.sku);
-  if (!offer) throw new ApiError(400, 'Mirelle does not sell that.');
+  if (!offer) throw new ApiError(400, 'The shop does not sell that.');
   await syncBefore(env, c);
   const db = env.DB;
   const batch = [db.prepare('UPDATE characters SET gold = gold - ? WHERE id = ?').bind(offer.price, c.id)];

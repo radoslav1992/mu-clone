@@ -96,12 +96,13 @@ export function lit<T extends THREE.Material>(m: T, key: string, h: Hooks = {}):
   return m;
 }
 
-/** Opens a dithered window in whatever stands between the camera and the hero. Needs `uHero`. */
-export const PEEK = `{ vec3 eye = uHero - cameraPosition; float along = dot(vWorldP - cameraPosition, eye) / dot(eye, eye);
+/** Opens a dithered window, `wide` metres across, in whatever stands between the camera and the hero. Needs `uHero`. */
+export const peek = (wide: number) => `{ vec3 eye = uHero - cameraPosition; float along = dot(vWorldP - cameraPosition, eye) / dot(eye, eye);
   if (along < 0.97) {
     float off = length(vWorldP - cameraPosition - eye * along) / along; vec2 px = mod(floor(gl_FragCoord.xy), 4.0);
-    if (off < 2.1 && fract(px.x * 0.75 + px.y * 0.3125 + 0.03) > smoothstep(0.9, 2.1, off) + 0.06) discard;
+    if (off < ${wide.toFixed(1)} && fract(px.x * 0.75 + px.y * 0.3125 + 0.03) > smoothstep(${(wide * 0.43).toFixed(2)}, ${wide.toFixed(1)}, off) + 0.06) discard;
   } }`;
+export const PEEK = peek(2.1);
 
 /** Tangent frame from screen-space derivatives, for surfaces with plain UVs. */
 export const FRAME = `

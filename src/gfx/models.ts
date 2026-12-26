@@ -10,14 +10,14 @@ import { Skin } from './surfaces';
 const cache = new Map<string, THREE.BufferGeometry>();
 
 export function greatsword(r: RigBuilder, tier: number) {
-  const t = TIERS[tier - 1], o = { slot: 1 }, steel = ['#a59a8e', '#d2d6dc', '#e0c4a4', '#b6c6ee', '#e6a8ae', '#a9c2b0', '#9fdcea', '#ffe0a0'][tier - 1], n = Math.min(6, tier), gem = GEMS[tier - 1];
+  const t = TIERS[tier - 1], o = { slot: 1 }, steel = ['#a59a8e', '#d2d6dc', '#e0c4a4', '#b6c6ee', '#e6a8ae', '#a9c2b0', '#9fdcea', '#ffe0a0', '#e4e0ff'][tier - 1], n = Math.min(6, tier), gem = GEMS[tier - 1];
   const trim = { c: t.trim, metal: 0.92, layer: Skin.plate, ...o };
   r.add(tube([along(-0.27), along(0.12)], [0.017, 0.02, 0.018], { seg: 8, steps: 4 }), B.main, { c: '#33221a', layer: Skin.leather, ...o });
   for (let i = 0; i < 5; i++) r.add(P.ring, B.main, { ...trim, at: along(-0.24 + i * 0.075), scale: [0.043, 0.043, 0.05] });
   r.add(P.ball, B.main, { ...trim, at: along(-0.3), scale: [0.05, 0.066, 0.06] });
   if (tier > 2) r.add(P.gem, B.main, { c: gem, glow: 0.7, at: along(-0.34), scale: [0.045, 0.045, 0.06], ...o });
   // Cross-guard: a straight bar at first, then quillons that sweep toward the point.
-  const g = 0.17 + n * 0.022, sweep = [0, 0.03, 0.09, 0.15, 0.2, 0.06, 0.22, 0.12][tier - 1];
+  const g = 0.17 + n * 0.022, sweep = [0, 0.03, 0.09, 0.15, 0.2, 0.06, 0.22, 0.12, 0.26][tier - 1];
   for (const s of [-1, 1]) {
     r.add(tube([along(0.13), along(0.135, 0, s * g * 0.55), along(0.13 + sweep, 0, s * g)], [0.028, 0.021, tier > 2 ? 0.006 : 0.017], { seg: 8, steps: 7 }), B.main, trim);
     if (tier > 3) r.add(tube([along(0.13, 0, s * 0.06), along(0.06, 0, s * 0.15), along(-0.04, 0, s * 0.17)], [0.018, 0.013, 0.003], { seg: 6 }), B.main, trim);
@@ -36,17 +36,19 @@ export function greatsword(r: RigBuilder, tier: number) {
     [[0, w * 0.75, 0.021], [0.1, w * 1.5, 0.019], [0.2, w * 0.95, 0.018], [L * 0.6, w * 1.12, 0.014], [L * 0.86, w * 1.5, 0.012], [L * 0.95, w * 0.9, 0.009], [L, 0.003, 0.002]],
     [[0, w * 0.7, 0.021], [0.08, w * 1.35, 0.019], ...Array.from({ length: 12 }, (_, i): V3 => [0.16 + ((L - 0.42) * i) / 11, w * (i % 2 ? 1.42 : 0.86) * (1 - i * 0.018), 0.017 - i * 0.0006]), [L - 0.12, w * 0.8, 0.008], [L, 0.003, 0.002]],
     [[0, w * 0.7, 0.022], [0.07, w * 1.25, 0.02], [0.2, w * 0.9, 0.019], [L * 0.42, w * 1.05, 0.016], [L * 0.62, w * 1.6, 0.013], [L * 0.72, w * 1.5, 0.012], [L * 0.8, w * 0.95, 0.011], [L, 0.003, 0.002]],
+    [[0, w * 0.6, 0.022], [0.09, w * 1.1, 0.02], [0.24, w * 0.7, 0.018], [L * 0.5, w * 0.95, 0.015], [L * 0.8, w * 1.25, 0.012], [L * 1.06, 0.003, 0.002]],
   ][tier - 1] as V3[];
   r.add(blade(cut), B.main, { c: steel, metal: 0.96, layer: Skin.plate, at: along(0.17), ...o });
+  if (tier === 9) for (const s of [-1, 1]) for (let i = 0; i < 6; i++) r.add(P.gem, B.main, { c: gem, glow: 1.3, layer: Skin.bone, at: along(0.42 + i * 0.165, 0, s * (0.125 + (i % 2) * 0.03 - i * 0.004)), rot: [s * 0.22, 0, 0], scale: [0.022, 0.04, 0.17 - i * 0.012], ...o });
   if (tier > 2) for (const s of [-1, 1]) for (let i = 0; i < 5; i++) r.add(P.gem, B.main, { c: gem, glow: 0.75, at: along(0.32 + i * 0.13, s * 0.0065), scale: [0.012, 0.03, 0.075], ...o });
 }
 
 function staff(r: RigBuilder, tier: number) {
-  const t = TIERS[tier - 1], o = { slot: 1 }, orb = ['#ffa844', '#6cf0a0', '#ff6020', '#8a66ff', '#ff3f86', '#2cf08a', '#2cc8ff', '#ffb42a'][tier - 1], big = Math.min(5, tier);
+  const t = TIERS[tier - 1], o = { slot: 1 }, orb = ['#ffa844', '#6cf0a0', '#ff6020', '#8a66ff', '#ff3f86', '#2cf08a', '#2cc8ff', '#ffb42a', '#b48aff'][tier - 1], big = Math.min(5, tier);
   const wood = tier < 3, trim = { c: t.trim, metal: 0.92, layer: Skin.plate, ...o }, k = wood ? 0.018 : 0.004;
-  r.add(tube([along(-0.86), along(-0.4, k, -k), along(0, 0, 0), along(0.45, -k, k * 1.4), along(0.95, k * 0.5, 0)], [0.015, 0.02, 0.0225, 0.021, 0.026], { seg: 8, steps: 18 }), B.main, { c: ['#5d432c', '#cbbd98', '#3c2820', '#262a40', '#2e1018', '#16261f', '#12364a', '#5a2a14'][tier - 1], metal: wood ? 0 : 0.5, layer: tier === 1 ? Skin.leather : tier === 2 ? Skin.bone : Skin.plate, ...o });
+  r.add(tube([along(-0.86), along(-0.4, k, -k), along(0, 0, 0), along(0.45, -k, k * 1.4), along(0.95, k * 0.5, 0)], [0.015, 0.02, 0.0225, 0.021, 0.026], { seg: 8, steps: 18 }), B.main, { c: ['#5d432c', '#cbbd98', '#3c2820', '#262a40', '#2e1018', '#16261f', '#12364a', '#5a2a14', '#c4c8e0'][tier - 1], metal: wood ? 0 : 0.5, layer: tier === 1 ? Skin.leather : tier === 2 ? Skin.bone : Skin.plate, ...o });
   for (const z of [-0.84, -0.14, 0.15, 0.55, 0.92]) r.add(P.ring, B.main, { ...trim, at: along(z), scale: [0.06, 0.06, 0.1] });
-  const top = 1.1, n = tier === 1 ? 3 : tier === 6 ? 4 : tier === 7 ? 5 : 2 + Math.min(7, tier), wide = 0.085 + big * 0.014;
+  const top = 1.1, n = tier === 1 ? 3 : tier === 6 ? 4 : tier === 7 ? 5 : tier === 9 ? 3 : 2 + Math.min(7, tier), wide = 0.085 + big * 0.014;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * PI * 2 + 0.3, c = Math.cos(a), s = Math.sin(a), up = 0.14 + big * 0.035;
     r.add(tube([along(0.93, c * 0.018, s * 0.018), along(0.99, c * wide, s * wide), along(top + 0.04, c * wide * 1.12, s * wide * 1.12), along(top + up, c * wide * 0.4, s * wide * 0.4)], [0.02, 0.017, 0.013, 0.002], { seg: 6, steps: 9 }), B.main, tier < 3 ? { c: tier === 1 ? '#5d432c' : '#d8cba8', layer: tier === 1 ? Skin.leather : Skin.bone, ...o } : trim);
@@ -57,13 +59,17 @@ function staff(r: RigBuilder, tier: number) {
   if (tier === 6) r.add(tube([along(0.9, 0, -0.03), along(1.05, 0, -0.2), along(1.32, 0, -0.24), along(1.5, 0, -0.08), along(1.46, 0, 0.12), along(1.3, 0, 0.15), along(1.24, 0, 0.06)], [0.024, 0.026, 0.024, 0.021, 0.016, 0.01, 0.002], { seg: 7, steps: 24 }), B.main, trim);
   if (tier === 7) for (let i = 0; i < 9; i++) { const a = i * 0.698, q = 0.2; r.add(tube([along(top + Math.cos(a) * 0.06, 0.12 * Math.sin(a * 2), Math.sin(a) * 0.1), along(top + Math.cos(a) * q, 0.05 * Math.sin(a * 2), Math.sin(a) * q), along(top + 0.06 + Math.cos(a) * 0.29, 0, Math.sin(a) * 0.27)], [0.016, 0.012, 0.002], { seg: 5, steps: 6, squash: 0.5 }), B.main, i % 2 ? trim : { ...trim, c: '#2a9ab8' }); }
   if (tier === 8) for (let i = 0; i < 16; i++) { const a = i * 0.3927, q = i % 2 ? 0.27 : 0.36; r.add(tube([along(top + Math.cos(a) * 0.19, 0, Math.sin(a) * 0.19), along(top + Math.cos(a) * q, 0, Math.sin(a) * q)], [0.018, 0.002], { seg: 4, steps: 2, squash: 0.5 }), B.main, trim); }
+  if (tier === 9) {
+    for (const [q, x, y] of [[0.24, 0.2, 0], [0.3, 1.2, 0.5]]) r.add(new THREE.TorusGeometry(q, 0.008, 6, 34), B.main, { ...trim, at: along(top), rot: [x, y, 0.4] });
+    for (let i = 0; i < 8; i++) { const a = i * 0.785, q = i % 2 ? 0.3 : 0.4; r.add(P.gem, B.main, { c: orb, glow: 1.3, layer: Skin.bone, at: along(top + Math.cos(a) * q, 0, Math.sin(a) * q), rot: [-a, 0, 0], scale: [0.03, 0.045, i % 2 ? 0.13 : 0.22], ...o }); }
+  }
   if (tier === 5 || tier === 8) r.add(new THREE.TorusGeometry(0.2, 0.009, 6, 28), B.main, { ...trim, at: along(top), rot: [0.3, 0.2, 0] });
 }
 
 function bow(r: RigBuilder, tier: number) {
   const t = TIERS[tier - 1], o = { slot: 1 }, X = 0.39, Y = 0.86, Z = 0.04, R = 0.68 + Math.min(6, tier) * 0.03;
   const p = (z: number, y: number, x = 0): V3 => [X + x, Y + y, Z + z], trim = { c: t.trim, metal: 0.92, layer: Skin.plate, ...o };
-  const body = { c: ['#6a4526', '#8a7f68', '#8a4426', '#3c4a74', '#7a1a2c', '#2c5546', '#1c6a8a', '#b06e1c'][tier - 1], metal: tier > 2 ? 0.8 : 0, layer: tier > 2 ? Skin.plate : tier === 2 ? Skin.bone : Skin.leather, ...o };
+  const body = { c: ['#6a4526', '#8a7f68', '#8a4426', '#3c4a74', '#7a1a2c', '#2c5546', '#1c6a8a', '#b06e1c', '#c9cee6'][tier - 1], metal: tier > 2 ? 0.8 : 0, layer: tier > 2 ? Skin.plate : tier === 2 ? Skin.bone : Skin.leather, ...o };
   for (const s of [-1, 1]) {
     r.add(tube([p(0, -0.035), p(s * R * 0.22, -0.085), p(s * R * 0.55, -0.055), p(s * R * 0.85, 0.075), p(s * R, 0.155), p(s * R * 1.06, 0.12)], [0.026, 0.029, 0.023, 0.016, 0.011, 0.007], { seg: 8, steps: 16, squash: 1.35 }), B.off, body);
     for (const k of [0.15, 0.5, 0.94]) r.add(P.ring, B.off, { ...trim, at: p(s * R * k, k < 0.3 ? -0.075 : k < 0.7 ? -0.06 : 0.128), rot: [k > 0.9 ? s * 0.9 : 0, 0, 0], scale: [0.066 - k * 0.032, 0.076 - k * 0.032, 0.1] });
@@ -71,8 +77,9 @@ function bow(r: RigBuilder, tier: number) {
     if (tier > 3) r.add(P.gem, B.off, { c: GEMS[tier - 1], glow: 1, at: p(s * R * 0.55, -0.055), scale: [0.055, 0.05, 0.09], ...o });
   }
   r.add(tube([p(-R, 0.155), p(R, 0.155)], [0.0032, 0.0032], { seg: 4, steps: 1 }), B.off, { c: '#e8e0cc', glow: tier >= 4 ? 0.5 : 0.05, ...o });
-  // The last two bows open like a fin and like the rising sun behind the grip.
-  if (tier > 6) for (let i = 0; i < 9; i++) { const a = (i / 8 - 0.5) * 2.4, l = tier === 8 ? (i % 2 ? 0.16 : 0.24) : 0.21 - Math.abs(i - 4) * 0.012; r.add(tube([p(Math.sin(a) * 0.06, -0.08 - Math.cos(a) * 0.02), p(Math.sin(a) * (0.06 + l), -0.08 - Math.cos(a) * l)], [0.013, 0.002], { seg: 4, steps: 2, squash: 0.5 }), B.off, tier === 7 && i % 2 ? { ...trim, c: '#2a9ab8' } : trim); }
+  // The last bows open like a fin, like the rising sun, and like a comet with its pieces still following.
+  if (tier === 9) for (const s of [-1, 1]) for (let i = 0; i < 5; i++) r.add(P.gem, B.off, { c: GEMS[8], glow: 1.3, layer: Skin.bone, at: p(s * R * (0.24 + i * 0.17), -0.17 - Math.sin(i * 0.9) * 0.04 + i * 0.03), rot: [s * (0.15 + i * 0.16), 0, 0], scale: [0.03, 0.045, 0.16 - i * 0.012], ...o });
+  if (tier > 6 && tier < 9) for (let i = 0; i < 9; i++) { const a = (i / 8 - 0.5) * 2.4, l = tier === 8 ? (i % 2 ? 0.16 : 0.24) : 0.21 - Math.abs(i - 4) * 0.012; r.add(tube([p(Math.sin(a) * 0.06, -0.08 - Math.cos(a) * 0.02), p(Math.sin(a) * (0.06 + l), -0.08 - Math.cos(a) * l)], [0.013, 0.002], { seg: 4, steps: 2, squash: 0.5 }), B.off, tier === 7 && i % 2 ? { ...trim, c: '#2a9ab8' } : trim); }
   r.add(tube([p(-0.1, -0.04), p(0.1, -0.04)], [0.03, 0.033, 0.03], { seg: 8, steps: 4 }), B.off, { c: '#2b1c14', layer: Skin.leather, ...o });
 }
 
@@ -102,7 +109,7 @@ const holder = (r: RigBuilder, bone: B, at: V3, turn: number) => (g: THREE.Buffe
   r.add(g.clone().scale(s[0], s[1], s[2]).rotateZ(tip).translate(x, y, z).rotateY(-turn), bone, { ...m, at });
 };
 
-/** Knights carry a shield on the left forearm: a buckler, a kite, a heater, two that grow horns, a coffin lid, a shell and a sun. */
+/** Knights carry a shield on the left forearm: a buckler, a kite, a heater, two that grow horns, a coffin lid, a shell, a sun and a falling star. */
 function shield(r: RigBuilder, tier: number, turn = 0.5) {
   const t = pal(tier), o = { slot: Part.offhand }, trim = { c: t.trim, metal: 0.92, layer: Skin.plate, ...o };
   const prof: [number, number][] = [
@@ -114,6 +121,7 @@ function shield(r: RigBuilder, tier: number, turn = 0.5) {
     [[-0.56, 0.12], [-0.5, 0.15], [-0.2, 0.2], [0.12, 0.26], [0.24, 0.28], [0.36, 0.2], [0.42, 0.14]],
     [[-0.4, 0.05], [-0.34, 0.1], [-0.2, 0.22], [0, 0.31], [0.2, 0.32], [0.33, 0.22], [0.4, 0.02]],
     [[-0.36, 0.01], [-0.31, 0.16], [-0.18, 0.29], [0, 0.34], [0.18, 0.29], [0.31, 0.16], [0.36, 0.01]],
+    [[-0.62, 0.004], [-0.42, 0.09], [-0.2, 0.15], [-0.02, 0.25], [0.12, 0.33], [0.22, 0.2], [0.46, 0.01]],
   ][tier - 1] as [number, number][];
   const b = board(prof, 0.075 + tier * 0.006), put = holder(r, B.foreL, [0.465, 1.03, 0.03], turn);
   put(b.face, { c: tier === 1 ? '#6a4a2e' : t.main, metal: tier === 1 ? 0.05 : t.metal, layer: tier === 1 ? Skin.leather : Skin.plate, ...o });
@@ -129,6 +137,7 @@ function shield(r: RigBuilder, tier: number, turn = 0.5) {
   // Ribs of a shell, or rays of a sun that reach past the rim.
   if (tier === 7) for (let i = 0; i < 7; i++) { const u = (i / 6 - 0.5) * 1.5; put(tube([front(0, -0.36, 0), front(u * 0.7, -0.05, 0.3), front(u, 0.24, 0.29)], [0.006, 0.014, 0.005], { seg: 5, steps: 8, squash: 0.7 }), trim); }
   if (tier === 8) for (let i = 0; i < 16; i++) { const a = i * 0.3927, q = i % 2 ? 0.42 : 0.5; put(tube([[0.0, Math.sin(a) * 0.33, Math.cos(a) * 0.31], [0.0, Math.sin(a) * q, Math.cos(a) * q * 0.95]], [0.026, 0.002], { seg: 4, steps: 2, squash: 0.45 }), trim); }
+  if (tier === 9) for (const s of [-1, 1]) for (let i = 0; i < 4; i++) put(P.gem, { c: GEMS[8], glow: 1.2, layer: Skin.bone, ...o }, 0.03, 0.27 - i * 0.17, s * (0.33 - i * 0.045), [0.03, 0.19 - i * 0.02, 0.05], 0);
   if (tier > 3 && tier < 7) for (const s of [-1, 1]) for (let i = 0; i < Math.min(3, tier - 2); i++) {
     const y = 0.21 - i * 0.12, w = 0.255 - i * 0.012;
     put(tube([[0, y, s * w], [0.01, y + 0.05, s * (w + 0.07)], [-0.01, y + 0.13 - i * 0.02, s * (w + 0.1)]], [0.022, 0.016, 0.002], { seg: 6, steps: 8, squash: 0.6 }), trim);
@@ -138,7 +147,7 @@ function shield(r: RigBuilder, tier: number, turn = 0.5) {
 /** Warlocks hold a heavy book, bound tighter the more it knows. */
 function tome(r: RigBuilder, tier: number, turn = 0.85) {
   const t = pal(tier), o = { slot: Part.offhand }, k = 1 + Math.min(6, tier) * 0.05, W = 0.215 * k, H = 0.29 * k, D = 0.075 + tier * 0.006;
-  const cover = { c: ['#5a3a26', '#6b6450', '#6e2f22', '#262a58', '#4a0f22', '#16332a', '#0e3a52', '#7a3a12'][tier - 1], layer: Skin.leather, ...o }, trim = { c: tier === 1 ? '#a88a54' : t.trim, metal: 0.92, layer: Skin.plate, ...o };
+  const cover = { c: ['#5a3a26', '#6b6450', '#6e2f22', '#262a58', '#4a0f22', '#16332a', '#0e3a52', '#7a3a12', '#2a2058'][tier - 1], layer: Skin.leather, ...o }, trim = { c: tier === 1 ? '#a88a54' : t.trim, metal: 0.92, layer: Skin.plate, ...o };
   const put = holder(r, B.off, [0.43, 0.8, 0.075], turn);
   put(P.box, { c: '#d8ccaa', layer: Skin.cloth, ...o }, 0, 0, 0.004, [D * 0.72, H * 0.93, W * 0.94]);
   for (const s of [-1, 1]) {
@@ -156,12 +165,12 @@ function tome(r: RigBuilder, tier: number, turn = 0.85) {
 /** Every ranger has arrows. A quiver from the off-hand place replaces the plain one. */
 function quiver(r: RigBuilder, tier: number) {
   const t = pal(tier), o = { slot: tier ? Part.offhand : 0 }, k = 1 + Math.min(6, tier) * 0.055, rot = [0.12, 0, 0.42] as V3;
-  const trim = { c: tier ? t.trim : '#b08c58', metal: 0.85, layer: Skin.plate, ...o }, hide = { c: ['#5b3a22', '#6a4527', '#7a7462', '#5a2a1e', '#2a3458', '#5a1226', '#1f4236', '#14506a', '#9a5e18'][tier], metal: tier > 2 ? 0.55 : 0, layer: tier > 2 ? Skin.plate : Skin.leather, ...o };
+  const trim = { c: tier ? t.trim : '#b08c58', metal: 0.85, layer: Skin.plate, ...o }, hide = { c: ['#5b3a22', '#6a4527', '#7a7462', '#5a2a1e', '#2a3458', '#5a1226', '#1f4236', '#14506a', '#9a5e18', '#c0c4de'][tier], metal: tier > 2 ? 0.55 : 0, layer: tier > 2 ? Skin.plate : Skin.leather, ...o };
   r.add(tube([[-0.02, 1.2, -0.35], [-0.21, 1.64, -0.34]], [0.05 * k, 0.062 * k, 0.066 * k], { seg: 10, steps: 4 }), B.torso, hide);
   for (const q of tier > 1 ? [0.12, 0.5, 0.9] : [0.12, 0.9]) r.add(P.ring, B.torso, { ...trim, at: [mid(-0.02, -0.21, q), mid(1.2, 1.64, q), mid(-0.35, -0.34, q)], rot: [PI / 2 + 0.05, -0.41, 0], scale: [0.125 * k, 0.125 * k, 0.14] });
   if (tier > 2) for (const s of [-1, 1]) for (let i = 0; i < Math.min(4, tier - 2); i++) r.add(tube([[-0.19 + s * 0.055, 1.58 - i * 0.07, -0.335], [-0.2 + s * 0.12, 1.65 - i * 0.07, -0.365], [-0.23 + s * 0.15, 1.75 - i * 0.075, -0.385]], [0.018, 0.013, 0.002], { seg: 5, steps: 6, squash: 0.5 }), B.torso, trim);
   if (tier > 2) r.add(P.gem, B.torso, { c: GEMS[tier - 1], glow: 1, at: [-0.115, 1.42, -0.416], scale: [0.05, 0.08, 0.03], ...o });
-  const feather = ['#e4dcc8', '#e4dcc8', '#f0e8d0', '#ff9a4a', '#8fc8ff', '#ff6a8a', '#7affb8', '#8af0ff', '#ffdc7a'][tier], dark = ['#a8382c', '#7a8a3a', '#8a7f68', '#5a1a10', '#2a3a78', '#4a0a1a', '#0e3a2a', '#0e4a66', '#8a3a10'][tier];
+  const feather = ['#e4dcc8', '#e4dcc8', '#f0e8d0', '#ff9a4a', '#8fc8ff', '#ff6a8a', '#7affb8', '#8af0ff', '#ffdc7a', '#d0b4ff'][tier], dark = ['#a8382c', '#7a8a3a', '#8a7f68', '#5a1a10', '#2a3a78', '#4a0a1a', '#0e3a2a', '#0e4a66', '#8a3a10', '#3a2a7a'][tier];
   for (let i = 0; i < 7 + Math.max(0, Math.min(5, tier) - 1); i++) {
     const x = Math.cos(i * 2.4) * 0.011 * i ** 0.6 * 2, z = Math.sin(i * 2.4) * 0.011 * i ** 0.6 * 2;
     r.add(P.cyl, B.torso, { c: '#a88a5c', at: [-0.235 + x, 1.7, -0.343 + z], rot, scale: [0.009, 0.16, 0.009], ...o });
@@ -232,14 +241,14 @@ function knight(r: RigBuilder, a: Appearance) {
   greathelm(r, h, hm, k);
 }
 
-const glowOf = (tier: number) => ['#ffb45a', '#8dffb4', '#ff7a3a', '#a58bff', '#ff5a98', '#4dffa8', '#5ae0ff', '#ffcf5a'][Math.max(0, tier - 1)];
-const ROBES = ['#4a3f5c', '#6b6450', '#6e2f22', '#2a2f62', '#54142a', '#1d4a3a', '#134e6c', '#7c2616'];
+const glowOf = (tier: number) => ['#ffb45a', '#8dffb4', '#ff7a3a', '#a58bff', '#ff5a98', '#4dffa8', '#5ae0ff', '#ffcf5a', '#c49aff'][Math.max(0, tier - 1)];
+const ROBES = ['#4a3f5c', '#6b6450', '#6e2f22', '#2a2f62', '#54142a', '#1d4a3a', '#134e6c', '#7c2616', '#4a3c8c'];
 function warlock(r: RigBuilder, a: Appearance, o: { hat?: boolean } = {}) {
   const at = Math.max(1, tierOf(a, 'armor')), pt = Math.max(1, tierOf(a, 'pants')), gt = tierOf(a, 'gloves'), bt = tierOf(a, 'boots'), t = TIERS[at - 1], cloth = ROBES[at - 1], s = { slot: Part.armor };
   const low = ROBES[pt - 1], sp = { slot: Part.pants }, edge = { c: pt === 1 ? '#a88a54' : TIERS[pt - 1].trim, metal: 0.88, layer: Skin.plate, ...sp };
   const robe: ClayOpts = { c: cloth, layer: Skin.cloth, ...s }, trim = { c: at === 1 ? '#a88a54' : t.trim, metal: 0.88, layer: Skin.plate, ...s }, skin: ClayOpts = { c: FLESH, layer: Skin.flesh };
   const boot: ClayOpts = bt >= 2 ? { c: pal(bt).main, metal: pal(bt).metal, layer: Skin.plate, slot: Part.boots } : { c: '#2a1f18', layer: Skin.leather, slot: bt ? Part.boots : 0 };
-  const glove: ClayOpts = gt ? { c: ['#3a2a20', '#4a4436', '#4a2018', '#1f2448', '#3c0e20', '#14302a', '#0e3446', '#6a3412'][gt - 1], layer: Skin.leather, slot: Part.gloves } : skin;
+  const glove: ClayOpts = gt ? { c: ['#3a2a20', '#4a4436', '#4a2018', '#1f2448', '#3c0e20', '#14302a', '#0e3446', '#6a3412', '#2a2150'][gt - 1], layer: Skin.leather, slot: Part.gloves } : skin;
   human(r, { torso: robe, arm: robe, fore: gt ? glove : skin, hand: glove, leg: { c: '#2c2622' }, shin: boot, foot: boot, bulk: 0.98, waist: 0.96 });
   const inner = new THREE.Color(low).multiplyScalar(0.45).getHex();
   // Under-robe, then a darker over-robe that opens at the front.
@@ -290,7 +299,7 @@ function warlock(r: RigBuilder, a: Appearance, o: { hat?: boolean } = {}) {
   else if (h >= 4) for (const q of [-1, 1]) for (let i = 0; i < h - 2; i++) r.add(tube([[q * (0.045 + i * 0.035), 1.89 - i * 0.022, 0.11 - i * 0.02], [q * (0.062 + i * 0.05), 1.97 - i * 0.02, 0.09 - i * 0.04], [q * (0.06 + i * 0.066), 2.05 - i * 0.035 + (h - 4) * 0.03, 0.04 - i * 0.055]], [0.013, 0.01, 0.002], { seg: 6 }), B.head, brow);
 }
 
-const LEAF = ['#4d5a34', '#5f6c46', '#7c472a', '#2f5168', '#6a2240', '#2b5a44', '#19607e', '#8f3218'];
+const LEAF = ['#4d5a34', '#5f6c46', '#7c472a', '#2f5168', '#6a2240', '#2b5a44', '#19607e', '#8f3218', '#453a86'];
 function ranger(r: RigBuilder, a: Appearance) {
   const at = Math.max(1, tierOf(a, 'armor')), pt = Math.max(1, tierOf(a, 'pants')), gt = tierOf(a, 'gloves'), bt = tierOf(a, 'boots'), t = TIERS[at - 1], leaf = LEAF[at - 1], hard = at >= 2;
   const made = (tier: number, slot: Part): Look => (tier >= 2 ? suit(tier, slot) : { c: '#7a5636', trim: '#b08c58', metal: 0, layer: Skin.leather, slot });
@@ -329,7 +338,7 @@ function ranger(r: RigBuilder, a: Appearance) {
   if (h === 4 || h === 5) { r.pair(tube([[0.112, 1.8, -0.02], [0.17, 1.84, -0.08], [0.2, 1.91, -0.18]], [0.022, 0.02, 0.002], { seg: 6, squash: 0.35 }), B.head, brow); r.add(P.gem, B.head, { c: h === 5 ? '#ff6a92' : '#8ae0ff', glow: 1, slot: 2, at: [0, 1.848, 0.112], scale: [0.026, 0.05, 0.022] }); }
 }
 
-const RIFT = '#12b89a', COATS = ['#3f4a48', '#37474a', '#5c5d50', '#4a2723', '#1f2f4c', '#321326', '#15291f', '#123447', '#6a2c14'];
+const RIFT = '#12b89a', COATS = ['#3f4a48', '#37474a', '#5c5d50', '#4a2723', '#1f2f4c', '#321326', '#15291f', '#123447', '#6a2c14', '#2a2158'];
 /** A jagged line of light, as if the skin or steel had cracked and something shone through. */
 const crack = (r: RigBuilder, bone: B, pts: V3[], w: number) => r.add(tube(pts, [w * 0.25, w, w * 0.7, w, w * 0.15], { seg: 5, steps: pts.length * 2, squash: 0.5 }), bone, { c: RIFT, glow: 0.75, layer: Skin.bone });
 /** Plate on the shield side, a long split coat on the other, and no helmet to hide the mark. */
@@ -382,9 +391,9 @@ function riftblade(r: RigBuilder, a: Appearance) {
 function raised(r: RigBuilder, cls: ClassId, a: Appearance) {
   const at = tierOf(a, 'armor'), i = Math.max(0, at - 1);
   if (cls === 'knight') {
-    const gold = { c: '#d3a04a', metal: 0.95, layer: Skin.plate }, fur = new Clay(0.021, { c: ['#5a4634', '#4a3c30', '#6b6358', '#3b2620', '#332824', '#2c2c26', '#4a5a62', '#6a4a2a'][i], layer: Skin.hair, k: 0.03 });
+    const gold = { c: '#d3a04a', metal: 0.95, layer: Skin.plate }, fur = new Clay(0.021, { c: ['#5a4634', '#4a3c30', '#6b6358', '#3b2620', '#332824', '#2c2c26', '#4a5a62', '#6a4a2a', '#5a5a78'][i], layer: Skin.hair, k: 0.03 });
     // A war cloak under a mantle of fur, held by two gold clasps and a chain.
-    cape(r, ['#5a2422', '#64231f', '#6d1f1c', '#631417', '#7a1020', '#1c4434', '#12506c', '#8a1c10'][i], { w0: 0.56, w1: 1.04, len: 1.38, trim: gold.c, y: 1.52 });
+    cape(r, ['#5a2422', '#64231f', '#6d1f1c', '#631417', '#7a1020', '#1c4434', '#12506c', '#8a1c10', '#33266e'][i], { w0: 0.56, w1: 1.04, len: 1.38, trim: gold.c, y: 1.52 });
     for (let k = 0; k < 17; k++) {
       const q = 0.62 + (k / 16) * (2 * PI - 1.24), sn = Math.sin(q), cs = Math.cos(q), l = 0.06 + 0.035 * Math.abs(Math.sin(k * 5.3));
       fur.limb(B.torso, [sn * 0.13, 1.555, cs * 0.1 - 0.015], [sn * 0.235, 1.525, cs * 0.165 - 0.02], 0.04, 0.048).limb(B.torso, [sn * 0.235, 1.525, cs * 0.165 - 0.02], [sn * 0.285, 1.49 - l, cs * 0.2 - 0.025], 0.042, 0.011);
@@ -397,7 +406,7 @@ function raised(r: RigBuilder, cls: ClassId, a: Appearance) {
     for (let k = 0; k < 13; k++) { const x = -0.105 + k * 0.0175, sag = 1 - (x / 0.115) ** 2; r.add(new THREE.TorusGeometry(0.0125, 0.0042, 5, 10), B.torso, { ...gold, at: [x, 1.482 - sag * 0.062, 0.166 + sag * 0.022], rot: [k % 2 ? PI / 2.3 : 0.1, 0, -Math.atan(x * 9)] }); }
   } else if (cls === 'warlock') {
     const gold = { c: '#d9b45e', metal: 0.95, layer: Skin.plate }, glow = { c: '#2f62f0', glow: 0.8, layer: Skin.bone }, C: V3 = [0, 1.72, -0.29];
-    cape(r, ['#22264a', '#2b3258', '#3a1e3c', '#161b46', '#33102c', '#10291f', '#0c2f46', '#5a2010'][i], { w0: 0.5, w1: 1.0, len: 1.4, trim: gold.c });
+    cape(r, ['#22264a', '#2b3258', '#3a1e3c', '#161b46', '#33102c', '#10291f', '#0c2f46', '#5a2010', '#2c2160'][i], { w0: 0.5, w1: 1.0, len: 1.4, trim: gold.c });
     // An orrery stands behind the head: rings of gold, and the stars that ride on them.
     r.add(new THREE.TorusGeometry(0.35, 0.011, 7, 56), B.torso, { ...gold, at: C }).add(new THREE.TorusGeometry(0.315, 0.005, 5, 56), B.torso, { ...glow, at: C });
     r.add(new THREE.TorusGeometry(0.27, 0.007, 6, 48), B.torso, { ...gold, at: C, rot: [0.95, 0.35, 0] }).add(new THREE.TorusGeometry(0.235, 0.006, 6, 48), B.torso, { ...gold, at: C, rot: [-0.8, 0.6, 0] });
@@ -408,7 +417,7 @@ function raised(r: RigBuilder, cls: ClassId, a: Appearance) {
     for (let k = 0; k < 4; k++) r.add(P.gem, B.torso, { ...(k % 2 ? gold : glow), at: [0, 1.475, 0.15], rot: [-0.25, 0, (k * PI) / 4], scale: [0.016, k % 2 ? 0.075 : 0.115, 0.012] });
   } else if (cls === 'ranger') {
     const silver = { c: '#cfd8e8', metal: 0.95, layer: Skin.plate }, light = { c: '#5aa8e8', glow: 0.7, layer: Skin.bone };
-    cape(r, ['#2c4a4c', '#3a5458', '#4a2f2c', '#1f3a5c', '#432040', '#1c4034', '#144a62', '#7a3414'][i], { w0: 0.48, w1: 0.96, len: 1.34, z: -0.2, trim: silver.c });
+    cape(r, ['#2c4a4c', '#3a5458', '#4a2f2c', '#1f3a5c', '#432040', '#1c4034', '#144a62', '#7a3414', '#352a72'][i], { w0: 0.48, w1: 0.96, len: 1.34, z: -0.2, trim: silver.c });
     // The new moon rides behind the shoulders, horns up.
     const moon = (d: number, w: number, z: number) => tube(Array.from({ length: 15 }, (_, k): V3 => { const q = PI * 1.5 + ((k / 14) * 2 - 1) * 2.25; return [Math.cos(q) * d, 1.76 + Math.sin(q) * d, z]; }), [0.002, w * 0.6, w, w * 0.6, 0.002], { seg: 8, steps: 42 });
     r.add(moon(0.36, 0.046, -0.29), B.torso, silver).add(moon(0.306, 0.013, -0.285), B.torso, light);
@@ -596,18 +605,22 @@ export function npcGeometry(id: string) {
   if (!g) {
     const r = new RigBuilder();
 
-    if (id === 'forge') {
-      const skin: ClayOpts = { c: '#b08468', layer: Skin.flesh }, hide: ClayOpts = { c: '#33241a', layer: Skin.leather }, apron: Look = { c: '#5a3a24', layer: Skin.leather };
-      human(r, { torso: skin, arm: skin, fore: skin, hand: { c: '#4a3322', layer: Skin.leather }, leg: { c: '#4a3b2e' }, shin: hide, foot: hide, bulk: 1.24, waist: 1.18 });
+    if (id === 'forge' || id === 'rootwright') {
+      // Two smiths: one built like his own anvil, and one who learned the trade from tree roots.
+      const root = id === 'rootwright', skin: ClayOpts = { c: root ? '#c49a78' : '#b08468', layer: Skin.flesh }, hide: ClayOpts = { c: '#33241a', layer: Skin.leather }, apron: Look = { c: root ? '#3c5030' : '#5a3a24', layer: Skin.leather }, sleeve: ClayOpts = root ? { c: '#8a7a58', layer: Skin.cloth } : skin;
+      human(r, { torso: sleeve, arm: sleeve, fore: skin, hand: { c: '#4a3322', layer: Skin.leather }, leg: { c: root ? '#5a5138' : '#4a3b2e' }, shin: hide, foot: hide, bulk: root ? 1.02 : 1.24, waist: root ? 1 : 1.18 });
       shell(r, B.torso, [[1.02, 0.186, 0.158], [1.2, 0.2, 0.172, 0.004], [1.34, 0.19, 0.182, 0.006], [1.45, 0.13, 0.15, 0.012]], -1.25, 1.25, apron, { inner: true, rim: 0.007, seg: 14 });
       shell(r, B.skirt, [[0.48, 0.225, 0.215, 0.02], [0.75, 0.215, 0.2, 0.01], [1.03, 0.186, 0.16]], -1.25, 1.25, { ...apron, skin: robeSkin }, { inner: true, seg: 14 });
       for (const s of [-1, 1]) r.add(tube([[s * 0.1, 1.44, 0.155], [s * 0.125, 1.54, 0.06], [s * 0.1, 1.5, -0.12], [-s * 0.02, 1.3, -0.165]], [0.016], { seg: 6, steps: 14, squash: 0.4 }), B.torso, apron as PartOpts);
       belt(r, 0.192, 0.166, '#a8925c', 1.03);
       shell(r, B.foreL, [[0.93, 0.05, 0.052, 0.008, 0.39], [1.06, 0.064, 0.067, 0.004, 0.38]], -PI, PI, { c: '#4a3322', layer: Skin.leather, trim: '#8a7a62' }, { seg: 12, sub: 1 }, true);
-      head(r, { skin: '#b08468', hair: '#8a3a1c', beard: 0.15 });
+      head(r, root ? { skin: '#c49a78', hair: '#b8642a' } : { skin: '#b08468', hair: '#8a3a1c', beard: 0.15 });
+      if (root) { for (const s of [-1, 1]) r.add(tube([[s * 0.07, 1.86, -0.08], [s * 0.13, 1.72, -0.06], [s * 0.12, 1.52, 0.06], [s * 0.1, 1.34, 0.17]], [0.03, 0.034, 0.03, 0.012], { seg: 7, steps: 12 }), B.torso, { c: '#a85a26', layer: Skin.leather }); r.add(tube([[-0.11, 1.8, 0.05], [0, 1.85, 0.115], [0.11, 1.8, 0.05]], [0.012, 0.018, 0.012], { seg: 6, steps: 10 }), B.head, { c: '#6a8a3a', layer: Skin.leather }); }
       r.add(tube([along(-0.16), along(0.5)], [0.02, 0.022], { seg: 8, steps: 3 }), B.main, { c: '#6a4a30', layer: Skin.leather });
       r.add(P.box, B.main, { c: '#a4a8b2', metal: 0.92, layer: Skin.plate, at: along(0.52), scale: [0.12, 0.27, 0.12] }); for (const s of [-1, 1]) r.add(P.box, B.main, { c: '#c4c8d2', metal: 0.92, layer: Skin.plate, at: along(0.52, 0, s * 0.13), scale: [0.135, 0.05, 0.135] });
     } else if (id === 'shop') warlock(r, outfit(2), { hat: true });
+    else if (id === 'alder') ranger(r, outfit(3, { helmet: null, weapon: null }));
+    else if (id === 'greywarden') knight(r, outfit(6, { helmet: [3, 0], weapon: [5, 0] }));
     else if (id === 'oath') sister(r);
     else knight(r, outfit(4, { helmet: [4, 0] }));
     cache.set(key, (g = r.build()));

@@ -15,7 +15,7 @@ interface Opts {
 }
 
 /** Texture repeats per metre, chosen so that bricks, boards and slates come out life-sized. */
-const DENSITY: Record<SetId, number> = { cobble: 0.22, flag: 0.24, brick: 0.44, roof: 0.4, wood: 1, plaster: 0.34, bark: 0.6, rock: 0.4, ash: 0.25, turf: 0.25, snow: 0.2, slush: 0.24, dirt: 0.25, crimson: 0.24, crypt: 0.3, silt: 0.25, mosaic: 0.25, sand: 0.25, sandstone: 0.4, causeway: 0.25, iron: 0.9, cloth: 1.1, glow: 1 };
+const DENSITY: Record<SetId, number> = { cobble: 0.22, flag: 0.24, brick: 0.44, roof: 0.4, wood: 1, plaster: 0.34, bark: 0.6, rock: 0.4, ash: 0.25, turf: 0.25, snow: 0.2, slush: 0.24, dirt: 0.25, crimson: 0.24, crypt: 0.3, silt: 0.25, mosaic: 0.25, sand: 0.25, sandstone: 0.4, marble: 0.28, causeway: 0.25, iron: 0.9, cloth: 1.1, glow: 1 };
 
 /**
  * A box whose edges are cut at 45 degrees. Corner normals follow the flat faces, so the cut

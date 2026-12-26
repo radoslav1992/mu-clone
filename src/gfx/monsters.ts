@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { finned, hound, hydra, naga, spider, sunlord, worm, wraith } from './beasts';
+import { brute, drake, fiend, harpy, magus, poacher, roc, thornling, treant } from './wilds';
 import { boulder } from './nature';
 import { greatsword } from './models';
 import { BELT, PI, along, belt, cape, cuisses, greathelm, greaves, head, human, lathe, mid, pauldrons, robeSkin, sabatons, shell, smooth, vambraces, type Look } from './parts';
+import { leaf } from './wilds';
 import { B, P, RigBuilder, type PartOpts } from './rig';
 import { Clay, blade, drape, skirt, tube, type ClayOpts, type V3 } from './sculpt';
 import { Skin } from './surfaces';
@@ -113,7 +115,7 @@ function goblin(r: RigBuilder, skin: number) {
 }
 
 function darkKnight(r: RigBuilder, skin: number) {
-  const m: Look = { c: ['#3c4354', '#5a1c28', '#54788f', '#2f4a3a', '#a8701e'][skin], trim: ['#8c9ab8', '#d8953f', '#d4eefb', '#c9a04a', '#ffe2a0'][skin], metal: 0.92, layer: Skin.plate }, eye = ['#ff2f2a', '#ffae2a', '#7fe8ff', '#7aff9a', '#ffd040'][skin], cloth = ['#231b30', '#54121a', '#1c3246', '#1a2620', '#7a2216'][skin];
+  const m: Look = { c: ['#3c4354', '#5a1c28', '#54788f', '#2f4a3a', '#a8701e', '#4e4440', '#2c2e58'][skin], trim: ['#8c9ab8', '#d8953f', '#d4eefb', '#c9a04a', '#ffe2a0', '#a8673c', '#d0c0ff'][skin], metal: 0.92, layer: Skin.plate }, eye = ['#ff2f2a', '#ffae2a', '#7fe8ff', '#7aff9a', '#ffd040', '#ff6a2a', '#c8a8ff'][skin], cloth = ['#231b30', '#54121a', '#1c3246', '#1a2620', '#7a2216', '#2c1a16', '#1c1840'][skin];
   const mail: ClayOpts = { c: '#3c3c44', layer: Skin.mail, metal: 0.8 }, steel: ClayOpts = { c: m.c as string, metal: 0.92, layer: Skin.plate }, spike = { ...m, c: m.trim!, trim: undefined };
   human(r, { torso: mail, arm: mail, fore: steel, hand: steel, leg: mail, shin: steel, foot: steel, bulk: 1.24, waist: 1.1 });
   shell(r, B.torso, [[1.08, 0.18, 0.142], [1.17, 0.182, 0.146], [1.3, 0.232, 0.184, 0.008], [1.42, 0.252, 0.19, 0.008], [1.5, 0.215, 0.155], [1.55, 0.135, 0.11]], -PI, PI, m, { keel: 0.11, box: 2.3, seg: 24 });
@@ -129,12 +131,23 @@ function darkKnight(r: RigBuilder, skin: number) {
   r.pair(tube([[0.147, 0.55, 0.1], [0.147, 0.6, 0.165], [0.147, 0.69, 0.19]], [0.03, 0.02, 0.002], { seg: 6 }), B.shinL, spike);
   r.pair(tube([[0.42, 1.17, -0.05], [0.47, 1.2, -0.13], [0.48, 1.27, -0.2]], [0.03, 0.02, 0.002], { seg: 6 }), B.foreL, spike);
   // Horned great helm with burning eyes.
-  greathelm(r, skin === 3 ? 6 : skin === 4 ? 8 : 2, m, { trim: m.trim! });
+  greathelm(r, [2, 2, 2, 6, 8, 4, 9][skin], m, { trim: m.trim! });
   r.pair(P.ball, B.head, { c: eye, glow: 2.2, at: [0.04, 1.768, 0.1], scale: [0.042, 0.017, 0.02] });
   if (skin < 3) r.pair(tube([[0.09, 1.86, 0.0], [0.2, 1.9, 0.0], [0.275, 2.0, 0.02], [0.255, 2.16, 0.05], [0.2, 2.26, 0.05]], [0.042, 0.038, 0.029, 0.015, 0.002], { seg: 9, steps: 16 }), B.head, { c: ['#8a8478', '#d8b070', '#bfe4f4'][skin], glow: skin === 2 ? 0.12 : 0, layer: Skin.bone });
   cape(r, cloth, { w0: 0.6, w1: 1.02, len: 1.36, y: 1.55, z: -0.25, tatter: 0.25 });
   r.add(drape(0.24, 0.28, 0.62, -0.03, { folds: 2, cols: 9, wrap: 0, tatter: 0.2 }), B.skirt, { c: cloth, at: [0, 1.0, 0.195] });
-  greatsword(r, [4, 5, 4, 6, 8][skin]);
+  greatsword(r, [4, 5, 4, 6, 8, 3, 9][skin]);
+  if (skin === 5) {
+    // Nobody unlocked him. He walks as far as the chain lets him, and it lets him further every year.
+    const link = { c: '#7a6a5e', metal: 0.88, layer: Skin.plate }, run = (bone: B, a: V3, b: V3, sag: number, n: number, out = 0) => { for (let i = 0; i <= n; i++) { const t = i / n; r.add(new THREE.TorusGeometry(0.03, 0.0095, 4, 8), bone, { ...link, at: [mid(a[0], b[0], t), mid(a[1], b[1], t) - Math.sin(t * PI) * sag, mid(a[2], b[2], t) + Math.sin(t * PI) * out], rot: [i % 2 ? PI / 2 : 0, 0.3, 0.7] }); } };
+    run(B.torso, [-0.27, 1.52, 0.13], [0.2, 1.1, 0.17], 0, 14, 0.09); run(B.torso, [0.27, 1.52, 0.13], [-0.2, 1.1, 0.17], 0, 14, 0.09); run(B.foreL, [0.45, 0.98, 0], [0.48, 0.5, 0.04], 0, 10); run(B.hips, [-0.2, 1.02, 0.12], [0.2, 1.02, 0.12], 0.13, 10, 0.1);
+    r.pair(new THREE.TorusGeometry(0.085, 0.024, 7, 20).rotateX(PI / 2), B.shinL, { ...link, at: [0.152, 0.2, -0.012] }); r.add(P.ball, B.torso, { ...link, c: '#3e3632', at: [0, 1.12, -0.24], scale: [0.2, 0.22, 0.12] });
+  }
+  if (skin === 6) {
+    // Night sky for a breastplate, and the piece of star that brought him down.
+    for (let i = 0; i < 14; i++) { const a = (i / 14) * 5 - 2.5, y = 1.18 + ((i * 7) % 5) * 0.065; r.add(P.gem, B.torso, { c: eye, glow: 1.6, layer: Skin.bone, at: [Math.sin(a * 0.42) * 0.22, y, 0.165 + Math.cos(a * 0.42) * 0.035], scale: 0.016 + (i % 3) * 0.006 }); }
+    for (let i = 0; i < 5; i++) { const a = (i / 4 - 0.5) * 2.3, l = 0.5 - Math.abs(i - 2) * 0.08; r.add(tube([[Math.sin(a) * 0.1, 1.5, -0.24], [Math.sin(a) * (0.12 + l * 0.6), 1.5 + Math.cos(a) * l * 0.7, -0.3], [Math.sin(a) * (0.1 + l), 1.52 + Math.cos(a) * l * 1.25, -0.27]], [0.03, 0.022, 0.002], { seg: 6, steps: 9 }), B.torso, { c: m.trim!, metal: 0.92, layer: Skin.plate }); r.add(P.gem, B.torso, { c: eye, glow: 1.5, layer: Skin.bone, at: [Math.sin(a) * (0.12 + l * 0.6), 1.5 + Math.cos(a) * l * 0.7, -0.275], scale: [0.04, 0.07, 0.03] }); }
+  }
 }
 
 function boss(r: RigBuilder, skin: number) {
@@ -232,7 +245,7 @@ function mane(r: RigBuilder, skin: number) {
 /** Field stones and old ice, held together by something that hates being woken. Others are grown from coral or cast in bronze. */
 function golem(r: RigBuilder, skin: number) {
   const bronze = skin === 3, layer = bronze ? Skin.plate : Skin.bone, metal = bronze ? 0.9 : 0;
-  const rock = { c: ['#8d949a', '#5a5f70', '#77564e', '#8a6026'][skin], layer, metal }, dark = { c: ['#666e76', '#3d4152', '#4a5a5c', '#4a3a24'][skin], layer, metal }, ice = { c: ['#5cb0dc', '#6a5cc8', '#e08a72', '#e8bc5a'][skin], glow: [0.16, 0.3, 0.05, 0][skin], layer, metal }, core = ['#2ab4f0', '#8a3cff', '#2ae8d8', '#ffa62a'][skin];
+  const rock = { c: ['#8d949a', '#5a5f70', '#77564e', '#8a6026', '#7c7f6e'][skin], layer, metal }, dark = { c: ['#666e76', '#3d4152', '#4a5a5c', '#4a3a24', '#565a4a'][skin], layer, metal }, ice = { c: ['#5cb0dc', '#6a5cc8', '#e08a72', '#e8bc5a', '#9ae05a'][skin], glow: [0.16, 0.3, 0.05, 0, 0.1][skin], layer, metal }, core = ['#2ab4f0', '#8a3cff', '#2ae8d8', '#ffa62a', '#a8ff3a'][skin];
   const stone = (bone: B, seed: number, at: V3, scale: V3, rot: V3 = [0, 0, 0], o = rock) => r.add(boulder(seed, 3, 1), bone, { ...o, at, scale, rot });
   const both = (bone: B, seed: number, at: V3, scale: V3, rot: V3 = [0, 0, 0], o = rock) => r.pair(boulder(seed, 3, 1), bone, { ...o, at, scale, rot });
   const shard = (bone: B, at: V3, len: number, w: number, rot: V3, pair = false) => { const g = new THREE.CylinderGeometry(0.5, 0.62, 0.7, 5).translate(0, 0.35, 0), t = new THREE.ConeGeometry(0.5, 0.3, 5).translate(0, 0.85, 0), o = { ...ice, at, rot, scale: [w, len, w] as V3 }; if (pair) r.pair([g, t], bone, o); else r.add([g, t], bone, o); };
@@ -257,6 +270,16 @@ function golem(r: RigBuilder, skin: number) {
     branch(B.armL, [0.42, 1.6, -0.02], [0.3, 0.9, 0], 0.32, 0.034, '#e8806a', 2, true); branch(B.torso, [0.09, 1.6, -0.16], [0.1, 0.9, -0.4], 0.36, 0.036, '#d8605a', 2, true); branch(B.torso, [0, 1.62, -0.14], [0, 0.95, -0.3], 0.44, 0.04, '#e8a070', 2, false);
     branch(B.head, [0.05, 1.85, 0.05], [0.35, 0.85, -0.1], 0.22, 0.02, '#e8806a', 1, true); branch(B.foreL, [0.54, 1.06, 0], [0.8, 0.5, -0.3], 0.17, 0.022, '#d8605a', 1, true);
     for (const [x, y, z, s] of [[0.3, 1.4, 0.2, 0.1], [0.05, 1.12, 0.17, 0.08], [0.2, 1.24, 0.19, 0.07]] as const) r.pair(lathe([[0.5, 0], [0.46, 0.2], [0.2, 0.75], [0, 0.8]], 9), B.torso, { c: '#cdbfa8', layer: Skin.bone, at: [x, y, z], rot: [1.2, 0, 0.3], scale: s });
+    return;
+  }
+  if (skin === 4) {
+    // Moss on everything that faces up, ivy on everything that does not, and one small birch that has not noticed.
+    const moss = (bone: B, at: V3, s: V3, i: number, pair = false) => r[pair ? 'pair' : 'add'](boulder(71 + i, 3, 0.8), bone, { c: ['#6d8040', '#86984e', '#55702f'][i % 3], layer: Skin.hair, at, scale: s, rot: [0, i, 0] });
+    moss(B.armL, [0.42, 1.62, -0.01], [0.19, 0.09, 0.18], 0, true); moss(B.torso, [0.16, 1.63, -0.08], [0.2, 0.1, 0.18], 1, true); moss(B.torso, [0, 1.55, -0.2], [0.27, 0.14, 0.11], 2); moss(B.head, [0, 1.87, 0.05], [0.14, 0.06, 0.13], 0); moss(B.foreL, [0.46, 1.17, 0], [0.13, 0.06, 0.13], 1, true); moss(B.shinL, [0.18, 0.55, 0], [0.12, 0.05, 0.12], 2, true); moss(B.legL, [0.18, 0.86, 0.08], [0.09, 0.06, 0.08], 0, true);
+    for (let i = 0; i < 46; i++) { const a = i * 2.4, d = 0.05 * Math.sqrt(i), x = Math.cos(a) * d * 1.5, z = -0.1 + Math.sin(a) * d * 0.7; r.add(tube([[x, 1.63 - x * x * 0.35, z], [x * 1.1, 1.74 + (i % 4) * 0.025 - x * x * 0.4, z * 1.2]], [0.009, 0.001], { seg: 3, steps: 1 }), B.torso, { c: i % 3 ? '#8aa04a' : '#b0b86a', layer: Skin.hair }); }
+    r.add(tube([[-0.17, 1.6, -0.12], [-0.2, 1.86, -0.14], [-0.16, 2.12, -0.13]], [0.024, 0.017, 0.006], { seg: 6, steps: 8 }), B.torso, { c: '#d8d4c4', layer: Skin.bone }); for (let i = 0; i < 30; i++) { const a = i * 2.4, y = 1.95 + (i / 30) * 0.32, d = 0.15 * Math.sin((i / 30) * 2.6 + 0.4); r.add(leaf(0.1, 0.07, 0.2), B.torso, { c: ['#8ab04a', '#a8c45a', '#6a9038'][i % 3], layer: Skin.leather, at: [-0.17 + Math.cos(a) * d, y, -0.13 + Math.sin(a) * d], rot: [0.9, -a, 0.8] }); }
+    for (const [a, b, bone] of [[[0.3, 1.52, 0.16], [0.2, 1.1, 0.19], B.torso], [[-0.28, 1.56, 0.14], [-0.05, 1.2, 0.24], B.torso]] as [V3, V3, B][]) { r.add(tube([a, [mid(a[0], b[0], 0.4) + 0.05, mid(a[1], b[1], 0.5), mid(a[2], b[2], 0.5) + 0.05], b], [0.013, 0.012, 0.004], { seg: 5, steps: 8 }), bone, { c: '#5a4a30', layer: Skin.bone }); for (let i = 0; i < 9; i++) { const t = i / 8; r.add(leaf(0.085, 0.07, 0.2), bone, { c: i % 2 ? '#5f8a3a' : '#7a9a44', layer: Skin.leather, at: [mid(a[0], b[0], t) + (i % 2 ? 0.04 : -0.03), mid(a[1], b[1], t), mid(a[2], b[2], t) + 0.055], rot: [0.5, 0, i % 2 ? -1 : 1] }); } }
+    for (const [x, y, z, s] of [[0.5, 1.6, 0.09, 0.09], [0.56, 1.53, 0.02, 0.07]] as const) r.add(P.dome, B.armL, { c: '#c86a2e', layer: Skin.leather, at: [x, y, z], rot: [0.4, 0, -0.5], scale: [s, s * 0.7, s] });
     return;
   }
   if (skin === 3) {
@@ -306,7 +329,7 @@ export function mobGeometry(model: string, skin: number) {
   let g = cache.get(key);
   if (!g) {
     const r = new RigBuilder();
-    ({ skeleton, goblin, darkknight: darkKnight, boss, mane, golem, queen, spider, wraith, finned, naga, hydra, hound, worm, sunlord })[model as 'skeleton'](r, skin);
+    ({ skeleton, goblin, darkknight: darkKnight, boss, mane, golem, queen, spider, wraith, finned, naga, hydra, hound, worm, sunlord, thornling, poacher, treant, magus, brute, fiend, harpy, drake, roc })[model as 'skeleton'](r, skin);
     cache.set(key, (g = r.build()));
   }
   return g;

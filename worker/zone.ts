@@ -6,7 +6,7 @@ import { sizeOf } from '../shared/bag';
 import { expFactor, expToNext, mitigate, spireLevel, toughness } from '../shared/formulas';
 import type { ClientMsg, GameEvent, ServerMsg, Spawn, SpireView, Update } from '../shared/protocol';
 import {
-  LOOT_RADIUS, PET_LOOT_RADIUS, PORTAL_RADIUS, SPIRE_WAVES, ZONES, entryLevel, isZone, resolve, sees, spireWindow, step, type Vec, type Zone, type ZoneId,
+  LOOT_RADIUS, PET_LOOT_RADIUS, PORTAL_RADIUS, SPIRE_WAVES, ZONES, entryLevel, floorOf, isTown, isZone, needs, resolve, sameFloor, sees, spireWindow, step, type Portal, type Vec, type Zone, type ZoneId,
 } from '../shared/world';
 import { PARTY_BONUS } from '../shared/social';
 import { SKILLS } from '../shared/skills';
@@ -407,8 +407,9 @@ export class ZoneRoom extends DurableObject<Env> {
   }
 
   private portal(h: Hero, to: ZoneId, now: number) {
-    const p = this.zone.portals.find((q) => q.to === to);
+    const p = this.zone.portals.filter((q) => q.to === to).sort((a, b) => dist(h, a) - dist(h, b))[0];
     if (!p || h.leaving || (this.zone.id !== 'spire' && dist(h, p) > PORTAL_RADIUS + 1.5)) return;
+    if (p.land) return this.climb(h, p);
     if (to === 'spire') {
       const { periodMs, openMs } = spireTiming(this.env);
       if (!spireWindow(now, periodMs, openMs).open) return h.say('The Crimson Spire is sealed. Wait for it to open.');
@@ -418,7 +419,24 @@ export class ZoneRoom extends DurableObject<Env> {
   private mayEnter(h: Hero, to: ZoneId) {
     const need = entryLevel(to, h.cls);
     if (h.level < need) h.say(`${ZONES[to].name} opens to heroes from level ${need} on.`);
-    return h.level >= need;
+    else if (ZONES[to].wings && !h.gear.wings) h.say(`There is no ground in ${ZONES[to].name}. Come back wearing wings.`);
+    else return true;
+    return false;
+  }
+  /** Takes a stair to another floor of the same land. */
+  private climb(h: Hero, p: Portal) {
+    const need = needs(p.level ?? 1, h.cls);
+    if (h.dead) return;
+    if (h.level < need) return h.say(`That floor opens to heroes from level ${need} on.`);
+    h.x = p.land!.x + rnd(-0.8, 0.8);
+    h.z = p.land!.z + rnd(-0.8, 0.8);
+    resolve(this.zone, h, h.radius);
+    h.goal = null;
+    h.target = h.lootGoal = 0;
+    h.queued = '';
+    if (h.anchor) h.anchor = { x: h.x, z: h.z };
+    this.added.push(h);
+    this.balanceBots();
   }
   /** The travel list takes a hero to any land they have the level for, from anywhere, for gold. */
   private async ride(h: Hero, to: ZoneId, now: number) {
@@ -443,11 +461,11 @@ export class ZoneRoom extends DurableObject<Env> {
       h.leaving = false;
     }
   }
-  private travel(h: Hero, to: ZoneId) {
+  private travel(h: Hero, to: ZoneId, why?: string) {
     const ws = h.ws!;
     if (this.zone.id === 'spire' || h.dead) { h.hp = Math.max(h.hp, h.d.maxHp * 0.5); h.dead = false; }
     this.ctx.waitUntil(this.depart(h, to).then(() => {
-      this.sendTo(ws, { t: 'zone' });
+      this.sendTo(ws, { t: 'zone', why });
       this.close(ws, 'travel');
     }));
   }
@@ -664,7 +682,7 @@ export class ZoneRoom extends DurableObject<Env> {
     }
   }
 
-  private canTake(h: Hero, d: Drop, now: number) { return !d.claimed && (d.o === h.id || now > d.ownerUntil); }
+  private canTake(h: Hero, d: Drop, now: number) { return !d.claimed && (d.o === h.id || now > d.ownerUntil) && sameFloor(this.zone, h, d); }
   /** What a hero picks up unasked. Not what they threw away themselves. */
   private wants(h: Hero, d: Drop, now: number) { return this.canTake(h, d, now) && (!d.by || d.by !== h.charId); }
 
@@ -779,6 +797,7 @@ export class ZoneRoom extends DurableObject<Env> {
       this.slowAt = now + 1000;
       this.balanceBots();
       const players = this.players();
+      if (this.zone.wings) for (const p of players) if (!p.gear.wings && !p.leaving) this.travel(p, this.zone.portals[0].to, `Nothing holds you up in ${this.zone.name} without wings.`);
       if (this.zone.safe && players.length && players.every((p) => now - p.lastInput > TOWN_SLEEP_MS)) {
         players.forEach((p) => this.ctx.waitUntil(this.flush(p)));
         this.social.sleep();
@@ -806,9 +825,9 @@ export class ZoneRoom extends DurableObject<Env> {
       this.added.push(h);
       return;
     }
-    const calm = now - h.lastHurt > 4000;
-    h.hp = Math.min(h.d.maxHp, h.hp + h.d.maxHp * dt * ((this.zone.safe ? 0.12 : calm ? 0.02 : 0.004) + h.d.recover / 500) + (h.has('heal', now) ? h.buffs.get('heal')!.k * dt : 0));
-    h.mp = Math.min(h.d.maxMp, h.mp + h.d.maxMp * dt * (this.zone.safe ? 0.12 : 0.025));
+    const calm = now - h.lastHurt > 4000, home = this.zone.safe || (isTown(this.zone.id) && calm && dist(h, this.zone.spawn) < this.zone.safeRadius);
+    h.hp = Math.min(h.d.maxHp, h.hp + h.d.maxHp * dt * ((home ? 0.12 : calm ? 0.02 : 0.004) + h.d.recover / 500) + (h.has('heal', now) ? h.buffs.get('heal')!.k * dt : 0));
+    h.mp = Math.min(h.d.maxMp, h.mp + h.d.maxMp * dt * (home ? 0.12 : 0.025));
 
     if (h.bot && this.zone.safe) this.patrol(h, now);
     else if ((h.auto || h.bot) && now > h.autoPausedUntil && !h.deal) this.hunt(h, now);
@@ -899,15 +918,17 @@ export class ZoneRoom extends DurableObject<Env> {
   private balanceBots() {
     if (this.zone.id === 'spire') return;
     const real = this.players();
+    // Where floors hang apart, company keeps to the floors that players are on.
+    if (this.zone.floors) for (const b of [...this.heroes.values()]) if (b.bot && !real.some((p) => sameFloor(this.zone, p, b))) this.drop(b);
     const bots = [...this.heroes.values()].filter((h) => h.bot);
     const want = real.length === 0 || real.length >= BOT_FILL_BELOW ? 0 : real.length >= 3 ? 3 : 4;
     for (const b of bots.slice(want)) this.drop(b);
     for (let i = bots.length; i < want; i++) {
       // Strong enough for the land they are in, and half of them about as strong as the heroes they meet.
-      const near = real[Math.floor(Math.random() * real.length)].level, least = Math.max(3, this.zone.level), most = this.zone.safe ? 380 : Math.max(...this.zone.camps.map((c) => MOBS[c.mob].level)) + 15;
+      const host = real[Math.floor(Math.random() * real.length)], near = host.level, least = Math.max(3, this.zone.level), most = this.zone.safe ? 380 : Math.max(...this.zone.camps.map((c) => MOBS[c.mob].level)) + 15;
       const level = i % 2 === 0 ? Math.max(least, Math.min(most, near + Math.round(rnd(1, 8)))) : Math.round(rnd(Math.max(8, least), this.zone.safe ? 120 : most));
       const b = makeBot(this.nextId++, new Set([...this.heroes.values()].map((h) => h.name)), level);
-      const s = this.zone.spawn;
+      const s = this.zone.floors?.[floorOf(this.zone, host)] ?? this.zone.spawn;
       b.x = s.x + rnd(-7, 7);
       b.z = s.z + rnd(-7, 7);
       resolve(this.zone, b, b.radius);
@@ -930,8 +951,8 @@ export class ZoneRoom extends DurableObject<Env> {
   private roam(h: Hero, now: number) {
     if (now < h.relocateAt && h.anchor) return;
     h.relocateAt = now + rnd(60_000, 120_000);
-    const fit = this.zone.camps.filter((c) => MOBS[c.mob].level <= h.level + 4);
-    const pick = fit.slice(-4)[Math.floor(Math.random() * Math.min(4, fit.length))] ?? this.zone.camps[0];
+    const here = this.zone.camps.filter((c) => sameFloor(this.zone, h, c)), fit = here.filter((c) => MOBS[c.mob].level <= h.level + 4);
+    const pick = fit.slice(-4)[Math.floor(Math.random() * Math.min(4, fit.length))] ?? here[0];
     h.anchor = { x: pick.x, z: pick.z };
   }
 
@@ -969,7 +990,7 @@ export class ZoneRoom extends DurableObject<Env> {
     if (m.target) {
       const h = this.heroes.get(m.target) ?? this.beasts.get(m.target);
       const leash = spire ? 999 : m.def.boss ? 55 : 24;
-      if (!h || h.dead || dist(m, m.home) > leash || dist(h, this.zone.spawn) < this.zone.safeRadius) {
+      if (!h || h.dead || !sameFloor(this.zone, m, h) || dist(m, m.home) > leash || dist(h, this.zone.spawn) < this.zone.safeRadius) {
         m.target = 0;
         m.returning = !spire;
         m.goal = null;

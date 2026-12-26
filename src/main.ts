@@ -60,6 +60,7 @@ game.hooks = {
   banner: (t, s) => hud.showBanner(t, s),
   openNpc: (id) => { if (windows.current !== id) windows.open(id as WinId); },
   prompt: (i) => hud.setPrompt(i),
+  strayed: () => windows.leaveTown(),
   died: (until) => { hud.died(until); if (until) windows.close(); },
   inventoryChanged: () => { clearTimeout(refetch); refetch = window.setTimeout(() => void windows.refresh(), 120); },
   heard: (n, t, to) => social.heard(n, t, to),

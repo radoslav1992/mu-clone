@@ -5,11 +5,11 @@ import { tube } from './sculpt';
 import { world, type Fire } from './shading';
 
 /** The light in a gate says where it leads. */
-export const SPIRE_GATE = '#ff2f3f', PLAINS_GATE = '#4a92ff', RIME_GATE = '#9fe8ff', BARROW_GATE = '#b08cff', DEEP_GATE = '#35dcc0', SANDS_GATE = '#ffbe48';
-export const gateColor = (from: ZoneId, to: ZoneId) => { for (const [id, c] of [['sands', SANDS_GATE], ['deep', DEEP_GATE], ['barrow', BARROW_GATE], ['spire', SPIRE_GATE], ['rime', RIME_GATE]] as const) if (from === id || to === id) return c; return PLAINS_GATE; };
+export const SPIRE_GATE = '#ff2f3f', PLAINS_GATE = '#4a92ff', RIME_GATE = '#9fe8ff', BARROW_GATE = '#b08cff', DEEP_GATE = '#35dcc0', SANDS_GATE = '#ffbe48', GROVE_GATE = '#7ee85a', GAOL_GATE = '#ff7a3a', SKY_GATE = '#f0c8ff';
+export const gateColor = (from: ZoneId, to: ZoneId) => { for (const [id, c] of [['sky', SKY_GATE], ['gaol', GAOL_GATE], ['grove', GROVE_GATE], ['sands', SANDS_GATE], ['deep', DEEP_GATE], ['barrow', BARROW_GATE], ['spire', SPIRE_GATE], ['rime', RIME_GATE]] as const) if (from === id || to === id) return c; return PLAINS_GATE; };
 
 const gates = new Map<string, THREE.ShaderMaterial>();
-export function gate(k: Kit, group: THREE.Group, fires: Fire[], x: number, z: number, ry: number, color: string, stone: string, set: 'flag' | 'crimson' | 'crypt' | 'sandstone') {
+export function gate(k: Kit, group: THREE.Group, fires: Fire[], x: number, z: number, ry: number, color: string, stone: string, set: 'flag' | 'crimson' | 'crypt' | 'sandstone' | 'marble') {
   k.at({ x, z, ry }, () => {
     k.box(set, stone, 7, 0.2, 3.2); k.box(set, stone, 6.4, 0.2, 2.5, { y: 0.2 });
     for (const s of [-1, 1]) {
@@ -22,6 +22,16 @@ export function gate(k: Kit, group: THREE.Group, fires: Fire[], x: number, z: nu
     }
     for (let i = 0; i < 9; i++) { const a = ((i + 0.5) / 9) * Math.PI, key = i === 4; k.box(set, i % 2 ? '#d8cec2' : stone, 0.92, key ? 1.0 : 0.72, key ? 1.3 : 1.05, { x: Math.cos(a) * 2.28, y: 4.72 + Math.sin(a) * 1.55, rz: a - Math.PI / 2 }); }
   });
+  const disc = new THREE.Mesh(new THREE.PlaneGeometry(4, 6).translate(0, 3, 0), veil(color));
+  disc.position.set(x, 0.3, z);
+  disc.rotation.y = ry;
+  disc.renderOrder = 2;
+  group.add(disc);
+  // The gate throws its own light on the stones in front of it.
+  fires.push({ x: x + Math.sin(ry) * 1.6, y: 2, z: z + Math.cos(ry) * 1.6, size: 0, power: 0.85, color });
+}
+/** The light that hangs in an arch, drawn for a sheet four metres by six and as good on a smaller one. */
+export function veil(color: string) {
   let m = gates.get(color);
   if (!m) {
     m = new THREE.ShaderMaterial({
@@ -41,17 +51,11 @@ export function gate(k: Kit, group: THREE.Group, fires: Fire[], x: number, z: nu
     });
     gates.set(color, m);
   }
-  const disc = new THREE.Mesh(new THREE.PlaneGeometry(4, 6).translate(0, 3, 0), m);
-  disc.position.set(x, 0.3, z);
-  disc.rotation.y = ry;
-  disc.renderOrder = 2;
-  group.add(disc);
-  // The gate throws its own light on the stones in front of it.
-  fires.push({ x: x + Math.sin(ry) * 1.6, y: 2, z: z + Math.cos(ry) * 1.6, size: 0, power: 0.85, color });
+  return m;
 }
 export const setGateOpen = (color: string, open: boolean) => { const m = gates.get(color); if (m) m.uniforms.open.value = open ? 1 : 0; };
 /** The gate that belongs to a portal: it stands just behind it and faces the middle of the land. */
-export function gateFor(k: Kit, group: THREE.Group, fires: Fire[], from: ZoneId, p: Portal, stone: string, set: 'flag' | 'crimson' | 'crypt' | 'sandstone') {
+export function gateFor(k: Kit, group: THREE.Group, fires: Fire[], from: ZoneId, p: Portal, stone: string, set: 'flag' | 'crimson' | 'crypt' | 'sandstone' | 'marble') {
   const d = Math.hypot(p.x, p.z);
   gate(k, group, fires, p.x + (p.x / d) * 1.2, p.z + (p.z / d) * 1.2, Math.atan2(-p.x, -p.z), gateColor(from, p.to), stone, set);
 }

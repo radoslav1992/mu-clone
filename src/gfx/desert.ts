@@ -143,5 +143,5 @@ export function sands(s: Stage, zone: Zone) {
     k.at({ x: c.x, z: c.z, ry: c.rot }, () => { k.box('sandstone', PALE[1], 2.5, 0.4, 3.7); k.box('sandstone', PALE[0], 2.1, 1.0, 3.3, { y: 0.4 }); k.box('sandstone', PALE[1], 2.4, 0.22, 3.6, { y: 1.4 }); for (const e of [-1, 1]) k.box('iron', LAPIS, 0.05, 0.3, 2.8, { x: e * 1.06, y: 0.75 }); k.add('iron', new THREE.TorusGeometry(0.26, 0.075, 7, 20).rotateX(1.25), GOLD, { y: 1.62 + 1.28, z: 0.74 }); });
     const m = new THREE.Mesh(guard, basalt); m.position.set(c.x, 1.6, c.z); m.rotation.y = c.rot; m.castShadow = m.receiveShadow = true; group.add(m);
   });
-  gateFor(k, group, fires, 'sands', zone.portals[0], PALE[0], 'sandstone');
+  for (const p of zone.portals) gateFor(k, group, fires, 'sands', p, PALE[0], 'sandstone');
 }
