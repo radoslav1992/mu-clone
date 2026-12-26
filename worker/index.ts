@@ -2,10 +2,10 @@ import type { ServerConfig, Session } from '../shared/protocol';
 import { spireWindow } from '../shared/world';
 import { clearCookie, createGuest, login, register, requireUser, sessionCookie, sessionUserId, upgradeGuest } from './auth';
 import {
-  allocate, ascend, buyWithGold, characterList, characterView, createCharacter, dropItem, loadCharacter, moveItem, sellItem, setCosmetics, tidyItems, userView, zoneOf,
+  allocate, ascend, buyWithGold, characterList, characterView, createCharacter, dropItem, learn, loadCharacter, moveItem, sellItem, setBar, setCosmetics, swear, tidyItems, userView, zoneOf,
 } from './characters';
 import { sandboxEnabled, spireTiming, type Env } from './env';
-import { craft, upgradeItem } from './forge';
+import { craft, enrichItem, upgradeItem } from './forge';
 import { ApiError, json, readJson } from './http';
 import { checkoutStatus, createCheckout, paymentWebhook, sandboxComplete } from './payments';
 import { purchase } from './shop';
@@ -75,9 +75,13 @@ async function characterPost(env: Env, url: URL, req: Request, path: string[]) {
     case 'drop': await dropItem(env, c, body); break;
     case 'sell': extra = await sellItem(env, c, body); break;
     case 'buy': await buyWithGold(env, c, body); break;
+    case 'learn': await learn(env, c, body); break;
+    case 'bar': await setBar(env, c, body); break;
     case 'stats': await allocate(env, c, body); break;
     case 'ascend': await ascend(env, c); break;
+    case 'swear': extra = await swear(env, c); break;
     case 'upgrade': extra = { forge: await upgradeItem(env, c, body) }; break;
+    case 'enrich': extra = { forge: await enrichItem(env, c, body) }; break;
     case 'craft': await craft(env, c, body); break;
     case 'purchase': await purchase(env, user, c, body); break;
     case 'cosmetics': await setCosmetics(env, c, (await userView(env, user.id)).owned, body); break;

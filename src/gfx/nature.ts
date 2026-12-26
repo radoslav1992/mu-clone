@@ -3,7 +3,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { rng, type ZoneId } from '../../shared/world';
 import { chamferBox, mat4 } from './kit';
 import { tube } from './sculpt';
-import { PEEK, lit } from './shading';
+import { lit, peek } from './shading';
 import { edgeWarp } from './ground';
 import { surfaceMaterial } from './surfaces';
 import { tex } from './textures';
@@ -62,7 +62,7 @@ export function conifer(seed: number, low: boolean) {
 }
 
 /** Cards of leaves over a rounded mass. Normals point away from its heart, so it shades as one volume. */
-function crown(r: () => number, blobs: [x: number, y: number, z: number, r: number][], per: number, size: number, heart: THREE.Vector3) {
+export function crown(r: () => number, blobs: [x: number, y: number, z: number, r: number][], per: number, size: number, heart: THREE.Vector3) {
   const cards: THREE.BufferGeometry[] = [], n = new THREE.Vector3(), q = new THREE.Vector3();
   for (const [x, y, z, rad] of blobs) for (let i = 0; i < per; i++) {
     const u = 1 - ((i + 0.5) / per) * 1.55, a = i * 2.4 + r(), w = Math.sqrt(Math.max(0, 1 - u * u)), s = size * (0.8 + r() * 0.45);
@@ -101,10 +101,11 @@ export function iceCluster(seed: number) {
   }
   return join(parts);
 }
-export const iceMaterial = () => lit(new THREE.MeshStandardMaterial({ color: '#5b94b4', roughness: 0.14, metalness: 0 }), 'ice', {
+export const iceMaterial = (color = '#5b94b4', heart = [0.03, 0.15, 0.25]) => lit(new THREE.MeshStandardMaterial({ color, roughness: 0.14, metalness: 0 }), 'ice', {
+  uniforms: { uHeart: { value: new THREE.Vector3(...heart) } }, fPars: 'uniform vec3 uHeart;',
   // Light gathers at the edges and in cloudy veins inside.
   emissive: `{ float edge = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), vein = texture2D(uNoise, vWorldP.xy * 0.45 + vWorldP.z * 0.3).b;
-    totalEmissiveRadiance += vec3(0.03, 0.15, 0.25) * (0.35 + 1.5 * edge * edge + 0.9 * smoothstep(0.55, 0.85, vein)); }`,
+    totalEmissiveRadiance += uHeart * (0.35 + 1.5 * edge * edge + 0.9 * smoothstep(0.55, 0.85, vein)); }`,
 });
 
 /** A boulder: a sphere split along random planes, then weathered. */
@@ -180,7 +181,7 @@ function foliage(map: THREE.Texture, key: string, cut: number, sway: string, thr
     normal: `normal = normalize(vNormal);
       #ifdef USE_FOG
         // A dithered window, so a crown never hides whoever stands behind it.
-        ${PEEK}
+        ${peek(key === 'leaf' ? 4.4 : 2.1)}
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.365, 0.43), uSnow * ${key === 'grass' ? '0.2' : 'smoothstep(0.40, 0.62, texture2D(uNoise, vWorldP.xz * 0.42 + vWorldP.y * 0.23).r + float(gl_FrontFacing) * 0.12)'});
       #endif`,
     // A little moonlight passes through thin leaves.
@@ -197,6 +198,7 @@ export const rockMaterial = (scale: number) => surfaceMaterial('rock', { vertexC
 interface Lawn { root: string; tip: string; tall: number; /** Share of the open ground it covers. */ cover: number }
 const LAWN: Partial<Record<ZoneId, Lawn>> = {
   haven: { root: '#3d4d30', tip: '#6c7f52', tall: 0.36, cover: 1 },
+  grove: { root: '#34482a', tip: '#6f9048', tall: 0.44, cover: 1 },
   ashen: { root: '#4c4834', tip: '#8f8462', tall: 0.4, cover: 0.62 },
 };
 /**

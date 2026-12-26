@@ -1,5 +1,5 @@
-import { SKILLS } from '../../shared/data';
 import { expToNext } from '../../shared/formulas';
+import { BAR, BUFF_MS, SKILLS } from '../../shared/skills';
 import { ZONES, spireWindow } from '../../shared/world';
 import type { Game, Interactable } from '../game';
 import { isTouch, store } from '../state';
@@ -37,17 +37,24 @@ export class Hud {
   private deathAt = 0;
   private bannerTimer = 0;
 
-  constructor(private game: Game, social: Social, open: (w: WinId) => void) {
+  private buffs = h('div', { class: 'buffs' });
+
+  constructor(private game: Game, social: Social, open: (w: WinId) => void, openSkills: (place: number) => void) {
     const slot = (cls: string, id: string, label: string, key: string, fn: () => void) => {
       const b = h('button', { class: `slot ${cls}`, 'aria-label': label, title: isTouch ? null : `${label} (${key})`, onclick: fn }, id && img(id), h('i', { class: 'cd' }), h('span', { class: 'n' }), !isTouch && h('kbd', null, key));
       // Touch players hold the joystick with one thumb, so buttons must answer to the second finger at once.
       if (isTouch) {
-        b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.dataset.t = '1'; fn(); });
+        // An empty place opens a window, which must wait for the finger to lift, or the same tap would land in it.
+        b.addEventListener('pointerdown', (e) => { if (b.classList.contains('none')) return; e.preventDefault(); b.dataset.t = '1'; fn(); });
         b.addEventListener('click', (e) => { if (b.dataset.t) { e.stopImmediatePropagation(); delete b.dataset.t; } }, true);
       }
       return b;
     };
-    for (let i = 0; i < 3; i++) this.skills.push(slot(`sk sk${i + 1}`, '', `Skill ${i + 1}`, String(i + 1), () => game.cast(i)));
+    for (let i = 0; i < BAR; i++) {
+      const b = slot(`sk sk${i + 1}`, '', `Skill ${i + 1}`, String(i + 1), () => game.cast(i));
+      b.addEventListener('contextmenu', () => { if (!isTouch) openSkills(i); });
+      this.skills.push(b);
+    }
     this.hpPot = slot('pot php', 'hp', 'Drink health potion', 'Q', () => game.potion('hp'));
     this.mpPot = slot('pot pmp', 'mp', 'Drink mana potion', 'W', () => game.potion('mp'));
     this.auto = slot('act auto', 'hunt', 'Auto-Hunt', 'H', () => game.toggleAuto());
@@ -64,7 +71,7 @@ export class Hud {
     this.map = new MiniMap(game);
     this.root = h('div', { id: 'hud', hidden: true },
       this.map.sheet,
-      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, h('div', { class: 'place' }, this.zone, this.coords), h('div', { class: 'purse' }, img('gold'), this.gold)), this.spire, isTouch && social.doors, social.mates, isTouch && social.chat),
+      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, h('div', { class: 'place' }, this.zone, this.coords), h('div', { class: 'purse' }, img('gold'), this.gold)), this.buffs, this.spire, isTouch && social.doors, social.mates, isTouch && social.chat),
       !isTouch && social.chat,
       h('nav', { class: 'top-right', 'aria-label': 'Windows' },
         press(h('button', { class: 'nav shards', 'aria-label': 'Astral shop', title: isTouch ? null : 'Astral shop (B)' }, img('shard'), this.shards), () => open('astral')), isTouch && doors, this.map.el),
@@ -81,6 +88,7 @@ export class Hud {
     store.on('spire', () => this.tickSlow());
     store.on('user', () => { this.shards.textContent = num(store.user?.shards ?? 0); });
     store.on('character', () => this.setSkills());
+    store.on('buffs', () => this.setBuffs());
     setInterval(() => this.tickSlow(), 500);
     const loop = () => { this.cooldowns(); if (!this.root.hidden) this.map.tick(performance.now()); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
@@ -89,15 +97,33 @@ export class Hud {
   show(on: boolean) { this.root.hidden = !on; if (!on) this.map.toggle(false); }
 
   private setSkills() {
-    const cls = store.character?.class;
-    if (!cls || this.root.dataset.cls === cls) return;
-    this.root.dataset.cls = cls;
+    const bar = store.bar;
     this.skills.forEach((b, i) => {
-      const s = SKILLS[cls][i];
+      const id = bar[i] ?? '', s = SKILLS[id];
+      b.classList.toggle('off', !!s && !store.can(id));
+      if (b.dataset.id === id) return;
+      b.dataset.id = id;
       b.querySelector('img')?.remove();
-      b.prepend(img(s.id));
-      b.setAttribute('aria-label', s.name);
-      if (!isTouch) b.title = `${s.name} (${i + 1}): ${s.text} ${s.mana} mana.`;
+      if (s) b.prepend(img(s.id));
+      b.classList.toggle('none', !s);
+      b.setAttribute('aria-label', s?.name ?? 'Empty place. Choose a skill');
+      if (!isTouch) b.title = s ? `${s.name} (${i + 1}): ${s.text} ${s.mana} mana. Right-click to change it.` : `Choose a skill for key ${i + 1}`;
+    });
+    this.vitals();
+  }
+
+  private setBuffs() {
+    this.buffs.replaceChildren(...store.buffs.map(({ id }) => h('div', { class: 'buff', role: 'img', 'data-id': id, title: isTouch ? null : `${SKILLS[id].name}: ${SKILLS[id].text}` }, img(id), h('i', { class: 'cd' }), h('span'))));
+    this.tickBuffs();
+  }
+  private tickBuffs() {
+    const now = performance.now();
+    if (store.buffs.some((b) => b.until <= now)) { store.buffs = store.buffs.filter((b) => b.until > now); return this.setBuffs(); }
+    store.buffs.forEach(({ id, until }, i) => {
+      const el = this.buffs.children[i] as HTMLElement, left = Math.ceil((until - now) / 1000);
+      el.style.setProperty('--cd', (1 - (until - now) / BUFF_MS[id]).toFixed(2));
+      el.lastElementChild!.textContent = String(left);
+      el.setAttribute('aria-label', `${SKILLS[id].name}, ${left} seconds left`);
     });
   }
 
@@ -116,22 +142,20 @@ export class Hud {
     this.auto.classList.toggle('on', !!m.auto);
     this.auto.setAttribute('aria-pressed', String(!!m.auto));
     this.heroBtn.classList.toggle('due', m.pts > 0);
-    const cls = store.character?.class;
-    if (cls) this.skills.forEach((b, i) => b.classList.toggle('dry', m.mp < SKILLS[cls][i].mana));
+    this.skills.forEach((b) => b.classList.toggle('dry', m.mp < (SKILLS[b.dataset.id ?? '']?.mana ?? 0)));
   }
 
   private cooldowns() {
-    const cls = store.character?.class;
-    if (this.root.hidden || !cls) return;
+    if (this.root.hidden) return;
     const now = performance.now();
-    this.skills.forEach((b, i) => {
-      const left = store.ready[i] - now, shown = b.dataset.cd;
+    this.skills.forEach((b) => {
+      const id = b.dataset.id ?? '', left = (store.ready[id] ?? 0) - now, shown = b.dataset.cd;
       if (left <= 0) {
         if (shown) { delete b.dataset.cd; b.style.setProperty('--cd', '0'); b.querySelector('.n')!.textContent = ''; }
         return;
       }
       b.dataset.cd = '1';
-      b.style.setProperty('--cd', (left / SKILLS[cls][i].cooldown).toFixed(3));
+      b.style.setProperty('--cd', (left / SKILLS[id].cooldown).toFixed(3));
       const t = left > 950 ? String(Math.ceil(left / 1000)) : '', n = b.querySelector('.n')!;
       if (n.textContent !== t) n.textContent = t;
     });
@@ -142,6 +166,7 @@ export class Hud {
 
   private tickSlow() {
     if (this.root.hidden) return;
+    this.tickBuffs();
     const now = store.serverNow(), s = store.spire;
     let text = '';
     let hot = false;
@@ -164,7 +189,7 @@ export class Hud {
   setPrompt(i: Interactable | null) {
     this.prompt.replaceChildren();
     if (!i) return;
-    const label = i.kind === 'npc' ? `Talk to ${i.npc.name}` : `Enter ${ZONES[i.portal.to].name}`;
+    const label = i.kind === 'npc' ? `Talk to ${i.npc.name}` : i.portal.land ? i.portal.name : `Enter ${ZONES[i.portal.to].name}`;
     this.prompt.append(press(h('button', { class: 'btn gold' }, label), () => this.game.interact(i)));
   }
 

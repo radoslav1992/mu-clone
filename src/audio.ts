@@ -115,6 +115,74 @@ class Audio {
     [2100, 2800, 3750].forEach((f, i) => this.tone('sine', f, f * 0.96, 0.05 + i * 0.045, 0.08 * vol, 0.004, 0.3));
     this.hiss('highpass', 4200, 7000, 1, 0, 0.16 * vol, 0.02, 0.22);
   }
+  shatter(vol = 1) {
+    if (!this.ready('shatter', 110)) return;
+    this.hiss('highpass', 7000, 2600, 1, 0, 0.3 * vol, 0.002, 0.2);
+    for (let i = 0; i < 5; i++) { const f = 2400 + Math.random() * 3600; this.tone('sine', f, f * 0.94, i * 0.03, 0.06 * vol, 0.002, 0.16); }
+  }
+  dash(vol = 1) {
+    if (!this.ready('dash', 90)) return;
+    this.hiss('bandpass', 500, 3400, 1.4, 0, 0.5 * vol, 0.06, 0.16);
+    this.tone('sine', 110, 60, 0, 0.3 * vol, 0.01, 0.16);
+  }
+  pierce(vol = 1) {
+    if (!this.ready('pierce', 90)) return;
+    this.hiss('bandpass', 6200, 1300, 5, 0, 0.42 * vol, 0.004, 0.24);
+    this.tone('triangle', 1500, 260, 0, 0.12 * vol, 0.003, 0.18);
+  }
+  quake(vol = 1) {
+    if (!this.ready('quake', 200)) return;
+    this.tone('sine', 95, 26, 0.05, 0.95 * vol, 0.01, 0.95);
+    this.hiss('lowpass', 900, 60, 1, 0.05, 0.85 * vol, 0.01, 0.9);
+    this.hiss('bandpass', 1800, 300, 1.2, 0.12, 0.25 * vol, 0.02, 0.5);
+  }
+  fire(vol = 1) {
+    if (!this.ready('fire', 160)) return;
+    this.hiss('bandpass', 380, 1500, 0.9, 0, 0.55 * vol, 0.16, 0.7);
+    this.hiss('highpass', 3000, 5200, 0.8, 0.05, 0.12 * vol, 0.1, 0.5);
+  }
+  wave(vol = 1) {
+    if (!this.ready('wave', 140)) return;
+    this.tone('sawtooth', 130, 340, 0, 0.13 * vol, 0.03, 0.42);
+    this.hiss('bandpass', 420, 2400, 1.6, 0, 0.5 * vol, 0.05, 0.42);
+  }
+  poison(vol = 1) {
+    if (!this.ready('poison', 160)) return;
+    this.hiss('bandpass', 2600, 700, 2.4, 0, 0.36 * vol, 0.03, 0.75);
+    for (let i = 0; i < 5; i++) this.tone('sine', 190 + Math.random() * 160, 420 + Math.random() * 200, 0.06 + i * 0.1, 0.12 * vol, 0.01, 0.07);
+  }
+  blink(vol = 1) {
+    if (!this.ready('blink', 140)) return;
+    this.tone('sine', 260, 1900, 0, 0.2 * vol, 0.02, 0.17);
+    this.tone('sine', 2100, 420, 0.12, 0.16 * vol, 0.01, 0.26);
+    this.hiss('bandpass', 900, 5200, 3, 0, 0.24 * vol, 0.03, 0.22);
+  }
+  wind(vol = 1) {
+    if (!this.ready('wind', 400)) return;
+    this.hiss('bandpass', 420, 900, 2.6, 0, 0.42 * vol, 0.5, 1.7);
+    this.hiss('bandpass', 1100, 640, 4, 0.2, 0.2 * vol, 0.6, 1.5);
+  }
+  /** Four voices that slide past each other. */
+  spirits(vol = 1) {
+    if (!this.ready('spirits', 300)) return;
+    [330, 415, 494, 622].forEach((f, i) => { this.tone('sine', f, f * (i % 2 ? 0.7 : 1.5), i * 0.16, 0.12 * vol, 0.18, 0.95); this.tone('triangle', f * 2.01, f * 1.2, i * 0.16, 0.035 * vol, 0.2, 0.8); });
+    this.hiss('bandpass', 700, 1700, 6, 0, 0.26 * vol, 0.4, 1.2);
+  }
+  howl(vol = 1) {
+    if (!this.ready('howl', 500)) return;
+    [1, 1.505].forEach((m, i) => { this.tone('triangle', 240 * m, 470 * m, i * 0.03, 0.17 * vol, 0.25, 0.3); this.tone('triangle', 470 * m, 300 * m, 0.42 + i * 0.03, 0.17 * vol, 0.08, 0.9); });
+  }
+  /** Plucked strings, low for war and high for mending. */
+  song(vol = 1, pitch = 1) {
+    if (!this.ready('song', 200)) return;
+    [294, 370, 440, 587, 740].forEach((f, i) => { this.tone('triangle', f * pitch, f * pitch * 0.998, i * 0.085, 0.16 * vol, 0.005, 0.75); this.tone('sine', f * pitch * 2, f * pitch * 2, i * 0.085, 0.05 * vol, 0.004, 0.4); });
+  }
+  combo(vol = 1) {
+    if (!this.ready('combo', 200)) return;
+    this.tone('sine', 150, 38, 0, 0.8 * vol, 0.004, 0.4);
+    this.hiss('bandpass', 1500, 6400, 1.3, 0, 0.55 * vol, 0.01, 0.2);
+    [660, 880, 1320].forEach((f, i) => this.tone('triangle', f, f, 0.02 + i * 0.03, 0.14 * vol, 0.003, 0.5));
+  }
   buff(vol = 1) {
     if (!this.ready('buff', 150)) return;
     [262, 392, 523].forEach((f, i) => this.tone('triangle', f, f * 1.01, i * 0.07, 0.17 * vol, 0.03, 0.42));

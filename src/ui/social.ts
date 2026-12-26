@@ -1,4 +1,4 @@
-import { CLASSES } from '../../shared/data';
+import { className } from '../../shared/trials';
 import type { AskView, PartyView } from '../../shared/protocol';
 import { ASK_MS, CHAT_MAX, PARTY_MAX } from '../../shared/social';
 import { ZONES } from '../../shared/world';
@@ -151,7 +151,7 @@ export class Social {
     const mine = store.party?.m.some((m) => m.n === a.name), full = (store.party?.m.length ?? 0) >= PARTY_MAX, leads = !store.party || store.party.lead === this.game.self?.name;
     this.shown = a.id;
     this.card.setAttribute('aria-label', a.name);
-    this.card.replaceChildren(h('strong', null, a.name), h('span', { class: 'dim' }, `Level ${a.level} ${CLASSES[e.c].name}`),
+    this.card.replaceChildren(h('strong', null, a.name), h('span', { class: 'dim' }, `Level ${a.level} ${className(e.c, e.a.g)}`),
       ...(e.bot ? [h('p', null, 'An adventurer who travels alone. Only other players can join a party or trade.')] : [
         act('Trade', () => send.send({ t: 'ask', k: 'trade', id: a.id }), true),
         ...(!mine && !full && leads ? [act('Invite to party', () => send.send({ t: 'ask', k: 'party', id: a.id }))] : []),
@@ -197,7 +197,7 @@ export class Social {
     this.mates.replaceChildren(...(p?.m ?? []).filter((m) => m.n !== me).map((m) => {
       const bar = h('i'), here = m.z === store.zone;
       this.bars.set(m.n, bar);
-      return press(h('button', { class: `mate${m.z ? '' : ' away'}`, disabled: isTouch, title: isTouch ? null : `${CLASSES[m.c].name}, level ${m.l}` },
+      return press(h('button', { class: `mate${m.z ? '' : ' away'}`, disabled: isTouch, title: isTouch ? null : `${className(m.c, m.g)}, level ${m.l}` },
         h('span', null, p!.lead === m.n && h('img', { src: icon('lead'), alt: 'Leader', draggable: 'false' }), h('b', null, m.n), h('small', null, m.l)),
         here ? h('div', { class: 'hp' }, bar) : h('small', { class: 'dim' }, m.z ? ZONES[m.z].name : 'Away')), () => this.hooks.openParty());
     }));

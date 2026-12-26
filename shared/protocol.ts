@@ -1,15 +1,27 @@
-import type { ClassId, ItemRow } from './data';
+import type { ArmsId, ClassId, ItemRow } from './data';
+import type { BuffId } from './skills';
 import type { ZoneId } from './world';
 
+/** A worn piece as others see it. The third number is 1 on an exalted piece. */
+export type Look = [tier: number, upgrade: number, exalted?: 0 | 1];
 export interface Appearance {
-  helmet: [tier: number, upgrade: number] | null;
-  armor: [tier: number, upgrade: number] | null;
-  weapon: [tier: number, upgrade: number] | null;
+  helmet: Look | null;
+  armor: Look | null;
+  weapon: Look | null;
+  gloves: Look | null;
+  pants: Look | null;
+  boots: Look | null;
+  offhand: Look | null;
   /** Base id of equipped wings, or the sku of a wing skin when one is worn. */
   wings: string | null;
   wingUp: number;
   aura: string | null;
   pet: boolean;
+  /** Set when the weapon or off-hand comes from another class than the hero's own. */
+  wc?: ArmsId;
+  oc?: ArmsId;
+  /** The hero holds the second class. */
+  g?: 1;
 }
 
 export interface HeroSpawn {
@@ -26,22 +38,32 @@ export interface HeroSpawn {
   f: number;
   bot?: 1;
 }
-export interface MobSpawn { k: 'm'; id: number; m: string; l: number; x: number; z: number; h: number; f: number }
+export interface MobSpawn {
+  k: 'm'; id: number; m: string; l: number; x: number; z: number; h: number; f: number;
+  /** A beast that fights for this hero. */
+  o?: number;
+}
 export type Spawn = HeroSpawn | MobSpawn;
 
 /** [id, x, z, hp percent, flags] */
 export type Update = [number, number, number, number, number];
 
-export const F = { MOVING: 1, DEAD: 2, STUN: 4, SLOW: 8, RAGE: 16, SHIELD: 32, HEAL: 64 } as const;
+export const F = { MOVING: 1, DEAD: 2, STUN: 4, SLOW: 8, RAGE: 16, SHIELD: 32, HEAL: 64, VIGOR: 128, WARD: 256, MIGHT: 512, POISON: 1024, BROKEN: 2048 } as const;
 
-export interface DropView { id: number; k: 'gold' | 'item'; b?: string; up?: number; q: number; x: number; z: number; o: number }
+export interface DropView { id: number; k: 'gold' | 'item'; b?: string; up?: number; op?: string; q: number; x: number; z: number; o: number }
 
 export type GameEvent =
   | ['atk', src: number, target: number]
+  /** The place is where the skill lands. For a leap or a blink that is where the hero ends up. */
   | ['skill', src: number, skill: string, x: number, z: number, targets: number[]]
-  | ['dmg', target: number, src: number, amount: number, crit: 0 | 1]
+  /** A knight's third attack in a row, bursting around this place. */
+  | ['combo', src: number, x: number, z: number]
+  /** `how`: 0 plain, 1 critical, 2 exalted, 3 blocked, 4 poison. An amount of 0 is a miss. */
+  | ['dmg', target: number, src: number, amount: number, how: 0 | 1 | 2 | 3 | 4]
   | ['die', id: number, killer: number]
   | ['level', id: number, level: number]
+  /** A hero has put a trial behind them. */
+  | ['rise', id: number, trial: number]
   | ['potion', id: number, kind: 'hp' | 'mp']
   | ['heal', id: number, amount: number]
   | ['notice', text: string]
@@ -51,8 +73,12 @@ export interface Me {
   hp: number; mp: number; mhp: number; mmp: number;
   lv: number; exp: number; gold: number; pts: number;
   hpp: number; mpp: number;
-  /** Milliseconds left on each skill. Sent only when a skill is cast. */
-  cd: [number, number, number];
+  /** Milliseconds left on each skill that is not ready. Sent only when a skill is cast. */
+  cd: Record<string, number>;
+  /** Songs, shouts and shields at work on this hero, with the milliseconds each has left. Sent when they change. */
+  bf: [BuffId, number][];
+  /** How far a knight's combo has come: 0, 1 or 2 attacks. */
+  ch: number;
   auto: 0 | 1;
 }
 
@@ -66,18 +92,18 @@ export interface SpireView {
 }
 
 /** Heroes are known to each other by name, which is unique. `z` is null while a member is offline. */
-export interface PartyView { lead: string; m: { n: string; c: ClassId; l: number; z: ZoneId | null }[] }
+export interface PartyView { lead: string; m: { n: string; c: ClassId; l: number; z: ZoneId | null; g?: 1 }[] }
 
 export type AskKind = 'party' | 'trade';
 export interface AskView { k: AskKind; id: number; n: string }
 
 /** A piece on the trade tray. `slot` is where it lies there, and `q` how many of a stack are offered. */
-export interface DealPiece { id: string; b: string; up: number; q: number; slot: number }
+export interface DealPiece { id: string; b: string; up: number; op: string; q: number; slot: number }
 export interface DealSide { items: DealPiece[]; gold: number; ok: boolean }
 export interface DealView {
   /** Goes up whenever either offer changes. Accepting names the revision that was on screen. */
   rev: number;
-  n: string; c: ClassId; l: number;
+  n: string; c: ClassId; l: number; g?: 1;
   mine: DealSide; theirs: DealSide;
   /** The goods are changing hands, and nothing can be altered. */
   busy: boolean;
@@ -86,7 +112,7 @@ export interface DealView {
 export type ServerMsg =
   | { t: 'welcome'; zone: ZoneId; you: number; now: number; ents: Spawn[]; drops: DropView[]; me: Me; spire: SpireView | null }
   | { t: 's'; c: { u?: Update[]; n?: Spawn[]; g?: number[]; dn?: DropView[]; dg?: [number, number][]; ev?: GameEvent[]; sp?: SpireView }; p?: Personal }
-  | { t: 'zone' }
+  | { t: 'zone'; /** Said to a hero who did not choose to leave. */ why?: string }
   | { t: 'kick'; why: string };
 
 export interface Personal {
@@ -96,7 +122,7 @@ export interface Personal {
   /** Gold picked up this tick. */
   g?: number;
   /** Items that reached the bag. The client refetches its inventory. */
-  got?: { b: string; up: number; q: number }[];
+  got?: { b: string; up: number; q: number; op?: string }[];
   msg?: string[];
   /** Messages that report something good. */
   note?: string[];
@@ -111,11 +137,14 @@ export type ClientMsg =
   | { t: 'mv'; x: number; z: number }
   | { t: 'stop' }
   | { t: 'atk'; id: number }
-  | { t: 'sk'; i: number; id?: number; x?: number; z?: number }
+  /** The place is where to blink to. */
+  | { t: 'sk'; s: string; id?: number; x?: number; z?: number }
   | { t: 'pot'; k: 'hp' | 'mp' }
   | { t: 'loot'; id?: number }
   | { t: 'auto'; on: boolean }
   | { t: 'portal'; to: ZoneId }
+  /** Asks to be taken to a land from the travel list. */
+  | { t: 'ride'; to: ZoneId }
   | { t: 'hb' }
   | { t: 'say'; to: 'all' | 'party'; text: string }
   | { t: 'ask'; k: AskKind; id: number }
@@ -138,8 +167,12 @@ export interface CharacterView {
   str: number; agi: number; vit: number; ene: number; stat_points: number;
   gold: number; hp_potions: number; mp_potions: number; forge_charms: number; bag_rows: number;
   wing_skin: string | null; aura_skin: string | null; pet_active: number; zone: ZoneId;
+  /** Skills learned, and the five on the bar. See skills.ts. */
+  skills: string; bar: string;
+  /** Trials done, and the points that stay after an ascension on top of 120 for each. */
+  trial: number; boon: number;
   items: ItemRow[];
 }
 export interface ServerConfig { sandbox: boolean; spirePeriodMs: number; spireOpenMs: number; now: number }
 export interface Session { user: UserView; characters: CharacterSummary[]; config: ServerConfig }
-export interface ForgeResult { outcome: 'success' | 'downgrade' | 'break' | 'protected'; upgrade: number }
+export interface ForgeResult { outcome: 'success' | 'downgrade' | 'break' | 'protected' | 'enriched' | 'spoiled'; upgrade: number }

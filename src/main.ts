@@ -29,7 +29,7 @@ const social: Social = new Social(game, {
   openParty: () => windows.open('party'),
   covered: () => isTouch && windows.showing,
 });
-const hud: Hud = new Hud(game, social, (w) => windows.open(w));
+const hud: Hud = new Hud(game, social, (w) => windows.open(w), (place) => windows.openSkills(place));
 const windows = new Windows({
   toast: (t, tone) => hud.toast(t, tone),
   send: (m) => game.net.send(m),
@@ -60,12 +60,14 @@ game.hooks = {
   banner: (t, s) => hud.showBanner(t, s),
   openNpc: (id) => { if (windows.current !== id) windows.open(id as WinId); },
   prompt: (i) => hud.setPrompt(i),
+  strayed: () => windows.leaveTown(),
   died: (until) => { hud.died(until); if (until) windows.close(); },
   inventoryChanged: () => { clearTimeout(refetch); refetch = window.setTimeout(() => void windows.refresh(), 120); },
   heard: (n, t, to) => social.heard(n, t, to),
   note: (t) => hud.toast(t),
   asked: (a) => social.ask(a),
   met: (a, x, y) => social.meet(a, x, y),
+  openSkills: (place) => windows.openSkills(place),
   kicked: (why) => { leaveGame(); screens.message('Disconnected', why, 'Choose a hero', () => void toCharacters()); },
 };
 game.net.onStatus = (s) => {
@@ -78,9 +80,11 @@ game.net.onStatus = (s) => {
 bindInput(canvas, game, stick, {
   bag: () => playing && windows.open('bag'),
   hero: () => playing && windows.open('hero'),
+  skills: () => playing && windows.openSkills(),
   shop: () => playing && windows.open('astral'),
   map: () => playing && hud.map.toggle(),
   party: () => playing && windows.open('party'),
+  travel: () => playing && windows.open('travel'),
   chat: () => playing && social.speak(),
   escape: () => {
     if (!playing) return;

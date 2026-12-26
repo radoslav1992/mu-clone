@@ -14,14 +14,19 @@ export const enum B { hips, torso, head, armL, foreL, armR, foreR, legL, shinL, 
 const TUCK = 0.045;
 const ARM = new Set<number>([B.armL, B.foreL, B.off, B.armR, B.foreR, B.main]);
 
-const BONES: [parent: number, x: number, y: number, z: number][] = [
+export type Bones = [parent: number, x: number, y: number, z: number][];
+export const HUMAN: Bones = [
   [-1, 0, 1, 0], [B.hips, 0, 1.05, 0], [B.torso, 0, 1.62, 0],
   [B.torso, 0.31 - TUCK, 1.47, 0], [B.armL, 0.37 - TUCK, 1.17, 0], [B.torso, TUCK - 0.31, 1.47, 0], [B.armR, TUCK - 0.37, 1.17, 0],
   [B.hips, 0.12, 0.98, 0], [B.legL, 0.145, 0.53, 0], [B.hips, -0.12, 0.98, 0], [B.legR, -0.145, 0.53, 0],
   [B.foreR, TUCK - 0.39, 0.86, 0.04], [B.foreL, 0.39 - TUCK, 0.86, 0.04], [B.torso, 0, 1.5, -0.17], [B.hips, 0, 1.0, 0],
   [B.cape, 0, 1.06, -0.24], [B.cape2, 0, 0.66, -0.28],
 ];
-const MIRROR: Partial<Record<number, number>> = { [B.armL]: B.armR, [B.foreL]: B.foreR, [B.legL]: B.legR, [B.shinL]: B.shinR };
+const MIRROR: Partial<Record<number, number>> = { [B.armL]: B.armR, [B.foreL]: B.foreR, [B.legL]: B.legR, [B.shinL]: B.shinR, [B.off]: B.main };
+
+/** The pieces a hero wears, as the shader numbers them. */
+export const enum Part { none, weapon, helmet, armor, gloves, pants, boots, offhand }
+export const PARTS = 8;
 
 export type Weights = (x: number, y: number, z: number) => [bone: number, weight: number][];
 export interface PartOpts {
@@ -30,7 +35,7 @@ export interface PartOpts {
   metal?: number;
   /** Constant self-illumination, for eyes and gems. */
   glow?: number;
-  /** Which upgrade level lights this part: 1 weapon, 2 helmet, 3 armour. */
+  /** Which worn piece this part belongs to, and so whose upgrade level lights it. See `Part`. */
   slot?: number;
   /** Surface detail. Defaults to plate for metal and cloth for the rest. */
   layer?: Skin;
@@ -53,6 +58,10 @@ export class RigBuilder {
   private bone: number[] = [];
   private weight: number[] = [];
   private idx: number[] = [];
+  /** Where the joints sit, for creatures that are not built like people. */
+  bones: Bones | null = null;
+  /** Height of the middle and the reach from there. */
+  bound: [y: number, r: number] = [1.1, 2.6];
 
   private bind(list: [number, number][]) {
     const w = list.slice(0, 4), sum = w.reduce((s, b) => s + b[1], 0) || 1;
@@ -133,7 +142,8 @@ export class RigBuilder {
 
   /** With `only`, keeps just the parts lit by that upgrade slot, and with `floor` only those above it. */
   build(only = 0, floor = -9) {
-    for (let i = 0; i < this.pos.length / 3; i++) {
+    const people = !this.bones || this.bones[B.armL] === HUMAN[B.armL];
+    if (people) for (let i = 0; i < this.pos.length / 3; i++) {
       let w = 0;
       for (let k = i * 4; k < i * 4 + 4; k++) if (ARM.has(this.bone[k])) w += this.weight[k] * (this.bone[k] === B.armR || this.bone[k] === B.foreR || this.bone[k] === B.main ? 1 : -1);
       this.pos[i * 3] += w * TUCK;
@@ -153,7 +163,8 @@ export class RigBuilder {
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(this.bone, 4));
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.weight, 4));
     g.setIndex(this.idx);
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 2.6);
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, this.bound[0], 0), this.bound[1]);
+    if (this.bones) g.userData.bones = this.bones;
     return g;
   }
 }
@@ -200,8 +211,10 @@ export function environment(renderer: THREE.WebGLRenderer, id: string, sky: stri
 }
 
 export interface RigUniforms {
-  uGlow: { value: THREE.Vector3 };
+  /** Upgrade level of each part, and 1 where it is exalted. */
+  uGlow: { value: number[] };
   uGlowCol: { value: THREE.Color[] };
+  uRare: { value: number[] };
   uFlash: { value: number };
   uTint: { value: THREE.Color };
 }
@@ -210,8 +223,9 @@ const PARS = 'varying vec4 vMat; varying vec3 vRest; varying vec3 vRestN; varyin
 
 export function rigMaterial(): { mat: THREE.MeshStandardMaterial; u: RigUniforms } {
   const u: RigUniforms = {
-    uGlow: { value: new THREE.Vector3() },
-    uGlowCol: { value: [new THREE.Color(), new THREE.Color(), new THREE.Color()] },
+    uGlow: { value: new Array(PARTS).fill(0) },
+    uGlowCol: { value: Array.from({ length: PARTS }, () => new THREE.Color()) },
+    uRare: { value: new Array(PARTS).fill(0) },
     uFlash: { value: 0 },
     uTint: { value: new THREE.Color(0, 0, 0) },
   };
@@ -227,7 +241,7 @@ export function rigMaterial(): { mat: THREE.MeshStandardMaterial; u: RigUniforms
       #endif`,
     fPars: `precision mediump sampler2DArray;
       ${PARS}
-      uniform sampler2DArray uSkin; uniform vec3 uGlow; uniform vec3 uGlowCol[3]; uniform float uFlash; uniform vec3 uTint;
+      uniform sampler2DArray uSkin; uniform float uGlow[8]; uniform vec3 uGlowCol[8]; uniform float uRare[8]; uniform float uFlash; uniform vec3 uTint;
       vec3 sRel; vec2 sTone;`,
     map: `{
         vec3 n = normalize(vRestN), w = pow(abs(n), vec3(5.0)); w /= w.x + w.y + w.z;
@@ -248,8 +262,18 @@ export function rigMaterial(): { mat: THREE.MeshStandardMaterial; u: RigUniforms
       // A thread of moonlight along every outline keeps figures clear of the dark behind them.
       totalEmissiveRadiance += vec3(0.30, 0.38, 0.55) * rim * (0.10 + 0.25 * max(0.0, (vec4(normal, 0.0) * viewMatrix).y)) * vOpen;
       if (vMat.z > 0.5) {
-        float lvl = vMat.z < 1.5 ? uGlow.x : vMat.z < 2.5 ? uGlow.y : uGlow.z;
-        vec3 gc = vMat.z < 1.5 ? uGlowCol[0] : vMat.z < 2.5 ? uGlowCol[1] : uGlowCol[2];
+        int part = int(vMat.z + 0.5);
+        float lvl = uGlow[part];
+        vec3 gc = uGlowCol[part];
+        if (uRare[part] > 0.5) {
+          // Exalted pieces wear a film like oil on water, whose colours turn with the light and never settle.
+          float turn = dot(normal, eye) * 1.5 + normal.y * 0.5 + texture2D(uNoise, vRest.xy * 0.7 + uTime * 0.02).r * 0.9 - uTime * 0.12;
+          vec3 film = 0.5 + 0.5 * cos(6.28318 * (turn + vec3(0.0, 0.36, 0.62)));
+          film = mix(film, vec3(0.35, 1.0, 0.72), 0.3);
+          float sweep = pow(0.5 + 0.5 * sin(vRest.y * 5.0 + vRest.x * 2.0 - uTime * 1.7), 14.0);
+          roughnessFactor *= 0.7;
+          totalEmissiveRadiance += film * (0.05 + rim * 0.55 + sweep * 0.32) * mix(0.55, 1.0, vOpen) * (lvl > 8.5 ? 0.5 : lvl > 6.5 ? 0.7 : 1.0);
+        }
         if (lvl > 6.5) {
           // +7 and up: the piece turns to liquid chrome in its own colour. Bright bands are looked up by the way
           // the surface faces, so they slide over it with every step, and drift on their own when it stands still.
@@ -257,7 +281,7 @@ export function rigMaterial(): { mat: THREE.MeshStandardMaterial; u: RigUniforms
           vec3 shine = mix(mix(own, vec3(1.0), 0.22), gc, lvl > 8.5 ? 0.6 : 0.22);
           float swirl = texture2D(uNoise, normal.xy * 0.33 + vec2(uTime * 0.021, uTime * 0.034)).r;
           float wave = sin(normal.x * 3.4 + normal.y * 5.2 + swirl * 7.5 + uTime * 0.7), band = pow(0.5 + 0.5 * wave, 5.0);
-          float s = lvl > 7.5 ? 1.0 : 0.72;
+          float s = lvl > 8.5 ? 0.62 : lvl > 7.5 ? 1.0 : 0.72;
           roughnessFactor *= 0.55;
           totalEmissiveRadiance += shine * s * (band * (0.16 + 0.30 * sTone.x * sTone.x) * mix(0.45, 1.0, vOpen) + rim * 0.26 + 0.035);
           if (lvl > 8.5) {
@@ -266,7 +290,7 @@ export function rigMaterial(): { mat: THREE.MeshStandardMaterial; u: RigUniforms
             float n = texture2D(uNoise, q).r, flow = smoothstep(0.42, 0.78, n), pulse = 0.74 + 0.26 * sin(uTime * 3.4 + vRest.y * 2.2);
             float vein = smoothstep(0.045, 0.0, abs(texture2D(uNoise, q * 1.7 + 0.4).g - 0.5));
             float heat = 0.62 + (lvl - 9.0) * 0.26;
-            totalEmissiveRadiance += gc * pulse * heat * (rim * 1.45 + flow * 0.34 + vein * 0.30 * vOpen + 0.05);
+            totalEmissiveRadiance += gc * pulse * heat * (rim * 1.25 + flow * 0.27 + vein * 0.30 * vOpen + 0.03);
           }
         }
       }
@@ -281,12 +305,12 @@ export function glowColor(level: number, out = new THREE.Color()) {
   return out.set(level >= 11 ? '#b45cff' : level === 10 ? '#ff4214' : level === 9 ? '#ffa01e' : '#7fa8ff');
 }
 
-function skeleton() {
-  const bones = BONES.map(() => new THREE.Bone());
-  BONES.forEach(([p, x, y, z], i) => {
+function skeleton(layout: Bones = HUMAN) {
+  const bones = layout.map(() => new THREE.Bone());
+  layout.forEach(([p, x, y, z], i) => {
     const b = bones[i];
     if (p < 0) return b.position.set(x, y, z);
-    const [, px, py, pz] = BONES[p];
+    const [, px, py, pz] = layout[p];
     b.position.set(x - px, y - py, z - pz);
     bones[p].add(b);
   });
@@ -295,11 +319,12 @@ function skeleton() {
 
 export class Rig {
   mesh: THREE.SkinnedMesh;
-  bones = skeleton();
+  bones: THREE.Bone[];
   u: RigUniforms;
   constructor(geometry: THREE.BufferGeometry) {
     const { mat, u } = rigMaterial();
     this.u = u;
+    this.bones = skeleton(geometry.userData.bones);
     this.mesh = new THREE.SkinnedMesh(geometry, mat);
     this.mesh.add(this.bones[0]);
     this.mesh.updateMatrixWorld(true);
@@ -310,9 +335,11 @@ export class Rig {
     this.mesh.boundingSphere = geometry.boundingSphere!.clone();
   }
   setGeometry(g: THREE.BufferGeometry) { this.mesh.geometry = g; }
-  setGlow(weapon: number, helmet: number, armor: number) {
-    this.u.uGlow.value.set(weapon, helmet, armor);
-    [weapon, helmet, armor].forEach((l, i) => glowColor(l, this.u.uGlowCol.value[i]));
+  /** Lights one part by its upgrade level, or puts it out. */
+  setGlow(part: Part, level: number, rare: boolean) {
+    this.u.uGlow.value[part] = level;
+    this.u.uRare.value[part] = rare ? 1 : 0;
+    glowColor(level, this.u.uGlowCol.value[part]);
   }
   dispose() {
     (this.mesh.material as THREE.Material).dispose();

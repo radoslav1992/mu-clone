@@ -1,11 +1,14 @@
 import {
-  ASCEND_BONUS_POINTS, BAG_COLS, BAG_EXTRA_ROWS, CLASSES, EQUIP_SLOTS, ITEMS, MAX_CHARACTERS, MAX_LEVEL, MAX_POTIONS, VAULT_ROWS,
-  goldShop, sellPrice, type ClassId, type EquipSlot, type ItemRow,
+  ASCEND_BONUS_POINTS, ASCEND_LEVEL, BAG_COLS, BAG_EXTRA_ROWS, CLASSES, EQUIP_SLOTS, ITEMS, MAX_CHARACTERS, MAX_LEVEL, MAX_POTIONS, VAULT_ROWS,
+  RIFTBLADE_LEVEL, ascendExtra, goldShop, sellPrice, usersOf, type ClassId, type EquipSlot, type ItemRow,
 } from '../shared/data';
 import { findRoom, isSound, pack, planMove, planTidy, type Loc } from '../shared/bag';
-import type { Gear } from '../shared/formulas';
-import type { Appearance, CharacterSummary, CharacterView, UserView } from '../shared/protocol';
-import { ZONES, isZone, type ZoneId } from '../shared/world';
+import { gearFrom, type Gear, type Place } from '../shared/formulas';
+import { optWorth, readOpts } from '../shared/options';
+import { BAR, SKILLS, knows, learned, rankSkill, readBar, uses } from '../shared/skills';
+import type { Appearance, CharacterSummary, CharacterView, Look, UserView } from '../shared/protocol';
+import { className, isGrown, proofs, trialOf } from '../shared/trials';
+import { ZONES, homeOf, isTown, isZone, type ZoneId } from '../shared/world';
 import type { UserRow } from './auth';
 import type { Env } from './env';
 import { ApiError, assertSql, int, isAssertFailure, isCheckFailure, isUniqueFailure, str } from './http';
@@ -16,24 +19,25 @@ export interface CharacterRow {
   str: number; agi: number; vit: number; ene: number; stat_points: number;
   hp: number; mp: number; gold: number; hp_potions: number; mp_potions: number;
   forge_charms: number; bag_rows: number; wing_skin: string | null; aura_skin: string | null; pet_active: number;
-  zone: ZoneId; x: number; z: number; session_nonce: string | null;
+  zone: ZoneId; x: number; z: number; session_nonce: string | null; kit: number;
+  skills: string; bar: string;
+  calling: ClassId | null; trial: number; boon: number;
 }
+/** Puts the right class on a row as it comes from the table, where a Riftblade is a knight with a calling. */
+export const asHero = <T extends CharacterRow | null>(row: T): T => (row?.calling && CLASSES[row.calling] ? { ...row, class: row.calling } : row);
 
 export const slotOf = (s: EquipSlot) => EQUIP_SLOTS.indexOf(s);
 
-export function gearFrom(items: Pick<ItemRow, 'base_id' | 'upgrade' | 'slot'>[]): Gear {
-  const gear: Gear = {};
-  for (const i of items) gear[EQUIP_SLOTS[i.slot]] = { base_id: i.base_id, upgrade: i.upgrade };
-  return gear;
-}
-
-export function appearance(row: Pick<CharacterRow, 'wing_skin' | 'aura_skin' | 'pet_active'>, gear: Gear): Appearance {
-  const look = (s: EquipSlot): [number, number] | null => {
+export function appearance(row: Pick<CharacterRow, 'class' | 'trial' | 'wing_skin' | 'aura_skin' | 'pet_active'>, gear: Gear): Appearance {
+  const look = (s: Place): Look | null => {
     const g = gear[s];
-    return g ? [ITEMS[g.base_id].tier, g.upgrade] : null;
+    return g ? (readOpts(g.opts).ex ? [ITEMS[g.base_id].tier, g.upgrade, 1] : [ITEMS[g.base_id].tier, g.upgrade]) : null;
   };
+  const from = (s: Place) => { const cls = gear[s] && ITEMS[gear[s]!.base_id].cls; return cls && cls !== row.class ? cls : undefined; }, wc = from('weapon'), oc = from('offhand');
   return {
+    ...(wc ? { wc } : {}), ...(oc ? { oc } : {}), ...(isGrown(row.class, row.trial) ? { g: 1 as const } : {}),
     helmet: look('helmet'), armor: look('armor'), weapon: look('weapon'),
+    gloves: look('gloves'), pants: look('pants'), boots: look('boots'), offhand: look('offhand'),
     wings: row.wing_skin ?? gear.wings?.base_id ?? null,
     wingUp: gear.wings?.upgrade ?? 0,
     aura: row.aura_skin,
@@ -55,19 +59,23 @@ export async function syncAfter(env: Env, c: CharacterRow) {
 // ---------------------------------------------------------------- reads
 
 export async function loadCharacter(env: Env, user: UserRow, id: string): Promise<CharacterRow> {
-  const c = await env.DB.prepare('SELECT * FROM characters WHERE id = ? AND user_id = ?').bind(id, user.id).first<CharacterRow>();
+  const c = asHero(await env.DB.prepare('SELECT * FROM characters WHERE id = ? AND user_id = ?').bind(id, user.id).first<CharacterRow>());
   if (!c) throw new ApiError(404, 'Character not found.');
   return c;
 }
 
 export function requireTown(c: CharacterRow) {
-  if (c.zone !== 'haven') throw new ApiError(409, 'Return to Haven Citadel to do this.');
+  if (!isTown(c.zone)) throw new ApiError(409, 'Return to Haven Citadel or Elmhallow to do this.');
+}
+/** Above the clouds, wings are the only thing between a hero and the ground. */
+function keepWings(c: CharacterRow, item: Pick<ItemRow, 'base_id' | 'location'>) {
+  if (item.location === 'equip' && item.base_id.startsWith('wings_') && ZONES[zoneOf(c)].wings) throw new ApiError(409, `You would fall. Take your wings off once you have left ${ZONES[zoneOf(c)].name}.`);
 }
 
 export async function characterView(env: Env, user: UserRow, id: string): Promise<CharacterView> {
   const c = await loadCharacter(env, user, id);
   const items = await loadItems(env.DB, id);
-  const { user_id, session_nonce, hp, mp, x, z, ...rest } = c;
+  const { user_id, session_nonce, hp, mp, x, z, kit, calling, ...rest } = c;
   return { ...rest, bag_rows: bagRows(c), items };
 }
 
@@ -83,16 +91,32 @@ export async function userView(env: Env, userId: string): Promise<UserView> {
   };
 }
 
+/**
+ * Armour used to come in two pieces. Heroes from then get gloves, trousers and boots to match what they wear,
+ * once, in the transaction that marks them as served.
+ */
+const outfit = (db: D1Database, userId: string) => {
+  const waiting = `SELECT id FROM characters WHERE user_id = ? AND kit = 0`;
+  return [
+    ...(['gloves', 'pants', 'boots'] as const).map((s) => db.prepare(
+      `INSERT OR IGNORE INTO inventory_items (id, character_id, base_id, location, slot, created_at)
+       SELECT lower(hex(randomblob(16))), character_id, '${s}_' || substr(base_id, 7), 'equip', ${slotOf(s)}, ? FROM inventory_items
+       WHERE location = 'equip' AND base_id LIKE 'armor_%' AND character_id IN (${waiting})`).bind(Date.now(), userId)),
+    db.prepare('UPDATE characters SET kit = 1 WHERE user_id = ? AND kit = 0').bind(userId),
+  ];
+};
+
 export async function characterList(env: Env, userId: string): Promise<CharacterSummary[]> {
+  if (await env.DB.prepare('SELECT 1 FROM characters WHERE user_id = ? AND kit = 0').bind(userId).first()) await env.DB.batch(outfit(env.DB, userId));
   const [chars, equips] = await env.DB.batch([
     env.DB.prepare('SELECT * FROM characters WHERE user_id = ? ORDER BY created_at').bind(userId),
     env.DB.prepare(
-      `SELECT i.character_id, i.base_id, i.upgrade, i.slot FROM inventory_items i
+      `SELECT i.character_id, i.base_id, i.upgrade, i.slot, i.opts FROM inventory_items i
        JOIN characters c ON c.id = i.character_id WHERE c.user_id = ? AND i.location = 'equip'`,
     ).bind(userId),
   ]);
   const gear = equips.results as (ItemRow & { character_id: string })[];
-  return (chars.results as unknown as CharacterRow[]).map((c) => ({
+  return (chars.results as unknown as CharacterRow[]).map(asHero).map((c) => ({
     id: c.id, name: c.name, class: c.class, level: c.level, resets: c.resets, zone: c.zone,
     look: appearance(c, gearFrom(gear.filter((g) => g.character_id === c.id))),
   }));
@@ -107,24 +131,31 @@ export async function createCharacter(env: Env, user: UserRow, nameIn: unknown, 
   }
   const cls = CLASSES[clsIn as ClassId];
   if (!cls) throw new ApiError(400, 'Pick a class.');
+  const rift = cls.id === 'riftblade';
   const id = crypto.randomUUID();
   const now = Date.now();
-  const { x, z } = ZONES.haven.spawn;
+  const home = homeOf(cls.id), { x, z } = ZONES[home].spawn;
   const item = (base: string, slot: EquipSlot) =>
     env.DB.prepare(`INSERT INTO inventory_items (id, character_id, base_id, location, slot, created_at) VALUES (?, ?, ?, 'equip', ?, ?)`)
       .bind(crypto.randomUUID(), id, base, slotOf(slot), now);
   try {
     await env.DB.batch([
       assertSql(env.DB, '(SELECT COUNT(*) FROM characters WHERE user_id = ?) < ?', user.id, MAX_CHARACTERS),
+      ...(rift ? [assertSql(env.DB, 'EXISTS (SELECT 1 FROM characters WHERE user_id = ? AND (level >= ? OR resets > 0))', user.id, RIFTBLADE_LEVEL)] : []),
       env.DB.prepare(
-        `INSERT INTO characters (id, user_id, name, class, str, agi, vit, ene, hp, mp, gold, hp_potions, mp_potions, zone, x, z, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 9999, 9999, 300, 20, 10, 'haven', ?, ?, ?)`,
-      ).bind(id, user.id, name, cls.id, cls.base.str, cls.base.agi, cls.base.vit, cls.base.ene, x, z, now),
-      item(`weapon_${cls.id}_1`, 'weapon'),
+        `INSERT INTO characters (id, user_id, name, class, str, agi, vit, ene, hp, mp, gold, hp_potions, mp_potions, zone, x, z, kit, calling, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 9999, 9999, 300, 20, 10, ?, ?, ?, 1, ?, ?)`,
+      ).bind(id, user.id, name, rift ? 'knight' : cls.id, cls.base.str, cls.base.agi, cls.base.vit, cls.base.ene, home, x, z, rift ? cls.id : null, now),
+      item(`weapon_${cls.arms[0]}_1`, 'weapon'),
       item('armor_1', 'armor'),
+      item('pants_1', 'pants'),
+      item('boots_1', 'boots'),
     ]);
   } catch (e) {
-    if (isAssertFailure(e)) throw new ApiError(409, `You can have up to ${MAX_CHARACTERS} characters.`);
+    if (isAssertFailure(e)) {
+      const n = (await env.DB.prepare('SELECT COUNT(*) AS n FROM characters WHERE user_id = ?').bind(user.id).first<{ n: number }>())!.n;
+      throw new ApiError(409, n < MAX_CHARACTERS ? `Bring a hero to level ${RIFTBLADE_LEVEL} first. Then a Riftblade will answer you.` : `You can have up to ${MAX_CHARACTERS} characters.`);
+    }
     if (isUniqueFailure(e, 'name')) throw new ApiError(409, 'That name is taken.');
     throw e;
   }
@@ -152,7 +183,7 @@ const relay = (db: D1Database, characterId: string, loc: Loc, layout: Pick<ItemR
 export async function loadItems(db: D1Database, characterId: string): Promise<ItemRow[]> {
   for (let attempt = 0; ; attempt++) {
     const { results: items } = await db.prepare(
-      'SELECT id, base_id, location, slot, upgrade, quantity FROM inventory_items WHERE character_id = ? AND quantity > 0 ORDER BY slot',
+      'SELECT id, base_id, location, slot, upgrade, quantity, opts FROM inventory_items WHERE character_id = ? AND quantity > 0 ORDER BY slot',
     ).bind(characterId).all<ItemRow>();
     const messy = (['bag', 'vault'] as const).filter((l) => !isSound(items.filter((i) => i.location === l)));
     if (!messy.length) return items;
@@ -176,6 +207,7 @@ export async function moveItem(env: Env, c: CharacterRow, body: Record<string, u
 
   const m = planMove(items, item, to, slot, { bag: bagRows(c), vault: VAULT_ROWS }, c);
   if (typeof m === 'string') throw new ApiError(409, m);
+  if (m.other?.to !== 'equip') keepWings(c, item);
   const at = (i: ItemRow) => assertSql(db, 'EXISTS (SELECT 1 FROM inventory_items WHERE id = ? AND location = ? AND slot = ? AND quantity = ?)', i.id, i.location, i.slot, i.quantity);
   const place = (id: string, loc: string, s: number) => db.prepare('UPDATE inventory_items SET location = ?, slot = ? WHERE id = ?').bind(loc, s, id);
   const batch = [at(item)], other = items.find((i) => i.id === (m.merge ?? m.other?.id));
@@ -228,9 +260,9 @@ export async function sellItem(env: Env, c: CharacterRow, body: Record<string, u
   const item = await env.DB.prepare(`SELECT * FROM inventory_items WHERE id = ? AND character_id = ? AND location = 'bag'`)
     .bind(str(body.itemId, 'itemId'), c.id).first<ItemRow>();
   if (!item) throw new ApiError(404, 'That item is not in your bag.');
-  const gold = sellPrice(item.base_id, item.upgrade, item.quantity);
+  const gold = sellPrice(item.base_id, item.upgrade, item.quantity, optWorth(item.opts));
   await runInventory(env.DB, [
-    assertSql(env.DB, `EXISTS (SELECT 1 FROM inventory_items WHERE id = ? AND location = 'bag' AND upgrade = ? AND quantity = ?)`, item.id, item.upgrade, item.quantity),
+    assertSql(env.DB, `EXISTS (SELECT 1 FROM inventory_items WHERE id = ? AND location = 'bag' AND upgrade = ? AND quantity = ? AND opts = ?)`, item.id, item.upgrade, item.quantity, item.opts),
     env.DB.prepare('DELETE FROM inventory_items WHERE id = ?').bind(item.id),
     env.DB.prepare('UPDATE characters SET gold = gold + ? WHERE id = ?').bind(gold, c.id),
   ]);
@@ -240,29 +272,30 @@ export async function sellItem(env: Env, c: CharacterRow, body: Record<string, u
 
 /** Throws a piece on the ground beside the hero, where others can take it after a while. */
 export async function dropItem(env: Env, c: CharacterRow, body: Record<string, unknown>) {
-  const item = await env.DB.prepare(`SELECT id, base_id, upgrade, quantity FROM inventory_items WHERE id = ? AND character_id = ? AND location IN ('bag', 'equip') AND quantity > 0`)
+  const item = await env.DB.prepare(`SELECT id, base_id, location, upgrade, quantity, opts FROM inventory_items WHERE id = ? AND character_id = ? AND location IN ('bag', 'equip') AND quantity > 0`)
     .bind(str(body.itemId, 'itemId'), c.id).first<ItemRow>();
   if (!item) throw new ApiError(404, 'That item is no longer there.');
+  keepWings(c, item);
   const r = c.session_nonce ? await env.ZONE_ROOM.get(env.ZONE_ROOM.idFromName(c.zone)).discard(c.id, item) : 'away';
   if (r === 'away') throw new ApiError(409, 'You cannot drop anything right now.');
   if (r === 'changed') throw new ApiError(409, 'Your inventory just changed. Try again.');
 }
 
 /** Finds room in the bag and builds the statements that put a piece there, or null when it is full. They abort if the room was lost. */
-export async function bagInsert(db: D1Database, characterId: string, rows: number, baseId: string, upgrade: number, quantity = 1) {
+export async function bagInsert(db: D1Database, characterId: string, rows: number, baseId: string, upgrade: number, quantity = 1, opts = '') {
   const items = await loadItems(db, characterId), slot = findRoom(items.filter((i) => i.location === 'bag'), baseId, rows);
   if (slot < 0) return null;
   return [
     settled(db, characterId, 'bag', items),
-    db.prepare(`INSERT INTO inventory_items (id, character_id, base_id, location, slot, upgrade, quantity, created_at) VALUES (?, ?, ?, 'bag', ?, ?, ?, ?)`)
-      .bind(crypto.randomUUID(), characterId, baseId, slot, upgrade, quantity, Date.now()),
+    db.prepare(`INSERT INTO inventory_items (id, character_id, base_id, location, slot, upgrade, quantity, opts, created_at) VALUES (?, ?, ?, 'bag', ?, ?, ?, ?, ?)`)
+      .bind(crypto.randomUUID(), characterId, baseId, slot, upgrade, quantity, opts, Date.now()),
   ];
 }
 
 export async function buyWithGold(env: Env, c: CharacterRow, body: Record<string, unknown>) {
   requireTown(c);
   const offer = goldShop(c.class).find((o) => o.sku === body.sku);
-  if (!offer) throw new ApiError(400, 'Mirelle does not sell that.');
+  if (!offer) throw new ApiError(400, 'The shop does not sell that.');
   await syncBefore(env, c);
   const db = env.DB;
   const batch = [db.prepare('UPDATE characters SET gold = gold - ? WHERE id = ?').bind(offer.price, c.id)];
@@ -306,15 +339,88 @@ export async function allocate(env: Env, c: CharacterRow, body: Record<string, u
   await syncAfter(env, c);
 }
 
+/** What one level above the lowest adds to an ascension. */
+const EACH = ascendExtra(ASCEND_LEVEL + 1);
 export async function ascend(env: Env, c: CharacterRow) {
   requireTown(c);
   await syncBefore(env, c);
   const b = CLASSES[c.class].base;
   const r = await env.DB.prepare(
-    `UPDATE characters SET level = 1, exp = 0, resets = resets + 1, str = ?, agi = ?, vit = ?, ene = ?, stat_points = (resets + 1) * ?
+    // Every value on the right is the one from before, the level included.
+    `UPDATE characters SET level = 1, exp = 0, resets = resets + 1, str = ?, agi = ?, vit = ?, ene = ?,
+       boon = boon + (MIN(level, ?) - ?) * ?, stat_points = (resets + 1) * ? + boon + (MIN(level, ?) - ?) * ?
      WHERE id = ? AND level >= ? AND resets = ?`,
-  ).bind(b.str, b.agi, b.vit, b.ene, ASCEND_BONUS_POINTS, c.id, MAX_LEVEL, c.resets).run();
-  if (!r.meta.changes) throw new ApiError(409, `Reach level ${MAX_LEVEL} to ascend.`);
+  ).bind(b.str, b.agi, b.vit, b.ene, MAX_LEVEL, ASCEND_LEVEL, EACH, ASCEND_BONUS_POINTS, MAX_LEVEL, ASCEND_LEVEL, EACH, c.id, ASCEND_LEVEL, c.resets).run();
+  if (!r.meta.changes) throw new ApiError(409, `Reach level ${ASCEND_LEVEL} to ascend.`);
+  await syncAfter(env, c);
+}
+
+/** Hands Sister Averil what she asked for. The proof is used up, and the hero rises. */
+export async function swear(env: Env, c: CharacterRow) {
+  requireTown(c);
+  const t = trialOf(c.class, c.trial);
+  if (!t) throw new ApiError(409, 'There is nothing left for you to swear.');
+  const db = env.DB, need = proofs(c.class, c.trial), items = await loadItems(db, c.id);
+  const found = need.map((id) => items.find((i) => i.location === 'bag' && i.base_id === id)), gone = need.filter((_, i) => !found[i]);
+  if (gone.length) throw new ApiError(409, `Sister Averil still waits for ${gone.map((id) => ITEMS[id].name).join(' and ')}.`);
+  await syncBefore(env, c);
+  const skill = isGrown(c.class, c.trial + 1) && !isGrown(c.class, c.trial) ? rankSkill(c.class) : undefined, bar = readBar(c.bar, c.class), free = bar.indexOf('');
+  if (skill && free >= 0) bar[free] = skill.id;
+  try {
+    await db.batch([
+      ...found.map((i) => assertSql(db, `EXISTS (SELECT 1 FROM inventory_items WHERE id = ? AND character_id = ? AND location = 'bag')`, i!.id, c.id)),
+      assertSql(db, 'EXISTS (SELECT 1 FROM characters WHERE id = ? AND trial = ? AND level >= ?)', c.id, c.trial, t.level),
+      ...found.map((i) => db.prepare('DELETE FROM inventory_items WHERE id = ?').bind(i!.id)),
+      db.prepare('UPDATE characters SET gold = gold - ?, trial = trial + 1, boon = boon + ?, stat_points = stat_points + ?, bar = ? WHERE id = ?')
+        .bind(t.gold, t.points, t.points, skill ? bar.join() : c.bar, c.id),
+    ]);
+  } catch (e) {
+    if (isCheckFailure(e, 'gold')) throw new ApiError(402, 'Not enough gold.');
+    if (!isAssertFailure(e)) throw e;
+    const now = await loadCharacter(env, { id: c.user_id } as UserRow, c.id);
+    throw new ApiError(409, now.trial === c.trial && now.level < t.level ? `Come back at level ${t.level}.` : 'Your inventory just changed. Try again.');
+  }
+  await syncAfter(env, c);
+  return { rose: skill ? className(c.class, true) : null };
+}
+
+// ---------------------------------------------------------------- skills
+
+/** Reads an orb or scroll. It is used up, and the skill takes the first empty place on the bar. */
+export async function learn(env: Env, c: CharacterRow, body: Record<string, unknown>) {
+  const db = env.DB, item = await db.prepare(`SELECT id, base_id FROM inventory_items WHERE id = ? AND character_id = ? AND location = 'bag'`)
+    .bind(str(body.itemId, 'itemId'), c.id).first<ItemRow>();
+  const b = item && ITEMS[item.base_id], skill = b?.skill && SKILLS[b.skill];
+  if (!item || !b || !skill) throw new ApiError(404, 'That item is not in your bag.');
+  if (!uses(c.class, skill.id)) throw new ApiError(409, `Only ${usersOf(b)} can learn ${skill.name}.`);
+  const known = learned(c.skills, c.class);
+  if (known.includes(skill.id)) throw new ApiError(409, `You already know ${skill.name}.`);
+  // The room may be ahead of the stored level by up to ten seconds.
+  await syncBefore(env, c);
+  const bar = readBar(c.bar, c.class), free = bar.indexOf('');
+  if (free >= 0) bar[free] = skill.id;
+  try {
+    await db.batch([
+      assertSql(db, `EXISTS (SELECT 1 FROM inventory_items WHERE id = ? AND character_id = ? AND location = 'bag')`, item.id, c.id),
+      assertSql(db, 'EXISTS (SELECT 1 FROM characters WHERE id = ? AND skills = ? AND (level >= ? OR resets > 0))', c.id, c.skills, skill.level),
+      db.prepare('DELETE FROM inventory_items WHERE id = ?').bind(item.id),
+      db.prepare('UPDATE characters SET skills = ?, bar = ? WHERE id = ?').bind([...known, skill.id].join(), bar.join(), c.id),
+    ]);
+  } catch (e) {
+    if (isAssertFailure(e)) throw new ApiError(409, `${skill.name} requires level ${skill.level}.`);
+    throw e;
+  }
+  await syncAfter(env, c);
+}
+
+/** Puts skills on the bar. A skill lent by a weapon may stay there while another weapon is in hand. */
+export async function setBar(env: Env, c: CharacterRow, body: Record<string, unknown>) {
+  const want = body.bar;
+  if (!Array.isArray(want) || want.length !== BAR || want.some((id) => typeof id !== 'string')) throw new ApiError(400, 'Missing or invalid "bar".');
+  const ids = want as string[];
+  const grown = isGrown(c.class, c.trial);
+  if (ids.some((id, i) => id && (!(SKILLS[id]?.from === 'weapon' ? uses(c.class, id) : knows(c.class, id, { skills: c.skills, armed: null, grown })) || ids.indexOf(id) !== i))) throw new ApiError(400, 'You do not know that skill.');
+  await env.DB.prepare('UPDATE characters SET bar = ? WHERE id = ?').bind(ids.join(), c.id).run();
   await syncAfter(env, c);
 }
 

@@ -58,6 +58,23 @@ export const tex = {
     ctx.fillRect(0, 0, 64, 64);
     return toTexture(c, true, false);
   }),
+  /** An orb web, torn in places. */
+  web: () => once('web', () => {
+    const [c, ctx] = canvas(512), r = rng(77), n = 17, arms = Array.from({ length: n }, (_, i) => ({ a: ((i + r() * 0.5) / n) * Math.PI * 2, l: 205 + r() * 48 }));
+    ctx.translate(256, 256);
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.7;
+    for (const { a, l } of arms) { ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * l, Math.sin(a) * l); ctx.stroke(); }
+    ctx.lineWidth = 1.2;
+    for (let q = 12; q < 220; q += 7 + q * 0.035) arms.forEach(({ a, l }, i) => {
+      const b = arms[(i + 1) % n];
+      if (q > Math.min(l, b.l) - 8 || r() < 0.09) return;
+      const sag = q * 0.9, m = (a + b.a + (i === n - 1 ? Math.PI * 2 : 0)) / 2;
+      ctx.globalAlpha = 0.5 + r() * 0.4;
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * q, Math.sin(a) * q); ctx.quadraticCurveTo(Math.cos(m) * sag, Math.sin(m) * sag, Math.cos(b.a) * q, Math.sin(b.a) * q); ctx.stroke();
+    });
+    return toTexture(c, true, false);
+  }),
   /** White rune circle on transparent black. Tinted for sigils, portals and casting marks. */
   rune: () => once('rune', () => {
     const [c, ctx] = canvas(512);

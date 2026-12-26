@@ -4,7 +4,7 @@ import { PARTY_MAX } from '../shared/social';
 import type { ZoneId } from '../shared/world';
 import type { Env } from './env';
 
-export interface Who { charId: string; name: string; cls: ClassId; level: number }
+export interface Who { charId: string; name: string; cls: ClassId; level: number; /** Holds the second class. */ grown?: 1 }
 interface Member extends Who { /** Null while the hero is offline or between zones, since `awayAt`. */ zone: ZoneId | null; awayAt: number }
 /** The first member leads. A party without members has been dissolved. */
 export interface Party { id: string; rev: number; at: number; members: Member[] }
@@ -38,7 +38,7 @@ export class PartyHall extends DurableObject<Env> {
   async enter(who: Who, zone: ZoneId): Promise<Party | null> {
     const p = this.of(who.charId), m = p?.members.find((k) => k.charId === who.charId);
     if (!p || !m) return null;
-    if (m.zone === zone && m.level === who.level) return p;
+    if (m.zone === zone && m.level === who.level && m.grown === who.grown) return p;
     Object.assign(m, who, { zone });
     return this.changed(p, zone);
   }

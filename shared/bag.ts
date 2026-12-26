@@ -1,4 +1,4 @@
-import { BAG_COLS, CLASSES, EQUIP_SLOTS, ITEMS, isJewel, type ClassId, type ItemRow } from './data';
+import { BAG_COLS, CLASSES, EQUIP_SLOTS, ITEMS, isJewel, suits, usersOf, type ClassId, type ItemRow } from './data';
 
 /**
  * How pieces lie in a bag or vault. Each covers a block of squares, and its slot is the top-left one.
@@ -71,9 +71,16 @@ export function planTidy(items: ItemRow[]): ItemRow[] | null {
 export function wearProblem(who: Wearer, base: string, slot: number): string | null {
   const b = ITEMS[base];
   if (b.kind !== 'gear' || EQUIP_SLOTS[slot] !== b.slot) return `${b.name} does not go in that slot.`;
-  if (b.cls && b.cls !== who.class) return `Only ${b.cls === 'ranger' ? 'a' : 'an'} ${CLASSES[b.cls].name} can use ${b.name}.`;
+  if (b.slot === 'helmet' && CLASSES[who.class].bare) return `A ${CLASSES[who.class].name} wears no helmet.`;
+  if (!suits(who.class, b)) return `Only ${usersOf(b)} can use ${b.name}.`;
   // Ascended characters keep the right to wear what they have earned.
   return who.level < b.level && !who.resets ? `${b.name} requires level ${b.level}.` : null;
+}
+
+/** Where a piece goes when it is put on without saying where: the first free place that takes it, or else the first one. */
+export function placeFor(base: string, worn: Pick<ItemRow, 'slot'>[]) {
+  const first = EQUIP_SLOTS.indexOf(ITEMS[base].slot!), free = EQUIP_SLOTS.findIndex((s, i) => s === ITEMS[base].slot && !worn.some((w) => w.slot === i));
+  return free < 0 ? first : free;
 }
 
 export interface Move {
@@ -88,10 +95,12 @@ export interface Move {
 export function planMove(all: ItemRow[], item: ItemRow, to: Loc, slot: number | undefined, rows: Rows, who: Wearer): Move | string {
   const name = ITEMS[item.base_id].name, at = (l: Loc) => all.filter((i) => i.location === l && i.id !== item.id);
   if (to === 'equip') {
-    const want = slot ?? EQUIP_SLOTS.indexOf(ITEMS[item.base_id].slot!), no = wearProblem(who, item.base_id, want);
+    const worns = at('equip'), want = slot ?? placeFor(item.base_id, worns), no = wearProblem(who, item.base_id, want);
     if (no) return no;
-    const worn = at('equip').find((i) => i.slot === want);
-    if (!worn || item.location === 'equip') return { slot: want };
+    const worn = worns.find((i) => i.slot === want);
+    if (!worn) return { slot: want };
+    // Two rings changing hands.
+    if (item.location === 'equip') return { slot: want, other: { id: worn.id, to: 'equip', slot: item.slot } };
     const home = settle(at(item.location), worn, item.slot, rows[item.location]);
     return home < 0 ? `Make room in your ${item.location} for ${ITEMS[worn.base_id].name} first.` : { slot: want, other: { id: worn.id, to: item.location, slot: home } };
   }

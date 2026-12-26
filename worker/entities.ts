@@ -1,10 +1,13 @@
 import {
-  CLASSES, POINTS_PER_LEVEL, TIER_LEVEL, type ClassId, type ItemRow, type MobDef, type Stats,
+  ARMS, CLASSES, ITEMS, TIER_LEVEL, type ClassId, type ItemRow, type MobDef, type Stats,
 } from '../shared/data';
-import { derive, mobStats, type Derived, type Gear, type MobStats } from '../shared/formulas';
+import { derive, gearFrom, mobStats, type Derived, type Gear, type MobStats } from '../shared/formulas';
+import { readOpts } from '../shared/options';
 import { F, type Appearance, type DropView, type HeroSpawn, type Me, type MobSpawn, type Personal, type Update } from '../shared/protocol';
+import { CLASS_SKILLS, COMBO, isAttack, knows, readBar, uses, type BuffId } from '../shared/skills';
+import { isGrown } from '../shared/trials';
 import type { Vec } from '../shared/world';
-import { appearance, bagRows, gearFrom, type CharacterRow } from './characters';
+import { appearance, bagRows, type CharacterRow } from './characters';
 import type { Party } from './party';
 import type { Deal } from './social';
 
@@ -47,6 +50,10 @@ export class Hero extends Body {
   level = 1;
   exp = 0;
   resets = 0;
+  /** Trials behind them. See trials.ts. */
+  trial = 0;
+  /** The trial they have just finished, until the zone has been told. */
+  rose = 0;
   stats: Stats = { str: 0, agi: 0, vit: 0, ene: 0 };
   gear: Gear = {};
   d!: Derived;
@@ -61,16 +68,25 @@ export class Hero extends Body {
 
   goal: Vec | null = null;
   target = 0;
-  queued = -1;
+  /** A skill that waits until its target is in reach. */
+  queued = '';
   lootGoal = 0;
-  cd: [number, number, number] = [0, 0, 0];
+  cd: Record<string, number> = {};
   cdDirty = true;
+  /** When the next skill may follow the last one. */
+  nextCast = 0;
+  skills = '';
+  bar: string[] = [];
+  buffs = new Map<BuffId, { until: number; k: number }>();
+  buffsDirty = false;
+  /** Different attacks that landed in a row, for a knight's combo. */
+  chain: string[] = [];
+  chainAt = 0;
+  /** Paying for a ride, so nothing else may take the hero away. */
+  leaving = false;
+  beast: Beast | null = null;
   nextAttack = 0;
   potReady = 0;
-  rageUntil = 0;
-  shieldUntil = 0;
-  healUntil = 0;
-  healPerSec = 0;
   lastHurt = 0;
   respawnAt = 0;
   deaths: number[] = [];
@@ -114,6 +130,8 @@ export class Hero extends Body {
       this.exp = row.exp;
       this.resets = row.resets;
     }
+    if (!fresh && row.trial > this.trial) this.rose = row.trial;
+    this.trial = row.trial;
     this.stats = { str: row.str, agi: row.agi, vit: row.vit, ene: row.ene };
     this.gold = row.gold + this.pend.gold;
     this.pts = row.stat_points + this.pend.pts;
@@ -122,6 +140,8 @@ export class Hero extends Body {
     this.bagRows = bagRows(row);
     this.bagFullUntil = 0; // The bag may have changed, so everything is worth another try.
     this.vipUntil = vipUntil;
+    this.skills = row.skills;
+    this.bar = readBar(row.bar, row.class);
     this.gear = gearFrom(equips);
     this.look = appearance(row, this.gear);
     this.recalc();
@@ -133,7 +153,27 @@ export class Hero extends Body {
     this.mp = Math.min(this.mp, this.d.maxMp);
   }
 
-  recalc() { this.d = derive(this.cls, this.level, this.stats, this.gear); }
+  recalc() {
+    const d = (this.d = derive(this.cls, this.level, this.stats, this.gear)), k = (id: BuffId) => this.buffs.get(id)?.k ?? 0;
+    d.maxHp = Math.round(d.maxHp * (1 + k('vigor') / 100));
+    d.def = Math.round(d.def * (1 + k('ward') / 100));
+    d.dmgPct += k('might');
+  }
+  /** Whether a skill can be used with what the hero knows and holds. */
+  can(id: string) {
+    const w = this.gear.weapon;
+    return this.bot ? uses(this.cls, id) : knows(this.cls, id, { skills: this.skills, armed: (w && readOpts(w.opts).skill && ITEMS[w.base_id].cls) || null, grown: isGrown(this.cls, this.trial) });
+  }
+  has(id: BuffId, now: number) { return now < (this.buffs.get(id)?.until ?? 0); }
+  /** Ends what has run out. */
+  fade(now: number) {
+    let gone = false;
+    for (const [id, b] of this.buffs) if (now >= b.until) { this.buffs.delete(id); gone = true; }
+    if (!gone) return;
+    this.recalc();
+    this.hp = Math.min(this.hp, this.d.maxHp);
+    this.buffsDirty = true;
+  }
 
   takePending() {
     const p = this.pend;
@@ -151,8 +191,8 @@ export class Hero extends Body {
   }
 
   flags(now: number) {
-    return (this.moving ? F.MOVING : 0) | (this.dead ? F.DEAD : 0) | (now < this.rageUntil ? F.RAGE : 0) |
-      (now < this.shieldUntil ? F.SHIELD : 0) | (now < this.healUntil ? F.HEAL : 0);
+    return (this.moving ? F.MOVING : 0) | (this.dead ? F.DEAD : 0) | (this.has('rage', now) ? F.RAGE : 0) | (this.has('shield', now) ? F.SHIELD : 0) |
+      (this.has('heal', now) ? F.HEAL : 0) | (this.has('vigor', now) ? F.VIGOR : 0) | (this.has('ward', now) ? F.WARD : 0) | (this.has('might', now) ? F.MIGHT : 0);
   }
 
   spawnView(): HeroSpawn {
@@ -166,18 +206,20 @@ export class Hero extends Body {
     return {
       hp: Math.max(0, Math.round(this.hp)), mp: Math.round(this.mp), mhp: this.d.maxHp, mmp: this.d.maxMp,
       lv: this.level, exp: Math.floor(this.exp), gold: this.gold, pts: this.pts, hpp: this.hpPot, mpp: this.mpPot,
-      cd: this.cd.map((t) => Math.max(0, t - now)) as Me['cd'], auto: this.auto ? 1 : 0,
+      cd: Object.fromEntries(Object.entries(this.cd).filter(([, t]) => t > now).map(([id, t]) => [id, t - now])),
+      bf: [...this.buffs].filter(([, b]) => b.until > now).map(([id, b]) => [id, b.until - now]),
+      ch: this.chain.length && now - this.chainAt < COMBO.window ? this.chain.length : 0, auto: this.auto ? 1 : 0,
     };
   }
   /** Marks the current state as known to the client, after a full `me` went out in a welcome. */
   markSent(me: Me) {
-    this.sent = { ...me, cd: undefined };
-    this.cdDirty = false;
+    this.sent = { ...me, cd: undefined, bf: undefined };
+    this.cdDirty = this.buffsDirty = false;
   }
 
   /** Personal part of this tick's frame, or null when there is nothing to say. */
   personal(now: number): Personal | null {
-    const { cd, ...cur } = this.me(now);
+    const { cd, bf, ...cur } = this.me(now);
     const me: Partial<Me> = {};
     let changed = false;
     for (const k of Object.keys(cur) as (keyof typeof cur)[]) {
@@ -189,6 +231,11 @@ export class Hero extends Body {
     if (this.cdDirty) {
       me.cd = cd;
       this.cdDirty = false;
+      changed = true;
+    }
+    if (this.buffsDirty) {
+      me.bf = bf;
+      this.buffsDirty = false;
       changed = true;
     }
     if (changed) {
@@ -215,6 +262,9 @@ export class Mob extends Body {
   wanderAt = 0;
   stunUntil = 0;
   slowUntil = 0;
+  /** Until then its armour is broken. */
+  brokenUntil = 0;
+  poison: { by: number; per: number; left: number; next: number } | null = null;
   returning = false;
   damage = new Map<number, number>();
   constructor(id: number, public def: MobDef, public level: number, x: number, z: number, public camp: number) {
@@ -228,10 +278,34 @@ export class Mob extends Body {
   }
   maxHp() { return this.st.hp; }
   flags(now: number) {
-    return (this.moving ? F.MOVING : 0) | (now < this.stunUntil ? F.STUN : 0) | (now < this.slowUntil ? F.SLOW : 0);
+    return (this.moving ? F.MOVING : 0) | (now < this.stunUntil ? F.STUN : 0) | (now < this.slowUntil ? F.SLOW : 0) |
+      (this.poison ? F.POISON : 0) | (now < this.brokenUntil ? F.BROKEN : 0);
   }
   spawnView(): MobSpawn {
     return { k: 'm', id: this.id, m: this.def.id, l: this.level, x: r2(this.x), z: r2(this.z), h: Math.max(1, Math.round((this.hp / this.st.hp) * 100)), f: this.flags(Date.now()) };
+  }
+}
+
+/** A creature that fights for a ranger. It is seen as a monster with a master. */
+export class Beast extends Body {
+  st: MobStats;
+  target = 0;
+  nextAttack = 0;
+  thinkAt = 0;
+  lastHurt = 0;
+  constructor(id: number, public def: MobDef, public level: number, public master: Hero, x: number, z: number) {
+    super(id);
+    const st = mobStats(def, level);
+    this.st = { ...st, hp: Math.round(st.hp * 1.6) };
+    this.hp = this.st.hp;
+    this.x = x;
+    this.z = z;
+    this.radius = 0.4 * def.scale;
+  }
+  maxHp() { return this.st.hp; }
+  flags() { return this.moving ? F.MOVING : 0; }
+  spawnView(): MobSpawn {
+    return { k: 'm', id: this.id, m: this.def.id, l: this.level, x: r2(this.x), z: r2(this.z), h: Math.max(1, Math.round((this.hp / this.st.hp) * 100)), f: this.flags(), o: this.master.id };
   }
 }
 
@@ -240,7 +314,7 @@ export interface Drop extends DropView {
   /** The character who threw it away. Their hero only picks it up again when told to. */
   by?: string;
 }
-export const dropView = ({ id, k, b, up, q, x, z, o }: Drop): DropView => ({ id, k, b, up, q, x: r2(x), z: r2(z), o });
+export const dropView = ({ id, k, b, up, op, q, x, z, o }: Drop): DropView => ({ id, k, b, up, ...(op ? { op } : {}), q, x: r2(x), z: r2(z), o });
 
 // ---------------------------------------------------------------- adventurer bots
 
@@ -251,26 +325,34 @@ export function makeBot(id: number, taken: Set<string>, level: number): Hero {
   h.bot = true;
   const names = BOT_NAMES.filter((n) => !taken.has(n));
   h.name = names[Math.floor(Math.random() * names.length)] ?? 'Wanderer';
-  h.cls = (Object.keys(CLASSES) as ClassId[])[Math.floor(Math.random() * 3)];
+  h.cls = level >= 50 && Math.random() < 0.15 ? 'riftblade' : ARMS[Math.floor(Math.random() * 3)];
   h.level = level;
   const c = CLASSES[h.cls];
-  const points = (level - 1) * POINTS_PER_LEVEL;
+  const points = (level - 1) * c.points, arms = c.arms[Math.floor(Math.random() * c.arms.length)];
   h.stats = { ...c.base };
-  h.stats[c.primary] += Math.round(points * 0.65);
+  h.stats[CLASSES[arms].primary] += Math.round(points * 0.65);
   h.stats.vit += Math.round(points * 0.35);
   let tier = 1;
   TIER_LEVEL.forEach((l, i) => { if (level >= l) tier = i + 1; });
-  const up = () => Math.min(11, Math.floor(Math.random() * (3 + level / 6)));
+  const up = () => Math.min(11, Math.floor(Math.random() * (3 + Math.min(level, 100) / 6)));
+  const wear = (base_id: string) => ({ base_id, upgrade: up(), opts: Math.random() < 0.05 ? 'x4' : '' });
   h.gear = {
-    weapon: { base_id: `weapon_${h.cls}_${tier}`, upgrade: up() },
-    armor: { base_id: `armor_${tier}`, upgrade: up() },
-    helmet: level > 6 ? { base_id: `helmet_${tier}`, upgrade: up() } : null,
-    wings: level > 32 ? { base_id: level > 60 ? 'wings_seraph' : 'wings_dusk', upgrade: 0 } : null,
+    weapon: wear(`weapon_${arms}_${tier}`), armor: wear(`armor_${tier}`), pants: wear(`pants_${tier}`), boots: wear(`boots_${tier}`),
+    gloves: level > 4 ? wear(`gloves_${tier}`) : null, helmet: level > 6 && !c.bare ? wear(`helmet_${tier}`) : null,
+    offhand: level > 10 && Math.random() < 0.7 ? wear(`offhand_${arms}_${tier}`) : null,
+    wings: level > 32 ? { base_id: level > 60 ? 'wings_seraph' : 'wings_dusk', upgrade: 0, opts: '' } : null,
   };
-  h.look = appearance({ wing_skin: null, aura_skin: null, pet_active: 0 }, h.gear);
+  h.bar = botBar(h.cls, level);
+  h.look = appearance({ class: h.cls, trial: 0, wing_skin: null, aura_skin: null, pet_active: 0 }, h.gear);
   h.recalc();
   h.hp = h.d.maxHp;
   h.mp = h.d.maxMp;
   return h;
 }
 
+/** What an adventurer of this level has on the bar: two attacks and two ways to help. No called beasts, which would take kills from players. */
+function botBar(cls: ClassId, level: number): string[] {
+  const can = CLASS_SKILLS[cls].filter((s) => s.kind !== 'blink' && s.kind !== 'call' && s.from !== 'weapon' && s.from !== 'rank' && (s.from === 'birth' || s.level <= level)).sort((a, b) => b.level - a.level);
+  const calm = can.filter((s) => !isAttack(s));
+  return [...new Set([...can.filter(isAttack).slice(0, 2), ...calm.slice(0, 1), ...calm.slice(-1)])].map((s) => s.id);
+}

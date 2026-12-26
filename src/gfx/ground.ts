@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { pathDistance, type PropKind, type Zone, type ZoneId } from '../../shared/world';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lit, world, type Fire } from './shading';
 import { surface, type SurfaceId } from './surfaces';
-import { fbm } from './textures';
+import { fbm, tex } from './textures';
 
 /** How far each prop's footprint reaches, for the soft dark contact it leaves on the ground. */
-const FOOT: Partial<Record<PropKind, number>> = { tree: 0.42, pine: 0.3, rock: 0.85, column: 0.8, grave: 0.45, brazier: 0.4, statue: 3.1, cart: 1.2, pillar: 1.35, crate: 0.95, well: 1.65, oak: 0.5, bush: 0.5, lamp: 0.2, crystal: 0.6 };
+const FOOT: Partial<Record<PropKind, number>> = { elder: 1.5, stump: 0.5, toadstool: 0.45, menhir: 0.6, cage: 0.9, post: 0.6, stair: 1.2, skyrock: 0.9, tree: 0.42, pine: 0.3, rock: 0.85, column: 0.8, grave: 0.45, brazier: 0.4, statue: 3.1, cart: 1.2, pillar: 1.35, crate: 0.95, well: 1.65, oak: 0.5, bush: 0.5, lamp: 0.2, crystal: 0.6, tomb: 1.15, pier: 1.0, idol: 1.9, shell: 0.7, vent: 0.7, coral: 0.45, kelp: 0.15, dune: 0, cactus: 0.3, palm: 0.25, rib: 0.35, obelisk: 0.85, wall: 1 };
 
 /** Red: worn path. Green: large-scale tone. Blue: light that reaches the ground past nearby props. Alpha: ice. */
 function groundMask(zone: Zone) {
@@ -33,6 +34,8 @@ function groundMask(zone: Zone) {
         for (const b of zone.boxes) if (b.prop !== 'fence') p = Math.max(p, 0.92 - Math.max(0, Math.hypot(Math.max(0, Math.abs(wx - b.x) - b.hw), Math.max(0, Math.abs(wz - b.z) - b.hd)) - 0.5) / 1.5);
         shade[i] *= 1 - 0.6 * Math.exp(-Math.max(0, zone.half + 0.4 - Math.max(Math.abs(wx), Math.abs(wz))) / 1.1);
       }
+      // In the sky, clouds keep clear of the round floors.
+      if (zone.wings) for (const [x, z, r] of [[...zone.lord!.at[0], 12.5], [zone.spawn.x, zone.spawn.z, 5.5], [0, 0, 6]]) p = Math.max(p, 1 - Math.min(1, Math.max(0, (Math.hypot(wx - x, wz - z) - r) / 3)));
       for (const camp of zone.camps) p = Math.max(p, 0.8 - Math.min(1, Math.hypot(wx - camp.x, wz - camp.z) / (camp.r * 1.35)));
       let ice = 0;
       for (const c of zone.pools ?? []) ice = Math.max(ice, 0.5 + (c.r - Math.hypot(wx - c.x, wz - c.z)) / 5);
@@ -46,24 +49,50 @@ function groundMask(zone: Zone) {
   return { mask: t, extent };
 }
 
-const FLOOR: Record<ZoneId, { a: SurfaceId; b: SurfaceId; sa: number; sb: number; wet: number; gain: number; ember: number; warp: number; tone: number }> = {
+const FLOOR: Record<Exclude<ZoneId, 'sky'>, { a: SurfaceId; b: SurfaceId; sa: number; sb: number; wet: number; gain: number; ember: number; warp: number; tone: number }> = {
   haven: { a: 'turf', b: 'cobble', sa: 0.25, sb: 0.19, wet: 0, gain: 1, ember: 0, warp: 3.4, tone: 0.7 },
+  grove: { a: 'turf', b: 'dirt', sa: 0.23, sb: 0.2, wet: 0.08, gain: 0.94, ember: 0, warp: 6, tone: 0.75 },
   ashen: { a: 'ash', b: 'dirt', sa: 0.24, sb: 0.21, wet: 0.05, gain: 1.05, ember: 0, warp: 8, tone: 1 },
   rime: { a: 'snow', b: 'slush', sa: 0.1, sb: 0.17, wet: 0, gain: 0.74, ember: 0, warp: 6, tone: 0.3 },
+  gaol: { a: 'crypt', b: 'flag', sa: 0.13, sb: 0.17, wet: 0.1, gain: 1, ember: 0, warp: 2, tone: 0.9 },
+  barrow: { a: 'crypt', b: 'crypt', sa: 0.115, sb: 0.15, wet: 0.24, gain: 0.98, ember: 0, warp: 5, tone: 0.8 },
+  deep: { a: 'silt', b: 'mosaic', sa: 0.15, sb: 0.2, wet: 0, gain: 0.95, ember: 0, warp: 6, tone: 0.8 },
+  sands: { a: 'sand', b: 'causeway', sa: 0.12, sb: 0.16, wet: 0, gain: 0.94, ember: 0, warp: 7, tone: 0.45 },
   spire: { a: 'crimson', b: 'crimson', sa: 0.165, sb: 0.165, wet: 0.12, gain: 0.8, ember: 1, warp: 1.2, tone: 1 },
 };
 
 /** How far the edge of a path strays, which the grass has to follow. */
-export const edgeWarp = (id: ZoneId) => FLOOR[id].warp;
+export const edgeWarp = (id: ZoneId) => (id === 'sky' ? 0 : FLOOR[id].warp);
 
-export function ground(zone: Zone) {
-  const f = FLOOR[zone.id], A = surface(f.a), B = surface(f.b), { mask, extent } = groundMask(zone);
+/** Lays the zone's mask out for whatever has to know where its paths run. */
+function layMask(zone: Zone) {
+  const { mask, extent } = groundMask(zone);
   world.uMask.value?.dispose();
   world.uMask.value = mask;
   world.uMaskExt.value = extent;
+  return extent;
+}
+
+/** Floors that hang in the air, with a well cut through wherever a stair goes down. */
+function floors(zone: Zone) {
+  return mergeGeometries(zone.floors!.map((f) => {
+    const s = new THREE.Shape().absarc(f.x, -f.z, f.r + 0.35, 0, Math.PI * 2);
+    for (const p of zone.portals) if (p.to === zone.id && !p.level && Math.hypot(p.x - f.x, p.z - f.z) < f.r) s.holes.push(new THREE.Path(WELL.map(([d, w]) => { const a = Math.atan2(p.z - f.z, p.x - f.x), c = Math.cos(a), n = Math.sin(a); return new THREE.Vector2(p.x + c * d - n * w, -(p.z + n * d + c * w)); })));
+    s.holes.push(new THREE.Path().absarc(f.x, -f.z, shaft(zone, zone.floors!.indexOf(f)), 0, Math.PI * 2));
+    return new THREE.ShapeGeometry(s, 72);
+  }));
+}
+/** How wide the grating in the middle of a floor is. The last floor has the largest. */
+export const shaft = (zone: Zone, floor: number) => (floor === zone.floors!.length - 1 ? 3.1 : 2.1);
+const WELL = [[0.75, -1.15], [3.05, -1.15], [3.05, 1.15], [0.75, 1.15]];
+
+export function ground(zone: Zone) {
+  const extent = layMask(zone);
+  if (zone.id === 'sky') return clouds();
+  const f = FLOOR[zone.id], A = surface(f.a), B = surface(f.b);
   const m = lit(new THREE.MeshStandardMaterial(), 'ground', {
-    uniforms: { aA: { value: A.a }, aB: { value: A.b }, bA: { value: B.a }, bB: { value: B.b }, uS: { value: new THREE.Vector4(f.sa, f.sb, extent, f.wet) }, uEmber: { value: f.ember }, uGain: { value: f.gain }, uWarp: { value: f.warp }, uTone: { value: f.tone } },
-    fPars: 'uniform sampler2D aA, aB, bA, bB, uMask;\nuniform vec4 uS;\nuniform float uEmber, uWarp, uGain, uTone;\nvec4 gA, gB, gM; float gWet, gPool, gIce;',
+    uniforms: { aA: { value: A.a }, aB: { value: A.b }, bA: { value: B.a }, bB: { value: B.b }, uS: { value: new THREE.Vector4(f.sa, f.sb, extent, f.wet) }, uEmber: { value: f.ember }, uGain: { value: f.gain }, uWarp: { value: f.warp }, uTone: { value: f.tone }, uOpen: { value: zone.id === 'sands' || zone.id === 'grove' ? 1 : 0 } },
+    fPars: 'uniform sampler2D aA, aB, bA, bB, uMask;\nuniform vec4 uS;\nuniform float uEmber, uWarp, uGain, uTone, uOpen;\nvec4 gA, gB, gM; float gWet, gPool, gIce;',
     // The two materials meet stone by stone, wherever one stands taller than the other.
     map: `vec2 wp = vWorldP.xz; gM = texture2D(uMask, wp / uS.z + 0.5);
       gM.r = texture2D(uMask, (wp + (texture2D(uNoise, wp * 0.11).rg - 0.5) * uWarp) / uS.z + 0.5).r;
@@ -77,7 +106,12 @@ export function ground(zone: Zone) {
       diffuseColor.rgb = gA.rgb * uGain * mix(1.0, 0.56, gWet) * mix(1.0, 0.7, gPool);
       // Lake ice: dark and deep in the middle, cracked white, dusted by the wind.
       gIce = 0.0;
-      if (gM.a > 0.0) {
+      if (gM.a > 0.0 && uOpen > 0.5) {
+        // Open water: damp sand at the rim, then clear shallows, then blue-green depth.
+        float d = gM.a + (mid.r - 0.5) * 0.16 + sin(uTime * 0.7 + mid.g * 9.0) * 0.006, lap = smoothstep(0.50, 0.512, d); gWet = max(gWet, smoothstep(0.36, 0.49, d));
+        diffuseColor.rgb = gA.rgb * uGain * mix(1.0, 0.50, gWet); diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * vec3(0.55, 1.0, 0.95), vec3(0.012, 0.085, 0.090), smoothstep(0.51, 0.78, d)), lap);
+        diffuseColor.rgb += vec3(0.30, 0.34, 0.30) * lap * smoothstep(0.53, 0.512, d) * smoothstep(0.35, 0.65, texture2D(uNoise, wp * 0.7 + uTime * 0.03).r); gPool = lap;
+      } else if (gM.a > 0.0) {
         gIce = smoothstep(0.46, 0.54, gM.a + (mid.r - 0.5) * 0.35);
         vec2 cw = wp * 0.055 + (texture2D(uNoise, wp * 0.16).rg - 0.5) * 0.035; float cr = smoothstep(0.016, 0.002, abs(texture2D(uNoise, cw * 0.7).r - 0.5)) + 0.55 * smoothstep(0.022, 0.0, abs(texture2D(uNoise, cw * 1.9 + 0.4).g - 0.52)), dust = smoothstep(0.50, 0.72, texture2D(uNoise, wp * 0.036 + 0.2).r + (mid.b - 0.5) * 0.3);
         vec3 ice = mix(vec3(0.120, 0.215, 0.290), vec3(0.030, 0.085, 0.135), smoothstep(0.55, 1.0, gM.a)) + vec3(0.20, 0.28, 0.33) * min(cr, 1.0) * mix(0.12, 0.42, mac.r);
@@ -100,10 +134,47 @@ export function ground(zone: Zone) {
       }`,
     ao: 'reflectedLight.indirectDiffuse *= gB.a * gM.b; reflectedLight.indirectSpecular *= mix(gB.a * gB.a, 0.8, gPool) * gM.b; reflectedLight.directDiffuse *= mix(0.55, 1.0, gB.a) * mix(0.45, 1.0, gM.b);',
   });
-  const g = zone.shape === 'circle' ? new THREE.CircleGeometry(zone.half + 1, 96) : new THREE.PlaneGeometry(zone.half * 2 + 60, zone.half * 2 + 60);
+  const g = zone.floors ? floors(zone) : zone.shape === 'circle' ? new THREE.CircleGeometry(zone.half + 1, 96) : new THREE.PlaneGeometry(zone.half * 2 + 60, zone.half * 2 + 60);
   const mesh = new THREE.Mesh(g.rotateX(-Math.PI / 2), m);
   mesh.receiveShadow = true;
   // Drawn after everything standing on it, so hidden ground is never shaded.
+  mesh.renderOrder = 1;
+  return mesh;
+}
+
+/**
+ * The top of the weather: a sheet of cloud that heaps up, sinks and drifts, and thins out under the old roads.
+ * One grid of points follows the hero in whole steps, so the heaps stay put while they walk.
+ */
+function clouds() {
+  const span = 88, n = 150, step = span / n;
+  const m = new THREE.ShaderMaterial({
+    uniforms: { ...world },
+    vertexShader: `uniform sampler2D uNoise, uMask; uniform float uTime, uMaskExt; uniform vec3 uHero; varying vec3 vP, vN; varying float vH;
+      float heap(vec2 w) { vec2 t = uTime * vec2(0.0016, 0.0009); float a = texture2D(uNoise, w * 0.013 + t).r, b = texture2D(uNoise, w * 0.037 - t * 1.7).g, c = texture2D(uNoise, w * 0.093 + t * 2.6).b;
+        // Folding the noise about its middle leaves round heaps with sharp creases between them, as cumulus has.
+        float h = a * 1.05 + sqrt(abs(b * 2.0 - 1.0)) * 0.36 + sqrt(abs(c * 2.0 - 1.0)) * 0.13; h = smoothstep(0.42, 1.12, h); return h * (1.0 - 0.62 * texture2D(uMask, w / uMaskExt + 0.5).r); }
+      void main() { vec2 w = position.xz + floor(uHero.xz / ${step.toFixed(4)} + 0.5) * ${step.toFixed(4)}; float e = 0.55, h = heap(w), k = 5.2;
+        vH = h; vN = normalize(vec3((h - heap(w + vec2(e, 0.0))) * k / e, 1.0, (h - heap(w + vec2(0.0, e))) * k / e)); vP = vec3(w.x, -5.15 + h * k, w.y); gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }`,
+    fragmentShader: `varying vec3 vP, vN; varying float vH; uniform sampler2D uNoise, uBounce; uniform float uTime, uBounceExt;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float puff(vec2 p) { vec2 d = vec2(texture2D(uNoise, p).r, texture2D(uNoise, p * 2.3 + 0.4).g) * 2.0 - 1.0; return dot(sqrt(sqrt(d * d + 0.006)), vec2(0.7, 0.3)); }
+      void main() {
+        vec2 w = vP.xz; vec2 u = w * 0.085 + uTime * 0.0025; float p0 = puff(u); vec2 q = vec2(p0 - puff(u + vec2(0.030, 0.0)), p0 - puff(u + vec2(0.0, 0.030))); vec3 N = normalize(vN + vec3(q.x, 0.0, q.y) * 0.9);
+        float s = dot(N, normalize(vec3(-18.0, 26.0, 13.0))) * 0.5 + 0.5, wisp = texture2D(uNoise, w * 0.31 - uTime * 0.006).b, top = smoothstep(0.10, 0.95, vH + (wisp - 0.5) * 0.12 + (p0 - 0.45) * 0.42);
+        vec3 deep = mix(vec3(0.006, 0.010, 0.050), vec3(0.050, 0.045, 0.150), smoothstep(0.0, 0.4, vH)), lit = mix(vec3(0.075, 0.075, 0.210), vec3(0.460, 0.330, 0.370), pow(s, 3.0));
+        vec3 c = mix(deep, lit, top) + vec3(0.55, 0.28, 0.12) * pow(s, 12.0) * top * 0.6;
+        // Weather under the weather: a cell lights up from inside, twice, and goes dark again.
+        for (int i = 0; i < 2; i++) { vec2 cell = floor(w / 17.0 + float(i) * 0.5), at = (cell + 0.5 - float(i) * 0.5) * 17.0; float beat = uTime * 0.37 + hash(cell) * 31.0, t = fract(beat), on = step(0.80, hash(cell + floor(beat)));
+          float f = on * (exp(-t * 26.0) + 0.7 * exp(-abs(t - 0.11) * 60.0)); float r = max(0.0, 1.0 - dot(w - at, w - at) / 72.0); c += vec3(0.30, 0.34, 1.10) * f * r * r * (0.2 + 0.9 * (1.0 - top)); }
+        c += texture2D(uBounce, w / uBounceExt + 0.5).rgb * 0.45 * top;
+        float d = length(vP - cameraPosition); c = mix(c, vec3(0.050, 0.045, 0.145), smoothstep(26.0, 52.0, d) * 0.85);
+        gl_FragColor = vec4(c, 1.0);
+#include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(span, span, n, n).rotateX(-Math.PI / 2), m);
+  mesh.frustumCulled = false;
   mesh.renderOrder = 1;
   return mesh;
 }
@@ -119,6 +190,18 @@ export function water(radius: number, inner: number) {
   const mesh = new THREE.Mesh(new THREE.RingGeometry(inner, radius, 40).rotateX(-Math.PI / 2), m);
   mesh.receiveShadow = true;
   return mesh;
+}
+
+/** A rune circle burnt into the floor, with light running round it. */
+export function sigil(size: number, color: string, strength: number) {
+  return new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    uniforms: { ...world, map: { value: tex.rune() }, c: { value: new THREE.Color(color).multiplyScalar(strength) } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec2 vUv; uniform sampler2D map; uniform float uTime; uniform vec3 c; void main() { vec2 p = vUv - 0.5; float a = atan(p.y, p.x); float k = texture2D(map, vUv).a * (0.35 + 0.65 * smoothstep(-0.6, 1.0, sin(a * 2.0 - uTime * 0.7 + length(p) * 7.0)));
+      gl_FragColor = vec4(c * k, 1.0);
+#include <colorspace_fragment>
+    }`, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
 }
 
 const VERT_WORLD = 'varying vec3 vP; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
@@ -150,6 +233,58 @@ export function snowfall(count: number) {
         vec3 p = position * box + vec3(uTime * (0.9 + s * 0.8) + sin(uTime * (0.6 + s) + position.z * 40.0) * 0.45, -uTime * (1.15 + s * 1.1), uTime * 0.5 + cos(uTime * (0.5 + s) + position.x * 40.0) * 0.45);`,
     '0.035 + s * s * 0.055', '14.0', 'float r = length(gl_PointCoord - 0.5); gl_FragColor = vec4(vec3(0.72, 0.80, 0.92), smoothstep(0.5, 0.12, r) * vA);');
 }
+/** Dust that hangs in still air and only shows where light catches it. */
+export function dust(count: number) {
+  return adrift(count, `float s = fract(position.x * 91.7 + position.z * 37.3);
+        vec3 p = position * box + vec3(sin(uTime * 0.13 + s * 50.0) * 1.2, -uTime * (0.05 + s * 0.07), cos(uTime * 0.11 + position.x * 40.0) * 1.2); vS.x = s;`,
+    '0.03 + s * s * 0.045', '9.0', 'float r = length(gl_PointCoord - 0.5); gl_FragColor = vec4(mix(vec3(0.42, 0.34, 0.24), vec3(0.30, 0.42, 0.40), step(0.6, vS.x)), smoothstep(0.5, 0.0, r) * vA * 0.75);');
+}
+/** Fireflies: each one wanders its own small loop and blinks when it feels like it. */
+export function fireflies(count: number) {
+  return adrift(count, `float s = fract(position.x * 91.7 + position.z * 37.3);
+        vec3 p = position * box; p.y = 0.35 + position.y * 2.9 + sin(uTime * (0.5 + s * 0.6) + position.x * 40.0) * 0.4; p.xz += vec2(sin(uTime * (0.31 + s * 0.3) + position.z * 50.0), cos(uTime * (0.27 + s * 0.4) + position.y * 50.0)) * 1.5;
+        vS = vec2(step(0.7, s), pow(max(0.0, sin(uTime * (0.7 + s * 1.3) + s * 80.0)), 3.0));`,
+    '0.34', '34.0', 'float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(mix(vec3(0.75, 1.0, 0.35), vec3(0.35, 1.0, 0.75), vS.x) * (smoothstep(0.24, 0.08, r) * 2.6 + pow(max(0.0, 1.0 - r), 3.0) * 0.55), 1.0) * vS.y * vA;', true);
+}
+/** Splinters of starlight sinking slowly through the thin air. */
+export function stardust(count: number) {
+  return adrift(count, `float s = fract(position.x * 91.7 + position.z * 37.3);
+        vec3 p = position * box + vec3(uTime * 0.35 + sin(uTime * 0.2 + s * 40.0), -uTime * (0.14 + s * 0.22), uTime * 0.18 + cos(uTime * 0.17 + position.x * 40.0));
+        vS = vec2(s, 0.35 + 0.65 * pow(abs(sin(uTime * (0.8 + s) + s * 90.0)), 5.0));`,
+    '0.16 + s * s * 0.12', '22.0', `vec2 q = abs(gl_PointCoord - 0.5) * 2.0; float star = smoothstep(0.16, 0.0, q.x * q.y * 5.0 + max(q.x, q.y) * 0.14) * smoothstep(1.0, 0.2, length(q));
+      gl_FragColor = vec4(mix(vec3(1.0, 0.86, 0.60), vec3(0.74, 0.70, 1.0), step(0.5, vS.x)) * star * vS.y * vA * 1.5, 1.0);`, true);
+}
+/** Bubbles, and the specks that drift down past them. */
+export function bubbles(count: number) {
+  return adrift(count, `float s = fract(position.x * 91.7 + position.z * 37.3), up = step(0.45, s);
+        vec3 p = position * box + vec3(sin(uTime * (0.7 + s) + position.z * 40.0) * 0.25, uTime * mix(-0.16, 0.7 + s * 0.6, up), cos(uTime * (0.6 + s) + position.x * 40.0) * 0.25); vS.x = up;`,
+    'mix(0.03, 0.05 + s * s * 0.10, up)', '17.0', `float r = length(gl_PointCoord - 0.5), rim = smoothstep(0.26, 0.46, r) * smoothstep(0.5, 0.47, r), spark = smoothstep(0.13, 0.0, length(gl_PointCoord - vec2(0.34, 0.32)));
+      gl_FragColor = vS.x > 0.5 ? vec4(vec3(0.62, 0.95, 0.92), (rim * 0.75 + spark + 0.07 * step(r, 0.47)) * vA) : vec4(vec3(0.45, 0.62, 0.50), smoothstep(0.5, 0.1, r) * vA * 0.7);`);
+}
+/** Strings of bubbles rising from fixed points on the sea bed. */
+export function plumes(at: [number, number, number][], each: number) {
+  const g = new THREE.BufferGeometry(), n = at.length * each, p = new Float32Array(n * 3), k = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) { p.set(at[Math.floor(i / each)], i * 3); k.set([(i % each) / each + Math.random() * 0.04, Math.random()], i * 2); }
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aRise', new THREE.BufferAttribute(k, 2));
+  const m = new THREE.ShaderMaterial({
+    uniforms: { ...world },
+    vertexShader: `attribute vec2 aRise; uniform float uTime; varying float vA;
+      void main() { float t = fract(aRise.x + uTime * 0.17); vec3 p = position + vec3(sin(t * 13.0 + aRise.y * 40.0) * 0.16 * (0.3 + t), t * 6.0, cos(t * 11.0 + aRise.y * 30.0) * 0.16 * (0.3 + t));
+        vec4 v = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * v; gl_PointSize = clamp((0.05 + aRise.y * 0.09) * (0.6 + t) * 720.0 / -v.z, 2.0, 18.0); vA = smoothstep(0.0, 0.05, t) * smoothstep(1.0, 0.7, t); }`,
+    fragmentShader: `varying float vA; void main() { float r = length(gl_PointCoord - 0.5), rim = smoothstep(0.24, 0.46, r) * smoothstep(0.5, 0.47, r), spark = smoothstep(0.13, 0.0, length(gl_PointCoord - vec2(0.34, 0.32)));
+      gl_FragColor = vec4(vec3(0.66, 0.97, 0.94), (rim * 0.8 + spark + 0.08 * step(r, 0.47)) * vA);
+#include <colorspace_fragment>
+    }`, transparent: true, depthWrite: false,
+  });
+  const o = new THREE.Points(g, m); o.renderOrder = 5; o.frustumCulled = false;
+  return o;
+}
+/** Grains torn off the crests and carried low across the ground. */
+export function blownSand(count: number) {
+  return adrift(count, `float s = fract(position.x * 91.7 + position.z * 37.3), gust = 0.75 + 0.25 * sin(uTime * 0.4);
+        vec3 p = position * box; p.y = fract(position.y * position.y) * 4.5 + 0.1 + sin(uTime * 1.7 + s * 40.0) * 0.12; p.xz += vec2(uTime * (6.0 + s * 4.0), uTime * -(2.2 + s * 1.5)); vS.x = gust;`,
+    '0.26 + s * 0.2', '34.0', 'vec2 q = gl_PointCoord - 0.5; q = vec2(q.x * 0.94 + q.y * 0.34, q.y * 0.94 - q.x * 0.34); float k = smoothstep(0.5, 0.0, abs(q.x)) * smoothstep(0.035, 0.0, abs(q.y)); gl_FragColor = vec4(vec3(0.80, 0.66, 0.44), k * vA * vS.x * 0.6);');
+}
 /** Leaves tumbling on a light wind, turning over as they go. */
 export function leaves(count: number) {
   return adrift(count, `float s = fract(position.x * 91.7 + position.z * 37.3);
@@ -160,7 +295,7 @@ export function leaves(count: number) {
       vec3 c = mix(mix(vec3(0.17, 0.20, 0.05), vec3(0.42, 0.24, 0.06), smoothstep(0.3, 0.7, vS.x)), vec3(0.36, 0.09, 0.04), step(0.82, vS.x));
       gl_FragColor = vec4(c * (0.7 + 0.5 * abs(cos(a * 1.7))) * (0.75 + 0.25 * step(0.02, abs(q.y))), 1.0);`);
 }
-function adrift(count: number, path: string, size: string, most: string, paint: string) {
+function adrift(count: number, path: string, size: string, most: string, paint: string, bright = false) {
   const g = new THREE.BufferGeometry(), at = new Float32Array(count * 3).map(() => Math.random());
   g.setAttribute('position', new THREE.BufferAttribute(at, 3));
   const m = new THREE.ShaderMaterial({
@@ -175,7 +310,7 @@ function adrift(count: number, path: string, size: string, most: string, paint: 
     fragmentShader: `varying float vA; varying vec2 vS; void main() { ${paint}
 #include <colorspace_fragment>
       }`,
-    transparent: true, depthWrite: false,
+    transparent: true, depthWrite: false, blending: bright ? THREE.AdditiveBlending : THREE.NormalBlending,
   });
   const p = new THREE.Points(g, m);
   p.frustumCulled = false;

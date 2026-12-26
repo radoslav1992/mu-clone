@@ -21,7 +21,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data;
 }
 
-export interface CharacterReply { character: CharacterView; user: UserView; gold?: number; forge?: ForgeResult }
+export interface CharacterReply { character: CharacterView; user: UserView; gold?: number; forge?: ForgeResult; /** The name of the class a trial brought. */ rose?: string | null }
 
 export const api = {
   me: () => call<Session | (Omit<Session, 'user'> & { user: null })>('GET', 'me'),
@@ -74,7 +74,7 @@ export class Net {
       if (ws !== this.ws || e.data === 'pong') return;
       const m = JSON.parse(e.data) as ServerMsg;
       if (m.t === 'welcome') this.tries = 0;
-      if (m.t === 'zone') return this.open();
+      if (m.t === 'zone') { this.open(); if (!m.why) return; }
       if (m.t === 'kick') this.close();
       this.onMessage(m);
     };

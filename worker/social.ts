@@ -30,8 +30,8 @@ const REFUSED_MS = 15_000;
 const MAX_ASKS = 4;
 
 const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.z - b.z);
-const who = (h: Hero): Who => ({ charId: h.charId, name: h.name, cls: h.cls, level: h.level });
-const partyView = (p: Party): PartyView => ({ lead: p.members[0].name, m: p.members.map((m) => ({ n: m.name, c: m.cls, l: m.level, z: m.zone })) });
+const who = (h: Hero): Who => ({ charId: h.charId, name: h.name, cls: h.cls, level: h.level, ...(h.look.g ? { grown: 1 as const } : {}) });
+const partyView = (p: Party): PartyView => ({ lead: p.members[0].name, m: p.members.map((m) => ({ n: m.name, c: m.cls, l: m.level, z: m.zone, ...(m.grown ? { g: 1 as const } : {}) })) });
 
 /** Plain words only: no control or direction marks, no towers of accents, and no more than fits. */
 export function tidyWords(v: unknown) {
@@ -201,14 +201,14 @@ export class Social {
   private open(a: Hero, b: Hero) {
     const half = (h: Hero): Half => ({ h, items: [], gold: 0, ok: false });
     a.deal = b.deal = { rev: 1, halves: [half(a), half(b)], busy: false };
-    for (const h of [a, b]) { h.goal = null; h.target = 0; h.lootGoal = 0; h.queued = -1; }
+    for (const h of [a, b]) { h.goal = null; h.target = 0; h.lootGoal = 0; h.queued = ''; }
     this.show(a.deal);
   }
   private show(d: Deal) {
     const side = ({ items, gold, ok }: Half): DealSide => ({ items, gold, ok });
     d.halves.forEach((mine, i) => {
-      const theirs = d.halves[i ? 0 : 1], { name: n, cls: c, level: l } = theirs.h;
-      mine.h.out.deal = { rev: d.rev, n, c, l, mine: side(mine), theirs: side(theirs), busy: d.busy } satisfies DealView;
+      const theirs = d.halves[i ? 0 : 1], { name: n, cls: c, level: l } = theirs.h, g = theirs.h.look.g;
+      mine.h.out.deal = { rev: d.rev, n, c, l, ...(g ? { g } : {}), mine: side(mine), theirs: side(theirs), busy: d.busy } satisfies DealView;
     });
     this.room.rouse();
   }
@@ -256,7 +256,7 @@ export class Social {
   }
 
   private async put(d: Deal, mine: Half, id: string, q: unknown) {
-    const row = await this.room.env.DB.prepare(`SELECT id, base_id, upgrade, quantity FROM inventory_items WHERE id = ? AND character_id = ? AND location = 'bag' AND quantity > 0`)
+    const row = await this.room.env.DB.prepare(`SELECT id, base_id, upgrade, quantity, opts FROM inventory_items WHERE id = ? AND character_id = ? AND location = 'bag' AND quantity > 0`)
       .bind(id, mine.h.charId).first<ItemRow>();
     if (mine.h.deal !== d || d.busy) return;
     if (!row) return mine.h.say('That piece is no longer in your bag.');
@@ -265,7 +265,7 @@ export class Social {
     if (old?.q === many) return;
     const slot = old?.slot ?? findRoom(rest.map((i) => ({ id: i.id, base_id: i.b, slot: i.slot })), row.base_id, TRADE_ROWS);
     if (slot < 0) return mine.h.say(`There is no room in the trade for ${ITEMS[row.base_id].name}.`);
-    mine.items = [...rest, { id, b: row.base_id, up: row.upgrade, q: many, slot }];
+    mine.items = [...rest, { id, b: row.base_id, up: row.upgrade, op: row.opts, q: many, slot }];
     this.changed(d);
   }
 
@@ -289,7 +289,7 @@ export class Social {
         s.h.deal = null;
         s.h.out.deal = null;
         (s.h.out.note ??= []).push(`Trade with ${o.h.name} complete.`);
-        for (const i of o.items) (s.h.out.got ??= []).push({ b: i.b, up: i.up, q: i.q });
+        for (const i of o.items) (s.h.out.got ??= []).push({ b: i.b, up: i.up, q: i.q, op: i.op });
         if (o.gold) s.h.out.g = (s.h.out.g ?? 0) + o.gold;
       }
     } catch (e) {
@@ -304,8 +304,8 @@ export class Social {
   /** Drops from the trays whatever has left a bag in the meantime. */
   private async recheck(both: readonly Half[]) {
     for (const s of both) {
-      const { results } = await this.room.env.DB.prepare(`SELECT id, upgrade, quantity FROM inventory_items WHERE character_id = ? AND location = 'bag' AND quantity > 0`).bind(s.h.charId).all<ItemRow>();
-      s.items = s.items.filter((i) => results.some((r) => r.id === i.id && r.upgrade === i.up && r.quantity >= i.q));
+      const { results } = await this.room.env.DB.prepare(`SELECT id, upgrade, quantity, opts FROM inventory_items WHERE character_id = ? AND location = 'bag' AND quantity > 0`).bind(s.h.charId).all<ItemRow>();
+      s.items = s.items.filter((i) => results.some((r) => r.id === i.id && r.upgrade === i.up && r.opts === i.op && r.quantity >= i.q));
     }
   }
 

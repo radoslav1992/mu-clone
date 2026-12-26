@@ -1,12 +1,15 @@
 import {
-  ASCEND_BONUS_POINTS, ASTRAL_SHOP, BAG_COLS, BAG_MAX_ROWS, BUNDLES, CHARM_FROM, CLASSES, EQUIP_SLOTS, ITEMS, MAX_LEVEL, MAX_UPGRADE, RECIPES, UPGRADES,
-  VAULT_ROWS, goldShop, isJewel, sellPrice, type AstralItem, type EquipSlot, type ItemRow, type JewelId, type StatId, type Stats,
-} from '../../shared/data';
+  ASCEND_BONUS_POINTS, ASCEND_LEVEL, ASTRAL_SHOP, BAG_COLS, BAG_MAX_ROWS, BUNDLES, CHARM_FROM, CLASSES, ENRICH, EQUIP_SLOTS, ITEMS, MAX_LEVEL, MAX_UPGRADE, RECIPES, UPGRADES,
+  SET_NAMES, SET_SLOTS, VAULT_ROWS, ascendExtra, canTemper, goldShop, isSold, sellPrice, suits, usersOf, type AstralItem, type EquipSlot, type ItemBase, type ItemRow, type JewelId, type StatId, type Stats,
+  MOBS } from '../../shared/data';
 import { afterMove, colOf, planMove, planTidy, rowOf, rowsUsed, sizeOf, wearProblem, type Loc, type Rows } from '../../shared/bag';
-import { derive, expToNext, upgradeMult, type Gear } from '../../shared/formulas';
+import { PLACES, derive, expToNext, gearFrom, mainStat, setBonus, setSlots, upgradeMult, type Derived } from '../../shared/formulas';
+import { ADD_MAX, EXALTED, EXALTED_BASE, LUCK_FORGE, optLines, optWorth, pieceName, readOpts, takesOpts, writeOpts } from '../../shared/options';
 import type { CharacterView, ClientMsg, DealSide, DealView, ForgeResult } from '../../shared/protocol';
+import { BAR, CLASS_SKILLS, COMBO, SKILLS, buffPower, learned, rankSkill, type SkillDef } from '../../shared/skills';
 import { PARTY_BONUS, PARTY_MAX, SHARE_RANGE, TRADE_ROWS } from '../../shared/social';
-import { ZONES } from '../../shared/world';
+import { BEARERS, TRIALS, canSwear, className, isGrown, pointsPerLevel, proofs, trialOf } from '../../shared/trials';
+import { TRAVEL, ZONES, entryLevel, isTown } from '../../shared/world';
 import { api, HttpError, type CharacterReply } from '../api';
 import { audio } from '../audio';
 import type { Actor } from '../gfx/actor';
@@ -14,8 +17,9 @@ import { music } from '../music';
 import { isTouch, store } from '../state';
 import { h, num, pct } from './dom';
 import { bagIcon, icon } from './icons';
+import { landPicture } from './minimap';
 
-export type WinId = 'bag' | 'hero' | 'forge' | 'shop' | 'vault' | 'astral' | 'party' | 'trade' | 'menu' | 'account';
+export type WinId = 'bag' | 'hero' | 'forge' | 'shop' | 'vault' | 'oath' | 'astral' | 'party' | 'trade' | 'travel' | 'menu' | 'account';
 interface PieceOptions {
   quick?: (i: ItemRow) => void;
   /** Replaces selecting, and keeps the piece where it is. */
@@ -29,21 +33,28 @@ interface PieceOptions {
 type Landing = { loc: Loc | 'tray'; slot: number };
 
 const TITLE: Record<WinId, string> = {
-  bag: 'Bag', hero: 'Hero', forge: "Brakka's forge", shop: "Mirelle's wares", vault: 'Vault', astral: 'Astral shop', party: 'Party', trade: 'Trade', menu: 'Menu', account: 'Create your account',
+  bag: 'Bag', hero: 'Hero', forge: 'Forge', shop: 'Shop', vault: 'Vault', oath: 'Sister Averil', astral: 'Astral shop', party: 'Party', trade: 'Trade', travel: 'Travel', menu: 'Menu', account: 'Create your account',
 };
-const TOWN: WinId[] = ['forge', 'shop', 'vault'];
-const SLOT_NAME: Record<EquipSlot, string> = { helmet: 'Helmet', armor: 'Armor', weapon: 'Weapon', wings: 'Wings' };
+const TOWN: WinId[] = ['forge', 'shop', 'vault', 'oath'];
+/** The forge and the shop go by the name of whoever keeps them here. */
+const titleOf = (w: WinId) => { const who = (w === 'forge' || w === 'shop') && ZONES[store.zone].npcs.find((n) => n.id === w); return who ? `${who.name.replace('Old ', '').split(' ')[0]}'s ${w === 'forge' ? 'forge' : 'wares'}` : TITLE[w]; };
+const SLOT_NAME: Record<EquipSlot, string> = { helmet: 'Helmet', armor: 'Armor', weapon: 'Weapon', wings: 'Wings', gloves: 'Gloves', pants: 'Trousers', boots: 'Boots', offhand: 'Off-hand', pendant: 'Pendant', ring: 'Ring' };
+const OFFHAND_NAME = { knight: 'Shield', warlock: 'Tome', ranger: 'Quiver', riftblade: 'Off-hand' };
 const STAT_NAME: Record<StatId, string> = { str: 'Strength', agi: 'Agility', vit: 'Vitality', ene: 'Energy' };
-const STAT_TEXT: Record<StatId, string> = { str: 'Attack for knights', agi: 'Defence and critical hits, attack for rangers', vit: 'Health', ene: 'Mana, attack for warlocks' };
+const STAT_TEXT: Record<StatId, string> = { str: 'Attack with a sword', agi: 'Defence and critical hits, attack with a bow', vit: 'Health', ene: 'Mana, attack with a staff' };
 
 const img = (id: string) => h('img', { src: icon(id), alt: '', draggable: 'false' });
 const glowClass = (up: number) => (up >= 9 ? ' g9' : up >= 7 ? ' g7' : '');
 /** Names are coloured by how far the piece has been tempered, so a good drop reads at a glance. */
-const nameColor = (i: Pick<ItemRow, 'base_id' | 'upgrade'>) => {
+type Shown = Pick<ItemRow, 'base_id' | 'upgrade'> & { opts?: string };
+const nameColor = (i: Shown) => {
   const b = ITEMS[i.base_id];
-  return b.kind === 'jewel' || b.slot === 'wings' ? b.color : i.upgrade >= 9 ? '#ffb43c' : i.upgrade >= 7 ? '#ffe27a' : i.upgrade >= 5 ? '#8fb6ff' : i.upgrade >= 3 ? '#ff9a6a' : '#ece2cc';
+  return readOpts(i.opts).ex ? EXALTED : b.kind !== 'gear' || b.slot === 'wings' ? b.color : i.upgrade >= 9 ? '#ffb43c' : i.upgrade >= 7 ? '#ffe27a' : i.upgrade >= 5 ? '#8fb6ff' : i.upgrade >= 3 ? '#ff9a6a' : '#ece2cc';
 };
-const itemName = (i: Pick<ItemRow, 'base_id' | 'upgrade'>) => `${ITEMS[i.base_id].name}${i.upgrade ? ` +${i.upgrade}` : ''}`;
+const itemName = (i: Shown) => pieceName(i.base_id, i.upgrade, i.opts);
+const kindName = (id: string) => { const b = ITEMS[id]; return b.kind === 'jewel' ? 'Jewel' : b.kind === 'token' ? 'Proof' : b.kind === 'lesson' ? (b.cls === 'warlock' ? 'Scroll' : 'Orb') : b.slot === 'offhand' ? OFFHAND_NAME[b.cls!] : SLOT_NAME[b.slot!]; };
+const rareClass = (i: Shown) => (readOpts(i.opts).ex ? ' ex' : '');
+const cost = (s: SkillDef) => `${s.mana} mana, every ${s.cooldown / 1000} seconds`;
 const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 export interface WindowHooks {
@@ -89,6 +100,8 @@ export class Windows {
   private acceptedUntil = 0;
   private lastDeal: DealView | null = null;
   private goldTimer = 0;
+  /** The place on the bar that the next chosen skill goes to. */
+  private place = 0;
   private tip = h('div', { class: 'tip', role: 'tooltip', hidden: true });
 
   constructor(private hooks: WindowHooks) {
@@ -101,9 +114,11 @@ export class Windows {
     });
     store.on('deal', () => this.dealChanged());
     for (const t of ['party', 'people'] as const) store.on(t, () => { if (this.current === 'party') this.render(); });
-    store.on('zone', () => { if (this.current && TOWN.includes(this.current) && store.zone !== 'haven') this.close(); });
+    store.on('zone', () => { if (this.current && TOWN.includes(this.current) && !ZONES[store.zone].npcs.some((n) => n.id === this.current)) this.close(); else if (this.current === 'travel') this.render(); });
   }
 
+  /** Forge, shop and vault are only for those who stand in front of them. */
+  leaveTown() { if (this.current && TOWN.includes(this.current)) this.close(); }
   open(w: WinId, tab = '') {
     if (this.current === w && !tab) return this.close();
     this.leaveTrade(w);
@@ -119,6 +134,11 @@ export class Windows {
     this.render();
     this.root.querySelector<HTMLElement>('.win')?.focus({ preventScroll: true });
     if (store.character) void this.refresh();
+  }
+  openSkills(place?: number) {
+    if (place === undefined && this.current === 'hero' && this.tab === 'skills') return this.close();
+    if (place !== undefined) this.place = place;
+    this.open('hero', 'skills');
   }
   close() {
     if (this.modal) return this.closeModal();
@@ -180,8 +200,8 @@ export class Windows {
     // The trade is brought up to date in place, so a finger on the gold field keeps its keyboard.
     if (this.current === 'trade' && this.root.querySelector('.win.trade')) { this.laid(); if (focus) this.root.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true }); return; }
     const body = h('div', { class: 'body' }, this.content(this.current));
-    const win = h('section', { class: `win ${this.current}`, role: 'dialog', 'aria-label': TITLE[this.current], tabindex: '-1' },
-      h('header', null, h('h2', null, TITLE[this.current]), h('button', { class: 'x', 'aria-label': 'Close', 'data-k': 'x', onclick: () => this.close() }, '✕')), body);
+    const win = h('section', { class: `win ${this.current}`, role: 'dialog', 'aria-label': titleOf(this.current), tabindex: '-1' },
+      h('header', null, h('h2', null, titleOf(this.current)), h('button', { class: 'x', 'aria-label': 'Close', 'data-k': 'x', onclick: () => this.close() }, '✕')), body);
     const prev = this.root.querySelector('.win');
     if (prev) { win.classList.add('still'); prev.replaceWith(win); } else this.root.prepend(win);
     if (!prev) this.root.append(this.tip);
@@ -202,9 +222,11 @@ export class Windows {
       case 'forge': return this.forge(c);
       case 'shop': return this.shop(c);
       case 'vault': return this.vault(c);
+      case 'oath': return this.oath(c);
       case 'astral': return this.astral(c);
       case 'party': return this.party();
       case 'trade': return this.trade();
+      case 'travel': return this.travel(c);
     }
   }
   private tabs(names: [id: string, label: string][]) {
@@ -232,9 +254,9 @@ export class Windows {
     return el;
   }
   private piece(item: ItemRow, cls: string, src: string, o: PieceOptions) {
-    const b = ITEMS[item.base_id], no = b.kind === 'gear' && wearProblem(this.wearer, b.id, EQUIP_SLOTS.indexOf(b.slot!));
+    const b = ITEMS[item.base_id], no = b.kind === 'gear' ? wearProblem(this.wearer, b.id, EQUIP_SLOTS.indexOf(b.slot!)) : b.kind === 'lesson' && this.unlearnable(b);
     const el = h('button', {
-      class: `${cls} full${glowClass(item.upgrade)}${this.picked === item.id ? ' on' : ''}${no ? ' no' : ''}`,
+      class: `${cls} full${glowClass(item.upgrade)}${rareClass(item)}${this.picked === item.id ? ' on' : ''}${no ? ' no' : ''}`,
       style: `--c:${b.color}`, 'data-k': `${o.tray ?? 'i'}-${item.id}`, 'aria-label': itemName(item),
     }, h('img', { src, alt: '', draggable: 'false' }), item.upgrade > 0 && h('b', null, `+${item.upgrade}`), item.quantity > 1 && h('em', null, item.quantity));
     const pick = o.pick ?? ((i: ItemRow) => { this.picked = i.id; this.render(); });
@@ -255,8 +277,8 @@ export class Windows {
   private lastTap = { id: '', at: 0 };
   /** The dark card that hangs beside an item while the mouse rests on it. */
   private showTip(el: HTMLElement, item: ItemRow, quick?: unknown, told?: string) {
-    const b = ITEMS[item.base_id], kind = b.kind === 'jewel' ? 'Jewel' : SLOT_NAME[b.slot!];
-    const hint = told ? told : b.kind === 'jewel' || !quick ? null : this.current === 'vault' ? (item.location === 'vault' ? 'Double-click to take' : 'Double-click to store') : item.location === 'equip' ? 'Double-click to take off' : 'Double-click to wear';
+    const b = ITEMS[item.base_id], kind = kindName(b.id);
+    const hint = told ? told : b.kind === 'jewel' || !quick ? null : this.current === 'vault' ? (item.location === 'vault' ? 'Double-click to take' : 'Double-click to store') : b.kind === 'lesson' ? 'Double-click to learn' : item.location === 'equip' ? 'Double-click to take off' : 'Double-click to wear';
     this.tip.replaceChildren(h('strong', { style: `color:${nameColor(item)}` }, itemName(item)), h('span', { class: 'dim' }, kind), h('div', null, this.lines(item)), hint ? h('span', { class: 'dim' }, hint) : '');
     this.tip.hidden = false;
     const r = el.getBoundingClientRect(), t = this.tip.getBoundingClientRect();
@@ -388,7 +410,7 @@ export class Windows {
   /** Throws a piece on the ground. Anything hard to replace is asked about first. */
   private part(item: ItemRow, sure = false) {
     const b = ITEMS[item.base_id];
-    if (!sure && (b.kind === 'jewel' || b.slot === 'wings' || item.upgrade >= 3)) {
+    if (!sure && (b.kind === 'jewel' || b.slot === 'wings' || item.upgrade >= 3 || readOpts(item.opts).ex)) {
       this.picked = this.parting = item.id;
       return this.render();
     }
@@ -424,43 +446,75 @@ export class Windows {
       })), rows > open && h('p', { class: 'dim' }, `Pieces in the shaded rows no longer fit. ${loc === 'bag' ? 'Wear, store or sell them' : 'Take them'} to make room.`));
   }
 
-  private lines(item: Pick<ItemRow, 'base_id' | 'upgrade'>) {
-    const b = ITEMS[item.base_id], m = upgradeMult(item.upgrade), c = store.character!;
+  private lines(item: Shown) {
+    const b = ITEMS[item.base_id], c = store.character!;
     if (b.kind === 'jewel') return [h('p', null, JEWEL_USE[b.id as JewelId])];
-    const out: Node[] = [];
-    if (b.atkMin) out.push(h('p', null, `Attack ${Math.round(b.atkMin * m)} to ${Math.round(b.atkMax! * m)}`));
-    if (b.def) out.push(h('p', null, `Defence ${Math.round(b.def * m)}`));
-    if (b.dmgPct) out.push(h('p', null, `Damage +${b.dmgPct + item.upgrade}%, damage taken -${b.absorbPct! + item.upgrade}%`));
+    if (b.kind === 'token') return [h('p', null, 'Proof for Sister Averil in Haven Citadel.'), b.cls && h('p', { class: c.class === b.cls ? 'dim' : 'bad' }, `It belonged to ${/^[AEIOU]/.test(CLASSES[b.cls].name) ? 'an' : 'a'} ${CLASSES[b.cls].name}.`)].filter(Boolean) as Node[];
+    if (b.kind === 'lesson') {
+      const s = SKILLS[b.skill!], no = this.unlearnable(b);
+      return [h('p', null, s.text), h('p', { class: 'dim' }, cost(s)), h('p', { class: no ? 'bad' : 'dim' }, no || `Requires level ${b.level}`)];
+    }
+    const out: Node[] = [], say = (t: string, cls: string | null = null) => out.push(h('p', { class: cls }, t)), grow = b.plain ? 0 : item.upgrade;
+    const m = (b.plain ? 1 : upgradeMult(item.upgrade)) * (readOpts(item.opts).ex ? EXALTED_BASE : 1);
+    if (b.atkMin) say(`Attack ${Math.round(b.atkMin * m)} to ${Math.round(b.atkMax! * m)}`);
+    if (b.def) say(`Defence ${Math.round(b.def * m)}`);
+    if (b.block) say(`${b.block}% chance to block half the damage`);
+    if (b.dmgPct) say(`Damage +${b.dmgPct + grow}%${b.absorbPct ? `, damage taken -${b.absorbPct + grow}%` : ''}`);
+    for (const [k, label] of [['hpPct', 'Health'], ['mpPct', 'Mana'], ['defPct', 'Defence'], ['spdPct', 'Attack speed'], ['crit', 'Critical chance']] as const) if (b[k]) say(`${label} +${b[k]}%`);
+    for (const l of optLines(b.id, item.opts)) say(l.text, l.kind);
+    if ((SET_SLOTS as readonly string[]).includes(b.slot!)) {
+      const gear = gearFrom(c.items.filter((i) => i.location === 'equip')), all = setSlots(c.class), n = all.filter((k) => gear[k] && ITEMS[gear[k].base_id].tier === b.tier).length, { set, setPct } = setBonus(gear, c.class);
+      if (n > 1) say(set === b.tier ? `${SET_NAMES[b.tier - 1]} set complete: defence +${setPct}%` : `${SET_NAMES[b.tier - 1]} set: ${n} of ${all.length} worn`, set === b.tier ? 'set' : 'dim');
+    }
     const low = c.level < b.level && !c.resets;
-    if (b.level > 1) out.push(h('p', { class: low ? 'bad' : 'dim' }, `Requires level ${b.level}`));
-    if (b.cls && b.cls !== c.class) out.push(h('p', { class: 'bad' }, `${CLASSES[b.cls].name} only`));
+    if (b.level > 1) say(`Requires level ${b.level}`, low ? 'bad' : 'dim');
+    if (!suits(c.class, b)) say(b.cls ? `Only for ${usersOf(b)}` : `A ${CLASSES[c.class].name} wears no helmet`, 'bad');
     return out;
   }
   private detail(item: ItemRow | undefined, empty: string, actions: (i: ItemRow) => (Node | false)[] = () => []) {
     if (!item) return h('div', { class: 'detail empty' }, empty);
-    return h('div', { class: 'detail' }, h('div', { class: `pic${glowClass(item.upgrade)}`, style: `--c:${ITEMS[item.base_id].color}` }, img(item.base_id)),
+    // On a phone the card lies over other pieces. A tap on it puts it away.
+    const away = this.current === 'bag' && ((e: Event) => { if (isTouch && !(e.target as HTMLElement).closest('button')) { this.picked = null; this.render(); } });
+    return h('div', { class: `detail${item.location === 'equip' ? ' worn' : ''}`, onclick: away || undefined }, h('div', { class: `pic${glowClass(item.upgrade)}${rareClass(item)}`, style: `--c:${ITEMS[item.base_id].color}` }, img(item.base_id)),
       h('div', { class: 'info' }, h('h3', { style: `color:${nameColor(item)}` }, itemName(item)), this.lines(item)), h('div', { class: 'acts' }, actions(item)));
   }
   /** Astral pieces sit beside the armour. They are worn from the Astral shop, so the slot leads there. */
   private charmSlot(at: string, label: string, sku: string | null) {
     return h('button', { class: `cell at ${at}`, title: `${label} (Astral shop)`, 'aria-label': `${label}, open the Astral shop`, 'data-k': at, onclick: () => this.open('astral', 'goods') }, sku ? img(sku) : h('small', null, label));
   }
+  /** Why this hero cannot read an orb or scroll, or null when they can. */
+  private unlearnable(b: ItemBase) {
+    const c = store.character!, w = this.wearer;
+    if (!suits(c.class, b)) return `Only ${usersOf(b)} can learn this`;
+    if (learned(c.skills, c.class).includes(b.skill!)) return 'You already know this skill';
+    return w.level < b.level && !w.resets ? `Requires level ${b.level}` : null;
+  }
+  private async learn(i: ItemRow) {
+    const b = ITEMS[i.base_id], no = this.unlearnable(b);
+    if (no) return this.hooks.toast(`${no}.`, 'bad');
+    if (!(await this.act('learn', { itemId: i.id }))) return;
+    audio.levelUp();
+    const at = store.bar.indexOf(b.skill!);
+    this.hooks.toast(`You learned ${SKILLS[b.skill!].name}.${at < 0 ? ' Put it on the bar in the Hero window.' : isTouch ? ' It is on the bar.' : ` It is on key ${at + 1}.`}`, 'rare');
+  }
   private find(c: CharacterView, id: string | null) { return c.items.find((i) => i.id === id); }
 
   // ================================================================ bag
 
   private bag(c: CharacterView) {
-    const quick = (i: ItemRow) => { if (!isJewel(i.base_id)) void this.move(i, i.location === 'equip' ? 'bag' : 'equip'); };
+    const lesson = (i: ItemRow) => ITEMS[i.base_id].kind === 'lesson', wearable = (i: ItemRow) => ITEMS[i.base_id].kind === 'gear';
+    const quick = (i: ItemRow) => { if (lesson(i)) void this.learn(i); else if (wearable(i)) void this.move(i, i.location === 'equip' ? 'bag' : 'equip'); };
     return [
       h('div', { class: 'doll' }, EQUIP_SLOTS.map((s, n) => {
-        const cell = this.cell(c.items.find((i) => i.location === 'equip' && i.slot === n), 'equip', n, { quick, ghost: s === 'weapon' ? `weapon_${c.class}_1` : s === 'wings' ? 'wings_dusk' : `${s}_1`, label: SLOT_NAME[s] });
-        cell.classList.add('at', s);
+        const ghost = s === 'weapon' || s === 'offhand' ? `${s}_${CLASSES[c.class].arms[0]}_1` : s === 'wings' ? 'wings_dusk' : s === 'ring' ? 'ring_rime' : s === 'pendant' ? 'pendant_tide' : `${s}_1`;
+        const cell = this.cell(c.items.find((i) => i.location === 'equip' && i.slot === n), 'equip', n, { quick, ghost, label: s === 'offhand' ? OFFHAND_NAME[c.class] : SLOT_NAME[s] });
+        cell.classList.add('at', PLACES[n]);
         return cell;
       }), this.charmSlot('pet', 'Familiar', c.pet_active ? 'imp_pet' : null), this.charmSlot('aura', 'Aura', c.aura_skin)),
       this.grid(c, 'bag', { quick }),
       this.parting && this.parting === this.picked && this.find(c, this.parting) ? this.farewell(this.find(c, this.parting)!)
         : this.detail(this.find(c, this.picked), isTouch ? 'Tap a piece to see what it does, twice to wear it. Hold it to move it.' : 'Drag a piece to move it, or out of the window to drop it. Double-click to wear it.', (i) => [
-          !isJewel(i.base_id) && (i.location === 'equip' ? this.button('Take off', () => quick(i)) : this.button('Wear', () => quick(i), { gold: true })),
+          lesson(i) ? this.button('Learn', () => quick(i), { gold: true, off: !!this.unlearnable(ITEMS[i.base_id]) }) : wearable(i) && (i.location === 'equip' ? this.button('Take off', () => quick(i)) : this.button('Wear', () => quick(i), { gold: true })),
           this.button('Drop', () => this.part(i), { k: 'drop' })]),
       h('div', { class: 'carry' }, h('span', null, img('gold'), num(store.me?.gold ?? c.gold), h('small', null, 'gold')), c.forge_charms > 0 && h('span', null, img('forge_charm'), c.forge_charms, h('small', null, c.forge_charms === 1 ? 'charm' : 'charms')), this.tidyButton('bag')),
     ];
@@ -534,7 +588,7 @@ export class Windows {
     const quick = who === 'mine' ? (i: ItemRow) => this.takeBack(i) : undefined;
     return h('div', { class: 'pack tray', 'data-loc': who === 'mine' ? 'tray' : null, style: `--rows:${TRADE_ROWS}` }, side.items.map((d) => {
       const own = who === 'mine' ? store.character!.items.find((i) => i.id === d.id) : undefined;
-      const row: ItemRow = { ...own, id: d.id, base_id: d.b, upgrade: d.up, quantity: d.q, location: 'bag', slot: own?.slot ?? 0 } as ItemRow;
+      const row: ItemRow = { ...own, id: d.id, base_id: d.b, upgrade: d.up, opts: d.op, quantity: d.q, location: 'bag', slot: own?.slot ?? 0 } as ItemRow;
       const el = this.piece(row, 'piece', bagIcon(d.b), { quick, tray: who, hint: who === 'mine' ? () => 'Double-click to take back' : undefined }), [w, t] = sizeOf(d.b);
       if (who === 'theirs' && this.fresh.has(d.id)) el.classList.add('fresh');
       el.style.gridArea = `${rowOf(d.slot) + 1} / ${colOf(d.slot) + 1} / span ${t} / span ${w}`;
@@ -547,7 +601,7 @@ export class Windows {
     const at = (q: string) => win.querySelector<HTMLElement>(q)!, out = new Map(d.mine.items.map((i) => [i.id, i.q])), wait = performance.now() < this.freshUntil;
     win.classList.toggle('settling', d.busy);
     at('.them').classList.toggle('ok', d.theirs.ok);
-    at('.them').replaceChildren(h('header', null, h('h3', null, `${d.n} offers`), h('span', { class: 'dim' }, `Level ${d.l} ${CLASSES[d.c].name}`)), this.tray(d.theirs, 'theirs'),
+    at('.them').replaceChildren(h('header', null, h('h3', null, `${d.n} offers`), h('span', { class: 'dim' }, `Level ${d.l} ${className(d.c, d.g)}`)), this.tray(d.theirs, 'theirs'),
       h('div', { class: `pay${this.fresh.has('gold') ? ' fresh' : ''}` }, img('gold'), 'Gold', h('output', null, num(d.theirs.gold))));
     at('.us').classList.toggle('ok', d.mine.ok);
     at('.goods-out').replaceChildren(h('header', null, h('h3', null, 'You offer')), this.tray(d.mine, 'mine'));
@@ -578,7 +632,7 @@ export class Windows {
       i.quantity > 1 && h('div', { class: 'step' }, h('button', { class: 'btn', 'aria-label': 'One less', 'data-k': 'less', disabled: n <= 1, onclick: () => step(-1) }, '−'), h('output', null, `${n} of ${i.quantity}`), h('button', { class: 'btn', 'aria-label': 'One more', 'data-k': 'more', disabled: n >= i.quantity, onclick: () => step(1) }, '+')),
       (!out.has(i.id) || out.get(i.id) !== n) && this.button('Offer', () => this.offer(i, n), { gold: true, off: d.busy }),
       out.has(i.id) && this.button('Take back', () => this.takeBack(i), { off: d.busy })])
-      : this.detail(theirs && { id: theirs.id, base_id: theirs.b, upgrade: theirs.up, quantity: theirs.q, location: 'bag', slot: 0 } as ItemRow,
+      : this.detail(theirs && { id: theirs.id, base_id: theirs.b, upgrade: theirs.up, opts: theirs.op, quantity: theirs.q, location: 'bag', slot: 0 } as ItemRow,
         isTouch ? 'Tap a piece to see what it does, twice to offer it.' : 'Drag a piece onto your tray, or double-click it, to offer it.'));
   }
   private counted = '';
@@ -591,12 +645,12 @@ export class Windows {
     const row = (name: string, sub: string, ...acts: (Node | false)[]) => h('li', null, h('div', null, h('b', null, name), h('small', null, sub)), acts);
     const mute = (n: string) => this.button(store.muted.has(n) ? 'Unmute' : 'Mute', () => this.hooks.mute(n), { k: `mute-${n}` });
     return [
-      p ? h('ul', { class: 'folk' }, p.m.map((m) => row(m.n, `${m.n === p.lead ? 'Leader, level' : 'Level'} ${m.l} ${CLASSES[m.c].name}, ${m.n === me ? 'you' : m.z === store.zone ? 'here' : m.z ? `in ${ZONES[m.z].name}` : 'away'}`,
+      p ? h('ul', { class: 'folk' }, p.m.map((m) => row(m.n, `${m.n === p.lead ? 'Leader, level' : 'Level'} ${m.l} ${className(m.c, m.g)}, ${m.n === me ? 'you' : m.z === store.zone ? 'here' : m.z ? `in ${ZONES[m.z].name}` : 'away'}`,
         lead && m.n !== me && this.button('Remove', () => this.hooks.send({ t: 'party', do: 'remove', n: m.n }), { k: `out-${m.n}` })))) : h('p', null, 'You are not in a party. Invite a player below to start one.'),
       h('p', { class: 'dim' }, `Up to ${PARTY_MAX} heroes. Members within ${SHARE_RANGE} steps of a kill share its experience and gold, with ${Math.round(PARTY_BONUS * 100)}% more experience for each extra member. Gear and jewels go to each in turn.`),
       p && this.button('Leave party', () => this.hooks.send({ t: 'party', do: 'leave' }), { cls: 'wide' }),
       h('h3', null, `Players in ${ZONES[store.zone].name}`),
-      others.length ? h('ul', { class: 'folk' }, others.map((a) => row(a.name, `Level ${a.level} ${CLASSES[a.hero!.c].name}`,
+      others.length ? h('ul', { class: 'folk' }, others.map((a) => row(a.name, `Level ${a.level} ${className(a.hero!.c, a.hero!.a.g)}`,
         !full && (!p || lead) && this.button('Invite', () => this.hooks.send({ t: 'ask', k: 'party', id: a.id }), { gold: true, k: `ask-${a.name}` }),
         this.button('Trade', () => this.hooks.send({ t: 'ask', k: 'trade', id: a.id }), { k: `trade-${a.name}` }), mute(a.name))))
         : h('p', { class: 'dim' }, `${inside.size > 1 && here.length ? 'Nobody else is here right now.' : 'No other players are here right now.'} The adventurers you meet travel alone and cannot join.`),
@@ -609,10 +663,42 @@ export class Windows {
   // ================================================================ hero
 
   private hero(c: CharacterView) {
+    const tabs = this.tabs([['stats', 'Stats'], ['skills', 'Skills']]);
+    return [tabs, ...(this.tab === 'skills' ? this.skills(c) : this.stats(c))];
+  }
+  private skills(c: CharacterView): Node[] {
+    const bar = store.bar, open = this.place;
+    const set = async (id: string) => {
+      const next = [...bar], at = next.indexOf(id);
+      // Taking the skill from another place leaves behind whatever was in this one.
+      if (at === open) next[open] = ''; else { if (at >= 0) next[at] = next[open]; next[open] = id; }
+      if (!(await this.act('bar', { bar: next }))) return;
+      audio.click();
+      const free = next.indexOf('');
+      if (at !== open && free >= 0) { this.place = free; this.render(); }
+    };
+    const row = (s: SkillDef) => {
+      const can = store.can(s.id), at = bar.indexOf(s.id), weapon = s.from === 'weapon', rank = s.from === 'rank', b = ITEMS[Object.keys(ITEMS).find((k) => ITEMS[k].skill === s.id) ?? ''];
+      const how = weapon ? (can ? 'From the weapon in your hand.' : `Some ${s.cls === 'knight' ? 'swords' : s.cls === 'warlock' ? 'staves' : 'bows'} carry it. You can use it while you hold one.`) : rank ? (can ? `Given to every ${className(c.class, true)}.` : `Comes with the second class, ${className(c.class, true)}. Ask Sister Averil in Haven Citadel.`) : can ? null : `${b.name}, level ${b.level}. ${isSold(b) ? 'Mirelle sells it, and monsters drop it.' : 'Monsters of about that level drop it.'}`;
+      const now = s.id === 'vigor' || s.id === 'ward' || s.id === 'might' ? `, now +${buffPower(s.id, c)}%` : '';
+      return h('li', { class: can ? '' : 'far' }, h('div', { class: 'pic', style: `--c:${s.color}` }, img(s.id)),
+        h('div', { class: 'info' }, h('h3', null, s.name), h('p', null, s.text), h('p', { class: 'dim' }, `${cost(s)}${now}`), how && h('p', { class: 'how' }, how)),
+        (can || at >= 0) && this.button(at === open ? 'Take off' : at >= 0 ? `Move to ${open + 1}` : `Put in ${open + 1}`, () => void set(s.id), { gold: at < 0, k: `sk-${s.id}` }));
+    };
+    return [
+      h('p', { class: 'dim' }, 'Choose a place on the bar, then the skill that goes there.'),
+      h('div', { class: 'bar', role: 'radiogroup', 'aria-label': 'Place on the bar' }, Array.from({ length: BAR }, (_, i) => h('button', {
+        class: `cell${i === open ? ' on' : ''}${bar[i] && !store.can(bar[i]) ? ' no' : ''}`, role: 'radio', 'aria-checked': String(i === open), 'aria-label': `Place ${i + 1}, ${SKILLS[bar[i]]?.name ?? 'empty'}`, 'data-k': `place-${i}`,
+        onclick: () => { this.place = i; this.render(); },
+      }, bar[i] && img(bar[i]), h('b', null, i + 1)))),
+      h('ul', { class: 'goods book' }, CLASS_SKILLS[c.class].map(row)),
+      c.class === 'knight' && h('p', { class: 'dim' }, `From level ${COMBO.level}, three different attacks that hit one after another end in a burst of ${Math.round(COMBO.mult * 100)}% damage around the last enemy.`),
+    ].filter(Boolean) as Node[];
+  }
+  private stats(c: CharacterView): Node[] {
     const lv = store.me?.lv ?? c.level, pts = store.me?.pts ?? c.stat_points;
     const spent = Object.values(this.alloc).reduce((a, b) => a + b, 0), left = Math.max(0, pts - spent);
-    const gear: Gear = {};
-    for (const i of c.items) if (i.location === 'equip') gear[EQUIP_SLOTS[i.slot]] = i;
+    const gear = gearFrom(c.items.filter((i) => i.location === 'equip'));
     const now = derive(c.class, lv, c, gear);
     const next = derive(c.class, lv, { str: c.str + this.alloc.str, agi: c.agi + this.alloc.agi, vit: c.vit + this.alloc.vit, ene: c.ene + this.alloc.ene }, gear);
     const row = (label: string, a: number | string, b: number | string) => h('div', null, h('dt', null, label), h('dd', null, a, b !== a && h('ins', null, ` ${b}`)));
@@ -620,10 +706,10 @@ export class Windows {
     const vip = (store.user?.vipUntil ?? 0) - store.serverNow();
     const step = (k: StatId, n: number) => { this.alloc[k] += Math.min(n, left); this.render(); };
     return [
-      h('div', { class: 'who' }, h('strong', null, c.name), h('span', null, `${CLASSES[c.class].name}, level ${lv}${c.resets ? `, ascended ${c.resets} ${c.resets === 1 ? 'time' : 'times'}` : ''}`),
+      h('div', { class: 'who' }, h('strong', null, c.name), h('span', null, `${className(c.class, isGrown(c.class, c.trial))}, level ${lv}${c.resets ? `, ascended ${c.resets} ${c.resets === 1 ? 'time' : 'times'}` : ''}`),
         h('span', { class: 'dim' }, lv >= MAX_LEVEL ? 'Highest level reached' : `${num(store.me?.exp ?? c.exp)} of ${num(expToNext(lv))} experience`),
         vip > 0 && h('span', { class: 'gold' }, `VIP Seal active for ${vip > 86_400_000 ? `${Math.ceil(vip / 86_400_000)} days` : `${Math.ceil(vip / 3_600_000)} hours`}`)),
-      h('div', { class: 'stats' }, (['str', 'agi', 'vit', 'ene'] as StatId[]).map((k) => h('div', { class: `stat${CLASSES[c.class].primary === k ? ' main' : ''}` },
+      h('div', { class: 'stats' }, (['str', 'agi', 'vit', 'ene'] as StatId[]).map((k) => h('div', { class: `stat${mainStat(c.class, gear) === k ? ' main' : ''}` },
         h('div', null, h('b', null, STAT_NAME[k]), h('small', null, STAT_TEXT[k])), h('output', null, c[k] + this.alloc[k]),
         h('button', { class: 'btn', 'aria-label': `Add 1 ${STAT_NAME[k]}`, 'data-k': `${k}1`, disabled: !left, onclick: () => step(k, 1) }, '+1'),
         h('button', { class: 'btn', 'aria-label': `Add 10 ${STAT_NAME[k]}`, 'data-k': `${k}10`, disabled: !left, onclick: () => step(k, 10) }, '+10')))),
@@ -631,19 +717,45 @@ export class Windows {
         spent > 0 && this.button('Undo', () => { this.alloc = { str: 0, agi: 0, vit: 0, ene: 0 }; this.render(); }),
         spent > 0 && this.button('Spend points', async () => { const a = this.alloc; this.alloc = { str: 0, agi: 0, vit: 0, ene: 0 }; if (await this.act('stats', a)) audio.forgeWin(); }, { gold: true })),
       h('dl', { class: 'derived' }, row('Attack', atk(now), atk(next)), row('Defence', now.def, next.def), row('Health', now.maxHp, next.maxHp), row('Mana', now.maxMp, next.maxMp),
-        row('Critical chance', `${(now.crit * 100).toFixed(1)}%`, `${(next.crit * 100).toFixed(1)}%`), row('Damage absorbed', `${now.absorbPct}%`, `${next.absorbPct}%`)),
+        row('Critical chance', `${(now.crit * 100).toFixed(1)}%`, `${(next.crit * 100).toFixed(1)}%`), row('Damage absorbed', `${now.absorbPct}%`, `${next.absorbPct}%`),
+        // Gear can add these. They are listed once something does.
+        GEAR_STATS.filter(([, k]) => now[k]).map(([label, k, unit]) => row(label, unit(now[k]), unit(now[k])))),
       this.ascension(c, lv),
     ];
   }
   private ascension(c: CharacterView, lv: number) {
-    const ready = lv >= MAX_LEVEL, town = store.zone === 'haven';
-    const text = `Ascend at level ${MAX_LEVEL}: return to level 1, keep every item, and gain ${ASCEND_BONUS_POINTS} permanent stat points each time.`;
+    const ready = lv >= ASCEND_LEVEL, town = store.zone === 'haven', worth = ASCEND_BONUS_POINTS + ascendExtra(lv);
+    const text = `From level ${ASCEND_LEVEL} on you can ascend: return to level 1, keep every item, and gain ${ASCEND_BONUS_POINTS} permanent stat points. Each level beyond ${ASCEND_LEVEL} adds ${ascendExtra(ASCEND_LEVEL + 1)} more.${ready ? ` At level ${lv} it is worth ${worth}.` : ''}`;
     return h('div', { class: `ascend${ready ? ' ready' : ''}` }, h('h3', null, 'Ascension'), h('p', null, text),
       ready && !town && h('p', { class: 'dim' }, 'Return to Haven Citadel to ascend.'),
       ready && town && (this.confirmAscend
-        ? h('div', { class: 'row' }, h('span', null, `Your stats reset and you start with ${(c.resets + 1) * ASCEND_BONUS_POINTS} points.`), this.button('Stay', () => { this.confirmAscend = false; this.render(); }),
+        ? h('div', { class: 'row' }, h('span', null, `Your stats reset and you start with ${c.resets * ASCEND_BONUS_POINTS + c.boon + worth} points.`), this.button('Stay', () => { this.confirmAscend = false; this.render(); }),
           this.button('Ascend now', async () => { this.confirmAscend = false; if (await this.act('ascend', {})) { audio.levelUp(); this.hooks.toast('You have ascended.', 'rare'); } }, { gold: true }))
         : this.button('Ascend', () => { this.confirmAscend = true; this.render(); }, { gold: true, k: 'ascend' })));
+  }
+
+  // ================================================================ the trials
+
+  private oath(c: CharacterView): Node[] {
+    const lv = store.me?.lv ?? c.level, gold = store.me?.gold ?? c.gold, t = trialOf(c.class, c.trial), says = (...text: string[]) => h('blockquote', null, text.map((x) => h('p', null, x)));
+    if (!canSwear(c.class)) return [says('A Riftblade swears to nobody. You came through the rift already whole, and I have nothing to teach you.'), h('p', { class: 'dim' }, `You gain ${CLASSES[c.class].points} stat points for every level, more than any sworn hero.`)];
+    const steps = h('ol', { class: 'trials' }, TRIALS.map((x, i) => h('li', { class: i < c.trial ? 'done' : i === c.trial ? 'now' : '' }, h('b', null, x.title), h('small', null, `Level ${x.level}. ${x.gives}`))));
+    if (!t) return [says(`You have sworn all there is to swear, ${c.name}. Go and be ${className(c.class, true)}.`), h('p', { class: 'dim' }, `You gain ${pointsPerLevel(c.class, c.trial)} stat points for every level.`), steps];
+    const need = proofs(c.class, c.trial), have = need.map((id) => c.items.some((i) => i.location === 'bag' && i.base_id === id)), ok = lv >= t.level && gold >= t.gold && have.every(Boolean);
+    const skill = isGrown(c.class, c.trial + 1) && !isGrown(c.class, c.trial) ? rankSkill(c.class) : undefined;
+    return [
+      says(lv < t.level ? `You are not ready, ${c.name}. Come back at level ${t.level}.` : ok ? 'You have it. Give it here, and stand still.' : t.ask),
+      h('ul', { class: 'cost' }, need.map((id, i) => h('li', { class: have[i] ? '' : 'bad' }, img(id), h('span', null, ITEMS[id].name), h('small', null, have[i] ? 'In your bag' : lv < t.level ? `From level ${t.level}` : BEARERS[id].text))),
+        h('li', { class: gold < t.gold ? 'bad' : '' }, img('gold'), h('span', null, `${num(t.gold)} gold`), h('small', null, `You have ${num(gold)}`))),
+      skill && h('div', { class: 'promise' }, img(skill.id), h('div', null, h('h3', null, className(c.class, true)), h('p', null, `${skill.name}: ${skill.text}`))),
+      this.button('Finish the trial', async () => {
+        const r = await this.act('swear', {});
+        if (!r) return;
+        audio.levelUp();
+        this.hooks.toast(r.rose ? `You are ${/^[AEIOU]/.test(r.rose) ? 'an' : 'a'} ${r.rose} now.` : `${t.title} is behind you. ${t.points} stat points are yours.`, 'rare');
+      }, { gold: true, off: !ok, cls: 'wide', k: 'swear' }),
+      steps,
+    ].filter(Boolean) as Node[];
   }
 
   // ================================================================ forge
@@ -661,7 +773,7 @@ export class Windows {
     return { ok, el: h('ul', { class: 'cost' }, rows) };
   }
   private forge(c: CharacterView) {
-    const tabs = this.tabs([['temper', 'Upgrade gear'], ['wings', 'Craft wings']]);
+    const tabs = this.tabs([['temper', 'Upgrade'], ['enrich', 'Add bonus'], ['wings', 'Craft wings']]);
     if (this.tab === 'wings') {
       return [tabs, ...RECIPES.map((r) => {
         const b = ITEMS[r.result], cost = this.cost(c, r.jewels, r.gold);
@@ -669,21 +781,32 @@ export class Windows {
           this.button('Craft', async () => { this.strike(3); if (await this.act('craft', { recipe: r.id })) { audio.forgeWin(); this.hooks.toast(`${b.name} added to your bag`, 'rare'); } }, { gold: true, off: !cost.ok, k: r.id }));
       })];
     }
-    const gear = c.items.filter((i) => i.location !== 'vault' && ITEMS[i.base_id].kind === 'gear').sort((a, b) => (a.location === 'equip' ? 0 : 1) - (b.location === 'equip' ? 0 : 1));
-    const item = this.find(c, this.anvil);
+    const enrich = this.tab === 'enrich';
+    const gear = c.items.filter((i) => i.location !== 'vault' && (enrich ? takesOpts : canTemper)(i.base_id)).sort((a, b) => (a.location === 'equip' ? 0 : 1) - (b.location === 'equip' ? 0 : 1));
+    const item = gear.find((i) => i.id === this.anvil);
     const list = h('div', { class: 'grid' }, gear.map((i) => this.cell(i, i.location, i.slot, { pick: (x) => { if (this.hammering) return; this.anvil = x.id; this.picked = x.id; this.forged = null; this.charm = false; this.render(); } })));
-    const verdict = this.forged && !this.hammering && h('p', { class: `verdict ${this.forged.outcome === 'success' ? 'good' : this.forged.outcome === 'protected' ? 'gold' : 'bad'}`, role: 'status' }, {
+    const verdict = this.forged && !this.hammering && h('p', { class: `verdict ${this.forged.outcome === 'success' || this.forged.outcome === 'enriched' ? 'good' : this.forged.outcome === 'protected' ? 'gold' : 'bad'}`, role: 'status' }, {
       success: `Success. Now +${this.forged.upgrade}.`,
       protected: 'The upgrade failed. Your charm shattered and the item is unharmed.',
       downgrade: `The upgrade failed. The item fell to +${this.forged.upgrade}.`,
       break: 'The upgrade failed and the item was destroyed.',
+      enriched: `Success. The bonus is now level ${this.forged.upgrade}.`,
+      spoiled: 'It did not take. The piece has no bonus now.',
     }[this.forged.outcome]);
     if (!item) return [tabs, verdict || h('p', { class: 'dim' }, 'Choose a piece of gear to lay on the anvil.'), list];
-    const target = item.upgrade + 1, u = UPGRADES[target];
-    const anvil = h('div', { class: `anvil${this.hammering ? ' hot' : ''}` }, h('div', { class: `pic big${glowClass(item.upgrade)}`, style: `--c:${ITEMS[item.base_id].color}` }, img(item.base_id)),
-      h('div', { class: 'info' }, h('h3', { class: 'tint', style: `--c:${ITEMS[item.base_id].color}` }, itemName(item)), this.lines(item)));
+    const target = item.upgrade + 1, u = UPGRADES[target], o = readOpts(item.opts);
+    const anvil = h('div', { class: `anvil${this.hammering ? ' hot' : ''}` }, h('div', { class: `pic big${glowClass(item.upgrade)}${rareClass(item)}`, style: `--c:${ITEMS[item.base_id].color}` }, img(item.base_id)),
+      h('div', { class: 'info' }, h('h3', { style: `color:${nameColor(item)}` }, itemName(item)), this.lines(item)));
+    if (enrich) {
+      const next = optLines(item.base_id, writeOpts({ luck: false, skill: false, add: o.add + 1, ex: 0 }))[0]?.text;
+      if (o.add >= ADD_MAX) return [tabs, anvil, verdict || '', h('p', null, 'This bonus is as high as it goes.'), list] as Node[];
+      const cost = this.cost(c, ENRICH.jewels, ENRICH.gold);
+      return [tabs, anvil, h('div', { class: 'odds' }, h('span', null, next), h('strong', { class: 'gold' }, `${pct(ENRICH.chance)} chance`)),
+        h('p', { class: 'dim' }, o.add ? 'On failure the piece loses its bonus. Nothing else about it changes.' : 'On failure only the jewel and the gold are lost.'), cost.el, verdict,
+        this.button(this.hammering ? 'Hammering' : 'Add bonus', () => void this.temper(item, 'enrich'), { gold: true, off: !cost.ok || this.hammering, k: 'temper', cls: 'wide' }), list].filter(Boolean) as Node[];
+    }
     if (!u) return [tabs, anvil, verdict || '', h('p', null, `+${MAX_UPGRADE} is as far as steel can go.`), list] as Node[];
-    const cost = this.cost(c, u.jewels, u.gold), risky = target >= CHARM_FROM;
+    const odds = u.chance + (u.chance < 1 && o.luck ? LUCK_FORGE : 0), cost = this.cost(c, u.jewels, u.gold), risky = target >= CHARM_FROM;
     const loss = !u.drop ? '' : `On failure the item drops to +${Math.max(0, item.upgrade - u.drop)}${u.breakChance ? `, or is destroyed ${pct(u.breakChance)} of the time` : ''}.`;
     const charm = risky && h('label', { class: 'charm' }, (() => {
       const box = h('input', { type: 'checkbox', 'data-k': 'charm', checked: this.charm && c.forge_charms > 0, disabled: !c.forge_charms || this.hammering, onchange: () => { this.charm = box.checked; this.render(); } });
@@ -691,26 +814,26 @@ export class Windows {
     })(), img('forge_charm'), h('span', null, h('b', null, 'Use a Forge Protection Charm'), h('small', null, c.forge_charms ? `You have ${c.forge_charms}. It is used up only if the upgrade fails.` : 'You have none.')),
       !c.forge_charms && this.button('Get one', () => this.open('astral', 'goods'), { k: 'getcharm' }));
     return [tabs, anvil,
-      h('div', { class: 'odds' }, h('span', null, `Upgrade to +${target}`), h('strong', { class: u.chance === 1 ? 'good' : u.chance < 0.5 ? 'bad' : 'gold' }, `${pct(u.chance)} chance`)),
+      h('div', { class: 'odds' }, h('span', null, `Upgrade to +${target}`), h('strong', { class: u.chance === 1 ? 'good' : odds < 0.5 ? 'bad' : 'gold' }, `${pct(odds)} chance`)),
       risky && h('p', { class: this.charm ? 'dim strike' : 'dim' }, loss), cost.el, charm, verdict,
       this.button(this.hammering ? 'Hammering' : `Upgrade to +${target}`, () => void this.temper(item), { gold: true, off: !cost.ok || this.hammering, k: 'temper', cls: 'wide' }), list].filter(Boolean) as Node[];
   }
   private strike(n: number) { for (let i = 0; i < n; i++) setTimeout(() => audio.hammer(), i * 330); }
-  private async temper(item: ItemRow) {
+  private async temper(item: ItemRow, action: 'upgrade' | 'enrich' = 'upgrade') {
     this.hammering = true;
     this.forged = null;
     this.strike(3);
     this.render();
     // The result is settled on the server at once; the hammering just builds up to it.
     const [r] = await Promise.all([
-      this.act('upgrade', { itemId: item.id, useCharm: this.charm && item.upgrade + 1 >= CHARM_FROM }, true),
+      this.act(action, action === 'enrich' ? { itemId: item.id } : { itemId: item.id, useCharm: this.charm && item.upgrade + 1 >= CHARM_FROM }, true),
       new Promise((f) => setTimeout(f, 1050)),
     ]);
     this.hammering = false;
     if (r) this.apply(r);
     if (r?.forge) {
       this.forged = r.forge;
-      if (r.forge.outcome === 'success') audio.forgeWin(); else audio.forgeFail();
+      if (r.forge.outcome === 'success' || r.forge.outcome === 'enriched') audio.forgeWin(); else audio.forgeFail();
       if (r.forge.outcome === 'success' && r.forge.upgrade >= 7) this.hooks.toast(`${itemName({ ...item, upgrade: r.forge.upgrade })} glows`, 'rare');
     }
     store.emit('character');
@@ -723,14 +846,15 @@ export class Windows {
     const purse = h('div', { class: 'carry' }, h('span', null, img('gold'), `${num(gold)} gold`));
     const tabs = this.tabs([['buy', 'Buy'], ['sell', 'Sell']]);
     if (this.tab === 'sell') {
-      const price = (i: ItemRow) => sellPrice(i.base_id, i.upgrade, i.quantity);
+      const price = (i: ItemRow) => sellPrice(i.base_id, i.upgrade, i.quantity, optWorth(i.opts));
       const sell = async (i: ItemRow) => { const r = await this.act('sell', { itemId: i.id }); if (r) { audio.coin(); this.hooks.toast(`Sold for ${num(r.gold!)} gold`); } };
       return [tabs, purse, this.grid(c, 'bag'), this.detail(this.find(c, this.picked), 'Choose something from your bag to sell.', (i) => (i.location === 'bag' ? [this.button(`Sell for ${num(price(i))}`, () => void sell(i), { gold: true, k: 'sell' })] : []))];
     }
+    const known = (o: { item?: string }) => !!o.item && ITEMS[o.item].kind === 'lesson' && learned(c.skills, c.class).includes(ITEMS[o.item].skill!);
     return [tabs, purse, h('ul', { class: 'goods' }, goldShop(c.class).map((o) => h('li', null,
       h('div', { class: 'pic', style: `--c:${o.item ? ITEMS[o.item].color : '#8a8078'}` }, img(o.item ?? o.potions!)),
       h('div', { class: 'info' }, h('h3', null, o.potions ? `${o.name}, ${o.qty}` : o.name), o.item ? this.lines({ base_id: o.item, upgrade: 0 }) : h('p', null, `${o.text} You carry ${o.potions === 'hp' ? store.me?.hpp : store.me?.mpp}.`)),
-      this.button(`${num(o.price)} gold`, async () => { if (await this.act('buy', { sku: o.sku })) { audio.coin(); this.hooks.toast(`${o.name} bought`); } }, { gold: true, off: gold < o.price, k: o.sku }))))];
+      this.button(known(o) ? 'Known' : `${num(o.price)} gold`, async () => { if (await this.act('buy', { sku: o.sku })) { audio.coin(); this.hooks.toast(`${o.name} bought`); } }, { gold: true, off: gold < o.price || known(o), k: o.sku }))))];
   }
   private vault(c: CharacterView) {
     const quick = (i: ItemRow) => void this.move(i, i.location === 'vault' ? 'bag' : 'vault');
@@ -835,14 +959,31 @@ export class Windows {
 
   // ================================================================ menu and account
 
+  /** Every land a hero can be carried to, from the first to the last. */
+  private travel(c: CharacterView): Node[] {
+    const lv = store.me?.lv ?? c.level, gold = store.me?.gold ?? c.gold;
+    return [
+      h('ul', { class: 'lands' }, TRAVEL.map((z) => {
+        const from = entryLevel(z.id, c.class), fee = z.fee ?? 0, here = z.id === store.zone, shut = lv < from, levels = z.camps.map((k) => MOBS[k.mob].level);
+        return h('li', { class: here ? 'here' : shut ? 'far' : '' }, landPicture(z.id, 62), h('div', null,
+          h('h3', null, z.name),
+          h('p', { class: 'dim' }, [isTown(z.id) && 'Forge, shop and vault', levels.length && `Levels ${Math.min(...levels)} to ${Math.max(...levels)}`, z.wings && 'Wings needed'].filter(Boolean).join('. ')),
+          here ? h('p', { class: 'good' }, 'You are here') : shut ? h('p', { class: 'bad' }, `Opens at level ${from}`)
+            : this.button(fee ? `Go for ${num(fee)} gold` : 'Go for free', () => { this.hooks.send({ t: 'ride', to: z.id }); this.close(); }, { gold: gold >= fee, off: gold < fee, k: `ride-${z.id}` })));
+      })),
+      h('p', { class: 'dim' }, `You carry ${num(gold)} gold. Nobody can be carried off in the middle of a fight, and the gates between the lands are free.`),
+    ];
+  }
+
   private menu() {
     const u = store.user!;
     const keys = isTouch
       ? [['Left thumb', 'Drag to walk'], ['Tap', 'Walk, attack, pick up, talk'], ['Swords', 'Auto-Hunt on or off'], ['Chest', 'Pick up nearby loot'], ['Tap a player', 'Trade, invite or mute']]
-      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['V or I', 'Bag'], ['C', 'Hero'], ['B', 'Astral shop'], ['Enter', 'Chat'], ['P', 'Party'], ['Click a player', 'Trade, invite or mute'], ['M', 'Map of the whole area'], ['Esc', 'Close a window, or open this menu']];
+      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['V or I', 'Bag'], ['C', 'Hero'], ['B', 'Astral shop'], ['Enter', 'Chat'], ['P', 'Party'], ['Click a player', 'Trade, invite or mute'], ['M', 'Map of the whole area'], ['T', 'Travel to another land'], ['Esc', 'Close a window, or open this menu']];
     return [
       h('div', { class: 'who' }, h('strong', null, u.guest ? 'Guest' : u.email), u.guest && h('span', { class: 'dim' }, 'Progress lives in this browser until you create an account.')),
       u.guest ? this.button('Create account', () => this.open('account'), { gold: true, cls: 'wide' }) : '',
+      store.zone === 'spire' ? '' : this.button('Travel', () => this.open('travel'), { cls: 'wide' }),
       this.button(audio.muted ? 'Turn sound on' : 'Turn sound off', () => { audio.toggle(); this.render(); }, { cls: 'wide', k: 'sound' }),
       this.button(music.on ? 'Turn music off' : 'Turn music on', () => { music.toggle(); this.render(); }, { cls: 'wide', k: 'music', off: audio.muted }),
       this.button('Change character', () => this.hooks.characterSelect(), { cls: 'wide' }),
@@ -861,10 +1002,17 @@ export class Windows {
   }
 }
 
+const share = (n: number) => `${+(n * 100).toFixed(1)}%`, percent = (n: number) => `${+n.toFixed(1)}%`;
+const GEAR_STATS: [label: string, k: keyof Derived, unit: (n: number) => string][] = [
+  ['Set defence', 'setPct', (n) => `+${n}%`], ['Attack speed', 'spd', (n) => `+${n}%`], ['Exalted hit', 'exalted', share], ['Block', 'block', share], ['Dodge', 'dodge', share], ['Damage returned', 'thorns', share],
+  ['Health per kill', 'killHp', percent], ['Mana per kill', 'killMp', percent], ['Recovery', 'recover', (n) => `${n}% / 5 s`], ['Gold found', 'goldPct', (n) => `+${n}%`],
+];
+
 const JEWEL_USE: Record<JewelId, string> = {
-  jewel_ember: 'Brakka uses it to upgrade gear to +6.',
+  jewel_ember: 'A forge master uses it to upgrade gear to +6.',
   jewel_umbral: 'Needed for upgrades from +7, and for wings.',
   jewel_rift: 'Needed for +10 and +11, and for wings.',
+  jewel_vital: 'A forge master uses it to add a bonus to a piece of gear, or to raise the one it has.',
 };
 
 export function credentials(label: string, submit: (email: string, password: string) => Promise<void>, autocomplete: string) {

@@ -159,6 +159,67 @@ const RECIPES = {
       float n = fbm(uv, 9.0), t, u, p = peb(uv, 26.0, 0.66, 0.42, t), b = peb(uv, 9.0, 0.80, 0.46, u); c = mix(vec3(0.066, 0.050, 0.037), vec3(0.185, 0.142, 0.102), n) * (0.6 + 0.8 * fbm(uv, 34.0));
       c = mix(c, mix(vec3(0.085, 0.076, 0.066), vec3(0.165, 0.150, 0.130), t), smoothstep(0.2, 0.5, p)); c = mix(c, mix(vec3(0.095, 0.089, 0.081), vec3(0.170, 0.160, 0.143), u) * (0.7 + 0.6 * fbm(uv, 20.0)), smoothstep(0.15, 0.4, b));
       r = 0.9 - 0.18 * smoothstep(0.2, 0.5, b); ao = 0.6 + 0.4 * smoothstep(0.3, 0.75, h); }` },
+  // The floor of the crypt: big worn slabs, swept by centuries of feet, with bone dust in the joints.
+  crypt: { depth: 20, code: `
+    vec4 st(vec2 uv) { vec2 w = vec2(noise(uv * 9.0, vec2(9)), noise(uv * 9.0 + 5.0, vec2(9))) - 0.5; return blocks(uv * vec2(4, 6) + w * 0.16, vec2(4, 6), vec2(1.5, 1.0), 0.45); }
+    float crack(vec2 uv) { vec4 c = cells(uv * 5.0 + (fbm(uv, 12.0) - 0.5) * 1.2, vec2(5), 0.95); return smoothstep(0.016, 0.0, c.x) * step(0.6, c.z) * smoothstep(0.4, 0.6, fbm(uv + 0.2, 6.0)); }
+    float H(vec2 uv) { vec4 s = st(uv); float d = smoothstep(0.01, 0.10, s.x + (fbm(uv, 26.0) - 0.5) * 0.06); return d * (0.6 + 0.22 * s.z) + (fbm(uv, 15.0) - 0.5) * 0.34 + (fbm(uv, 52.0) - 0.5) * 0.1 - crack(uv) * 0.32; }
+    void L(vec2 uv, float h, out vec3 c, out float r, out float ao) {
+      vec4 s = st(uv); float k = smoothstep(0.012, 0.05, s.x), n = fbm(uv, 6.0), g = fbm(uv, 40.0), cr = crack(uv);
+      vec3 stone = mix(vec3(0.112, 0.116, 0.120), vec3(0.205, 0.198, 0.184), s.w); stone = mix(stone, vec3(0.150, 0.128, 0.102), step(0.8, s.z) * 0.6); stone *= (0.5 + 1.0 * n) * (0.84 + 0.32 * g);
+      stone = mix(stone, vec3(0.070, 0.100, 0.074), smoothstep(0.55, 0.70, fbm(uv + 0.4, 5.0)) * 0.65);
+      vec3 dust = mix(vec3(0.074, 0.068, 0.060), vec3(0.165, 0.152, 0.128), smoothstep(0.40, 0.65, fbm(uv + 0.1, 8.0)));
+      float lie = smoothstep(0.50, 0.66, fbm(uv + 0.15, 7.0) + (g - 0.5) * 0.25 - s.x * 0.25);
+      c = mix(dust, stone, k) * (1.0 - cr * 0.6); c = mix(c, dust, lie * 0.8); r = mix(0.95, 0.46 + 0.40 * g, k * (1.0 - lie)); ao = mix(mix(0.5, 1.0, smoothstep(0.0, 0.1, s.x)), 0.95, lie) * (1.0 - cr * 0.5); }` },
+  // Sea bed: silt combed into ripples, broken shell, a little weed.
+  silt: { depth: 12, code: `
+    float bits(vec2 uv, out float tone) { vec4 a = cells(uv * 30.0, vec2(30), 0.85); tone = a.w; return smoothstep(0.24, 0.12, a.y + (fbm(uv, 30.0) - 0.5) * 0.4) * step(0.93, a.z); }
+    float H(vec2 uv) { float w = fbm(uv, 4.0), t; return fbm(uv, 4.0) * 0.45 + (0.5 + 0.5 * sin((uv.y * 11.0 + w * 2.6 + sin(uv.x * 6.2832) * 0.35) * 6.2832)) * 0.17 * smoothstep(0.35, 0.6, fbm(uv + 0.3, 5.0)) + (fbm(uv, 46.0) - 0.5) * 0.16 + bits(uv, t) * 0.24 + 0.14; }
+    void L(vec2 uv, float h, out vec3 c, out float r, out float ao) {
+      float n = fbm(uv, 5.0), g = fbm(uv, 40.0), t, b = bits(uv, t); c = mix(vec3(0.082, 0.112, 0.100), vec3(0.205, 0.218, 0.172), h * 0.7 + n * 0.35) * (0.72 + 0.56 * g);
+      c = mix(c, vec3(0.050, 0.105, 0.062), smoothstep(0.55, 0.70, fbm(uv + 0.6, 6.0)) * 0.7); c = mix(c, mix(vec3(0.27, 0.21, 0.17), vec3(0.33, 0.33, 0.28), t), b);
+      r = 0.88; ao = mix(0.62, 1.0, smoothstep(0.25, 0.7, h)); }` },
+  // Streets of the drowned city: rings of small tiles, half of them gone.
+  mosaic: { depth: 16, code: `
+    vec4 st(vec2 uv) { vec2 w = vec2(noise(uv * 8.0, vec2(8)), noise(uv * 8.0 + 5.0, vec2(8))) - 0.5; return blocks(uv * vec2(12, 16) + w * 0.12, vec2(12, 16), vec2(1.3, 1.0), 0.2); }
+    float gone(vec2 uv) { return smoothstep(0.50, 0.60, fbm(uv + 0.2, 5.0) + (fbm(uv, 22.0) - 0.5) * 0.2); }
+    float H(vec2 uv) { vec4 s = st(uv); float d = smoothstep(0.02, 0.12, s.x + (fbm(uv, 30.0) - 0.5) * 0.05); return mix(d * (0.6 + 0.14 * s.z), 0.42 + fbm(uv, 9.0) * 0.4, gone(uv)) + (fbm(uv, 40.0) - 0.5) * 0.12; }
+    void L(vec2 uv, float h, out vec3 c, out float r, out float ao) {
+      vec4 s = st(uv); float k = smoothstep(0.02, 0.07, s.x), n = fbm(uv, 6.0), e = gone(uv); vec2 q = fract(uv * 2.0) - 0.5; float ring = step(0.5, fract(length(q) * 3.0));
+      vec3 t = mix(vec3(0.200, 0.205, 0.175), vec3(0.060, 0.120, 0.135), ring); t = mix(t, vec3(0.20, 0.13, 0.07), step(0.88, s.z)); t *= (0.45 + 0.95 * n) * (0.82 + 0.36 * s.w);
+      t = mix(t, vec3(0.052, 0.105, 0.068), smoothstep(0.50, 0.68, fbm(uv + 0.7, 7.0)) * 0.6); vec3 silt = mix(vec3(0.082, 0.112, 0.100), vec3(0.195, 0.208, 0.165), fbm(uv, 12.0));
+      c = mix(mix(silt * 0.6, t, k), silt, e); r = mix(mix(0.9, 0.42 + 0.3 * n, k), 0.9, e); ao = mix(mix(0.5, 1.0, smoothstep(0.0, 0.1, s.x)), 0.95, e); }` },
+  // Wind-combed sand: long ripples that split and join.
+  sand: { depth: 13, code: `
+    float rip(vec2 uv) { float w = fbm(uv, 3.0) * 1.7 + fbm(uv + 0.4, 7.0) * 0.5, x = fract(uv.y * 14.0 + w + sin(uv.x * 6.2832) * 0.3); return x < 0.68 ? x / 0.68 : (1.0 - x) / 0.32; }
+    float H(vec2 uv) { float k = smoothstep(0.30, 0.55, fbm(uv + 0.5, 3.0)); return 0.30 + fbm(uv, 3.0) * 0.3 + rip(uv) * mix(0.10, 0.30, k) + (fbm(uv, 60.0) - 0.5) * 0.12; }
+    void L(vec2 uv, float h, out vec3 c, out float r, out float ao) {
+      float n = fbm(uv, 4.0), g = fbm(uv, 64.0), p = rip(uv); c = mix(vec3(0.215, 0.140, 0.072), vec3(0.385, 0.272, 0.152), h * 0.75 + n * 0.3) * (0.80 + 0.4 * g);
+      c = mix(c, vec3(0.24, 0.15, 0.085), smoothstep(0.62, 0.74, fbm(uv, 34.0)) * 0.35); r = 0.90; ao = mix(0.70, 1.0, smoothstep(0.0, 0.5, p)); }` },
+  // Blocks of the same sand, turned to stone and worn round by it.
+  sandstone: { depth: 22, size: 0.5, code: `
+    vec4 st(vec2 uv) { vec2 w = vec2(noise(uv * 8.0, vec2(8)), noise(uv * 8.0 + 5.0, vec2(8))) - 0.5; return blocks(uv * vec2(3, 5) + w * 0.08, vec2(3, 5), vec2(1.7, 1.0), 0.25); }
+    float H(vec2 uv) { vec4 s = st(uv); float d = smoothstep(0.015, 0.14, s.x + (fbm(uv, 20.0) - 0.5) * 0.08); return d * (0.56 + 0.26 * s.z) + (fbm2(uv, vec2(3.0, 26.0)) - 0.5) * 0.28 + (fbm(uv, 12.0) - 0.5) * 0.26; }
+    void L(vec2 uv, float h, out vec3 c, out float r, out float ao) {
+      vec4 s = st(uv); float k = smoothstep(0.015, 0.07, s.x), n = fbm(uv, 6.0), b = fbm2(uv, vec2(2.0, 18.0));
+      vec3 stone = mix(vec3(0.275, 0.190, 0.112), vec3(0.420, 0.318, 0.200), s.w * 0.6 + b * 0.4); stone *= (0.58 + 0.8 * n) * (0.86 + 0.28 * fbm(uv, 40.0));
+      c = mix(vec3(0.190, 0.126, 0.068), stone, k); r = 0.86 + 0.08 * n; ao = mix(0.62, 1.0, smoothstep(0.0, 0.12, s.x)); }` },
+  // Palace marble: pale, veined with violet, and mended in places with gold.
+  marble: { depth: 7, code: `
+    float vein(vec2 uv, float n, float w) { vec2 q = uv + (vec2(fbm(uv, 4.0), fbm(uv + 0.37, 4.0)) - 0.5) * 0.34; return smoothstep(w, 0.0, abs(fbm(q, n) - 0.5)); }
+    float H(vec2 uv) { return 0.62 + (fbm(uv, 7.0) - 0.5) * 0.16 - 0.16 * smoothstep(0.62, 0.72, fbm(uv, 15.0)) - 0.10 * vein(uv + 0.5, 3.0, 0.005); }
+    void L(vec2 uv, float h, out vec3 c, out float r, out float ao) {
+      float n = fbm(uv, 5.0), a = vein(uv, 4.0, 0.035), b = vein(uv + 0.2, 9.0, 0.02), g = vein(uv + 0.5, 3.0, 0.005);
+      c = mix(vec3(0.420, 0.385, 0.415), vec3(0.560, 0.520, 0.500), n) * (0.92 + 0.16 * fbm(uv, 40.0)); c = mix(c, vec3(0.225, 0.190, 0.290), a * 0.6 + b * 0.25);
+      c = mix(c, vec3(0.62, 0.40, 0.13), g * 0.9); r = mix(0.34 + 0.22 * n, 0.24, g); ao = mix(0.75, 1.0, smoothstep(0.35, 0.6, h)); }` },
+  // A road under that sand, showing only where the wind has swept it.
+  causeway: { depth: 15, code: `
+    vec4 st(vec2 uv) { vec2 w = vec2(noise(uv * 9.0, vec2(9)), noise(uv * 9.0 + 5.0, vec2(9))) - 0.5; return blocks(uv * vec2(5, 7) + w * 0.14, vec2(5, 7), vec2(1.5, 1.0), 0.45); }
+    float bury(vec2 uv, vec4 s) { return smoothstep(0.44, 0.60, fbm(uv + 0.2, 4.0) + (fbm(uv, 18.0) - 0.5) * 0.3 - min(s.x, 0.25) * 0.35 + (s.z - 0.5) * 0.12); }
+    float H(vec2 uv) { vec4 s = st(uv); float d = smoothstep(0.015, 0.10, s.x + (fbm(uv, 24.0) - 0.5) * 0.07); return mix(d * (0.46 + 0.16 * s.z) + (fbm(uv, 14.0) - 0.5) * 0.2, 0.52 + (fbm(uv, 5.0) - 0.5) * 0.25, bury(uv, s)) + (fbm(uv, 58.0) - 0.5) * 0.1; }
+    void L(vec2 uv, float h, out vec3 c, out float r, out float ao) {
+      vec4 s = st(uv); float k = smoothstep(0.015, 0.06, s.x), n = fbm(uv, 6.0), g = fbm(uv, 50.0), e = bury(uv, s); vec3 sand = mix(vec3(0.225, 0.148, 0.078), vec3(0.370, 0.262, 0.148), fbm(uv, 7.0)) * (0.8 + 0.4 * g);
+      vec3 stone = mix(vec3(0.250, 0.190, 0.130), vec3(0.385, 0.312, 0.222), s.w) * (0.55 + 0.9 * n) * (0.85 + 0.3 * g); c = mix(mix(sand * 0.72, stone, k), sand, e); r = 0.88; ao = mix(mix(0.6, 1.0, smoothstep(0.0, 0.1, s.x)), 1.0, e); }` },
   // Obsidian slabs over a live furnace. Height drives the glow in the cracks.
   crimson: { depth: 24, code: `
     vec4 st(vec2 uv) { vec2 w = vec2(noise(uv * 7.0, vec2(7)), noise(uv * 7.0 + 5.0, vec2(7))) - 0.5; return cells(uv * 6.0 + w * 0.35, vec2(6), 0.72); }

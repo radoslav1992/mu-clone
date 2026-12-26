@@ -31,12 +31,15 @@ To play from a phone on the same network, open the "Network" address that Vite p
 | --- | --- | --- |
 | Move | Click the ground | Drag on the left half of the screen, or tap the ground |
 | Attack | Click a monster | Tap a monster, or the large sword button |
-| Skills | `1` `2` `3` | The three skill buttons |
+| Skills | `1` to `5` | The five skill buttons |
+| Choose the skills on the bar | `K`, or right-click a place on the bar | Hero, then Skills, or press an empty place |
+| Learn from an orb or scroll | Double-click it | Tap it twice |
 | Health and mana potions | `Q` `W` | The two flask buttons |
 | Loot | `Space` | The chest button |
 | Auto-Hunt | `H` | The crossed swords button |
 | Bag, Hero, Astral shop | `V` or `I`, `C`, `B` | The buttons at the top right |
 | Map of the whole area | `M`, or click the round map | Tap the round map |
+| Travel to another land | `T` | Menu, then Travel |
 | Move a piece in the bag or vault | Drag it | Hold it, then drag |
 | Drop a piece on the ground | Drag it out of the window, or pick it and press Drop | Pick it and press Drop, or drag it out where the ground shows |
 | Pack the bag or vault neatly | The Tidy button | The Tidy button |
@@ -53,14 +56,28 @@ Sound and music have separate switches in the menu. Browsers only allow sound af
 
 | Place | Suggested levels | How to get there |
 | --- | --- | --- |
-| Haven Citadel | Safe town | Every hero starts here |
+| Haven Citadel | Safe town | Knights, warlocks and Riftblades start here |
+| Elmhallow | 3 to 50, with a safe grove around the elm | Rangers start here. South gate of Haven |
 | Ashen Plains | 1 and up | North gate of Haven |
 | Rimewold | 15 and up | West gate of Haven |
+| The Wyrmgaol | 56 to 118, opens at 50. Each floor up asks for ten levels more | Far north-east gate of Rimewold |
+| The Barrowdeep | 84 to 134, opens at 80 | Far north-west gate of the Ashen Plains |
+| Thalmere | 132 to 198, opens at 125 | Far south-east gate of Rimewold |
+| Sunscar Wastes | 204 to 285, opens at 190 | Gate at the far end of Thalmere |
+| The Firmament | 290 to 376, opens at 270, and only to heroes with wings | North-east gate of the Sunscar Wastes |
 | Crimson Spire | Matched to the party | East gate of Haven, every 10 minutes |
+
+The travel list carries a hero to any land that is open to them, for gold. The ways to Haven and Elmhallow are free. A Riftblade gets into every land that opens at a level at two thirds of it.
+
+## Growing beyond the start
+
+- From level 80 on, Sister Averil in the south-east of Haven sets three trials. The second, at level 100, brings a second class with a skill of its own.
+- From level 100 on a hero can ascend, on the Hero page, or go on up to level 400. Every level above 100 makes the ascension worth more.
+- Once one of your heroes has reached level 100, you can create a Riftblade.
 
 ## Deploy
 
-The D1 database `vaelmoor-db` already exists and `migrations/0001_init.sql` has been applied to it. Its ID is in `wrangler.jsonc`. To deploy to a different Cloudflare account, run `npx wrangler d1 create vaelmoor-db`, replace the ID, then run `npm run db:migrate:remote`.
+The D1 database `vaelmoor-db` already exists, and migrations `0001` to `0004` have been applied to it. Its ID is in `wrangler.jsonc`. Later migrations have to be applied with `npm run db:migrate:remote` before the version that needs them is deployed. To deploy to a different Cloudflare account, run `npx wrangler d1 create vaelmoor-db`, replace the ID, then run `npm run db:migrate:remote`.
 
 ```sh
 npx wrangler login
@@ -105,8 +122,10 @@ migrations/   D1 schema
 shared/       Rules used by both sides: items, formulas, maps, movement, wire protocol
 worker/       index.ts (REST routes), auth, characters, forge, shop, payments
               zone.ts (the authoritative Durable Object), entities.ts,
+              arts.ts (what every skill does),
               social.ts and trade.ts (chat, invitations, trades), party.ts (all parties)
 src/          game.ts (rendering loop, prediction, events), api, input, audio, music
   gfx/        Surfaces, sculpted models, lighting, scenery, effects, item pictures
+              lands.ts, sea.ts and desert.ts build the three lands past Rimewold
   ui/         HUD, windows and menus
 ```

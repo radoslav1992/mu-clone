@@ -8,7 +8,7 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 
 ## Who decides what
 
-- One Durable Object per zone (`haven`, `ashen`, `spire`) owns positions, health, cooldowns, spawns, damage and drops. Clients send intentions ("walk here", "cast skill 2 at that monster") and never results.
+- One Durable Object per zone (`haven`, `ashen`, `barrow` and so on) owns positions, health, cooldowns, spawns, damage and drops. Clients send intentions ("walk here", "cast Falling Star at that monster") and never results.
 - D1 owns everything of lasting value: gold, shards, items, upgrades, levels. The zone holds unsaved changes and writes them as deltas every 10 seconds, when a player leaves, and before the Worker spends anything.
 - Before a purchase, forge attempt or stat change, the Worker asks the zone to save the character. Afterwards it tells the zone to reload it. The D1 write is one transaction, and `CHECK` constraints and a unique index on bag cells stop overdrafts and duplicated items when requests race.
 - Each session stamps the character with a random value. A second window takes over cleanly, and a stale zone cannot overwrite newer data.
@@ -23,12 +23,12 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 
 ## Game rules I chose
 
-- **Levels:** the maximum is 100, with 5 stat points per level. In simulation, a solo hero on Auto-Hunt who always hunts at a suitable camp gets there in about 8 hours. That run assumes gear is upgraded along the way and potions never run out.
-- **Ascend:** returns the hero to level 1 with base stats and grants 120 bonus points for each reset so far. All gear is kept and can still be worn, whatever its level requirement.
+- **Levels:** the maximum is 400, with 5 stat points per level. Level 100 is where a hero may ascend. In simulation, a solo hero on Auto-Hunt who always hunts at a suitable camp gets there in about 8 hours. That run assumes gear is upgraded along the way and potions never run out.
+- **Ascend:** from level 100 on, returns the hero to level 1 with base stats. Each ascension leaves 120 stat points for good, and 2 more for every level above 100, so 720 at level 400. All gear, skills, trials and the second class are kept, and gear can still be worn, whatever its level requirement.
 - **Forge:** +1 to +6 always succeed. The chances for +7 to +11 are 75%, 65%, 55%, 45% and 35%. A failure costs 1 to 4 levels, and at +10 and +11 it can also destroy the item. A Forge Charm is used up only when an attempt fails, and then the item is untouched.
-- **Room in the bag:** a piece covers a block of squares, as in the classics. Jewels take 1 square, helmets 2×2, armor 2×3, swords and staffs 1×3 up to 2×4, bows 2×3 or 2×4, and wings 3×2 or 4×2. The bag is 8 squares wide and 8 rows deep, and the vault has 15 rows.
+- **Room in the bag:** a piece covers a block of squares, as in the classics. Jewels, rings and pendants take 1 square, books and quivers 1×2, helmets, gloves, trousers, boots and shields 2×2, armor 2×3, swords and staffs 1×3 up to 2×4, bows 2×3 or 2×4, and wings 3×2 or 4×2. The bag is 8 squares wide and 8 rows deep, and the vault has 15 rows.
 - **Moving pieces:** a piece can trade places with one other piece. If it would cover two or more, the move is refused. The client and the server work this out with the same code (`shared/bag.ts`), so the green or red outline under a dragged piece matches what the server will do.
-- **Tidy:** puts equal jewels in one stack and packs the rest from the top, with pieces of a kind side by side. It works anywhere for the bag, and in Haven for the vault. A bag packed by hand can be tighter than anything the packer finds, so Tidy never uses more rows than before.
+- **Tidy:** puts equal jewels in one stack and packs the rest from the top, with pieces of a kind side by side. It works anywhere for the bag, and in Haven or Elmhallow for the vault. A bag packed by hand can be tighter than anything the packer finds, so Tidy never uses more rows than before.
 - **Dropping:** drag a piece from the bag or the body out of the window, or pick it and press Drop. The whole stack goes. It lies beside the hero for two minutes: for the first 12 seconds only that hero can take it back, then anyone can, so it is a quick way to hand something over but not a safe one. Trading is. Jewels, wings and anything at +3 or above ask first. Space, Auto-Hunt and the Imp leave alone what their own hero threw away; clicking it, or its name, picks it up. Pieces in the vault must be taken out first. A dropped piece is lost if nobody takes it, or if the zone restarts while it lies there.
 - **A full bag:** a hero with no room for a sword still picks up jewels. The larger piece stays on the ground until there is room or it vanishes.
 - **Jewels:** stack in one square for each type.
@@ -40,6 +40,67 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 - **Adventurer bots:** 4 join a zone with 1 or 2 real players and 3 join a zone with 3 or 4. They leave when 5 real players are present, and they never enter the Spire. They carry an "Adventurer" label so nobody mistakes them for people. Damage from bots earns no credit, so a player who fights beside one still gets all the experience and loot. A monster killed only by bots drops nothing.
 - **Inventory scroll:** adds one row of 8 squares to one character, up to 4 extra rows, which makes 12.
 - **VIP and cosmetics:** belong to the account. Charms and scrolls belong to the character that bought them.
+
+## Gear
+
+- **Eleven places on the body:** helmet, armor, gloves, trousers, boots, weapon, off-hand, wings, pendant and two rings. The off-hand is a shield for knights, a tome for warlocks and a quiver for rangers.
+- **Sets:** five armour pieces of the same tier add 6% defence, 11% once all five are at least +10, and 16% at +11.
+- **Options** come with a drop and are never bought. Luck (22% of drops) adds 3% critical chance and 20% to the chance of any upgrade that can fail. A bonus (28%) adds attack, defence or recovery at levels 1 to 4. Exalted pieces (2% of drops, 5% in the Spire, 20% from bosses) have 15% better base numbers and one to three of six special properties.
+- **Exalted hits** always use the top of the attack range, a fifth more, and the critical multiplier. They show in green.
+- **Vital Jewel:** raises the bonus on a piece by one level at the forge, with a 60% chance and 5,000 gold. Failure takes the bonus away and changes nothing else. It drops from monsters of level 15 and up.
+- **Rings and pendants** cannot be upgraded. They are found, never sold.
+- **Limits** keep stacked options in check: 40% attack speed, 30% exalted hits, 30% block, 20% dodge, 30% damage returned, 65% damage absorbed, 50% critical chance. Returned damage never strikes the last blow, so nobody can hunt by standing still.
+- **Balance:** a full set lets a hero stand about 1.7 times as many blows as helmet and armor alone. To answer that, monsters hit up to 20% harder with level, and gear drops from 7.5% of kills instead of 5%.
+- **Heroes from before** get gloves, trousers and boots of the tier of the armor they wear, once, the next time their list of heroes is read (`kit` in `characters`).
+- **How options are stored:** a short string on the item, such as `La2x5` (`shared/options.ts`). Two pieces are the same exactly when their strings are, which keeps the checks in trades and drops simple.
+
+## Growth
+
+- **Beyond 100:** a hero can ascend at level 100 or go on to 400. Reaching level 150 takes about 3 times all the experience up to level 100, and level 400 about 100 times. A kill always pays at least 30% of its experience, however far the hero has outgrown it, because the strongest camp is at level 376. Reckoned at one suitable kill every 7 seconds, level 200 comes about 16 hours after level 100, level 300 after 36, and level 400 after 60.
+- **Sister Averil** stands by the bell shrine in the south-east of Haven and sets three trials. Each asks for a level, gold and proof, and leaves stat points that outlast every ascension.
+
+| Trial | Level | Proof | Gold | Reward |
+| --- | --- | --- | --- | --- |
+| The sealed writ | 80 | Sealed Writ | 20,000 | 10 points |
+| What was broken | 100 | Broken Oathblade, Cracked Soulglass or Frozen Moontear | 60,000 | 40 points, the second class and its skill |
+| Two crowns | 150 | Shard of the Ashen Crown and Heart of the Pale Queen | 150,000 | 50 points, and 6 points a level instead of 5 |
+
+- **Proof** drops only for a hero who is on that trial and has its level. Everyone who helped with the kill has their own chance, and so do party members close by. Writs come from monsters of level 65 and up (5%), the class keepsakes from level 70 and up (3%), and the crown and the heart always from Morgrath and Ysmira. It is an ordinary item that takes one square and can be traded.
+- **Second classes:** Iron Warlord, Astral Magister and Moon Warden. Each has a look that others can see (war cloak and fur, a small orrery, a moon and feathers) and one strong skill: Warlord's Tempest, Dying Star and Silver Flock. The four turns of the Tempest count as one step of a combo.
+- **Riftblade:** a fourth class, for accounts with a hero who has reached level 100 or has ascended. It gains 7 points a level, starts with 26 in every stat, uses the weapons and off-hands of knights and warlocks, and learns some of their skills. Its attack grows with strength while it holds a sword and with energy while it holds a staff. It wears no helmet, so its armour set is the other four pieces. It has no trials.
+- **Five heroes** for each account instead of three.
+- **Crimson Spire above level 100:** its monsters gain seven levels for every ten of the party's, because better gear is rarer than levels are.
+
+## Lands
+
+- **Three lands lie beyond the first fields.** The Barrowdeep is a crypt of sixteen chambers behind the far gate of the Ashen Plains (monsters from 84 to 134). Thalmere is a drowned city behind the far gate of Rimewold (132 to 198). The Sunscar Wastes lie behind Thalmere (204 to 285). Each has six kinds of monster and a lord on Morgrath's timer: Veshkar the Unburied (145), Oruun the Deep Maw (212) and Khepraan the Sun-Eater (300).
+- **Elmhallow** is where rangers begin, and the second place with a forge, a shop and a vault. Nothing wild comes under the elm, and a hero there heals as fast as in Haven. The rest of the wood is hunting ground for levels 3 to 50, with Old Harrowroot (66) at its far end. Because town and wild share one land, the forge and the vault check only that the hero is in Elmhallow, not how close to the elm. The client closes the town windows of a hero who wanders off. Sister Averil and the Crimson Spire are in Haven only.
+- **The Wyrmgaol** is a tower of seven round floors behind the far gate of Rimewold (56 to 118), with Baldrak the Chained (132) on the last. All floors lie side by side on one map, so a stair is a gate that leads back into the same land and nothing in the protocol had to change. Nobody sees, aims, blinks or picks things up across the gaps, and adventurer bots keep to the floors players are on. Each stair asks for ten levels more than the one before: 60 for the second floor, 110 for the last.
+- **The Firmament** lies above the clouds, behind a gate in the Sunscar Wastes (290 to 376), with Vaerisyx the Storm Wyrm (392). It is open only to heroes who wear wings. Wings cannot be taken off, dropped or sold there, but one pair can take the place of another. A hero who is there without wings all the same is set down in the desert and told why.
+- **They open by level:** 50 (the Wyrmgaol), 80, 125, 190 and 270. A Riftblade needs two thirds of that. The gates say so to anyone below it. Haven, Elmhallow, the Ashen Plains and Rimewold have no such rule.
+- **Travel** is a list, not a place. It works anywhere except in the Spire, for 200 to 15,000 gold, and Haven and Elmhallow are free. A hero who was hurt in the last five seconds cannot leave this way. The fee is taken by the database in one guarded step, so asking twice pays once.
+- **Walls in the Barrowdeep are real.** Nobody walks, sees, aims or blinks through them. Monsters and Auto-Hunt go round by the doors, which are listed with the map (`doors` in `shared/world.ts`). In the open lands ruins only block the way, not the view.
+- **Four tiers of gear** go with them: Tombgilt from level 110, Tideglass from 170, Sunforged from 240 and Starwrought from 310. They drop and are never sold.
+- **Some monsters strike from afar:** poachers, mages, wraiths, sirens, dunemaws, storm rocs and dusk phoenixes. Their bolts cannot be dodged by walking; the blow is settled when it is cast, as with every other attack.
+- **Balance** comes from arithmetic, not from long play: a hero with a full set of the right tier at +6 to +9 stands 6 to 20 blows of a monster a little below their level and needs 3 to 15 seconds to kill it. Below level 60 it is gentler: 14 blows or more, and 4 seconds or less. A monster's attack grows by a fixed step past level 140, because the older curve outran what armour can take.
+- **The Spire** climbs with its heroes a little faster than before past level 100, now that there is gear for those levels.
+- **Under water nothing changes but the look.** There is no swimming, no breath to hold and no slower walking.
+
+## Skills
+
+- **Ten for each of the first three classes:** three from the start, six learned from orbs (knights and rangers) or scrolls (warlocks), and one that comes with the weapon. The second class adds an eleventh. The Riftblade has two of its own and borrows the rest (see Growth). They are listed with their numbers in `shared/skills.ts`, which the client and the server both read.
+- **Learning** uses up the orb or scroll. The shops sell the ones up to level 32. The rest are found: 1.2% of kills and 60% of zone bosses leave one, more often than not for the hero it belongs to.
+- **Weapon skills:** 35% of the weapons that drop carry the skill of their class, and exalted ones always do. It can be cast only while that weapon is worn.
+- **The bar** has five places and is saved with the hero. A new skill takes the first free place. The skills page opens with `K`, by right-clicking a place, or by pressing an empty one.
+- **One at a time:** 0.42 seconds pass between two skills, whatever their own waiting times are.
+- **Combo:** from level 50, a knight who lands three different attack skills within 4 seconds of each other sets off a burst for 150% damage around the last target. Dots over the hero's name count the steps.
+- **Songs and vigor** last a minute, help every hero close by, and grow with the caster's stats. Two of the same do not add up; the stronger one stays.
+- **Poison** hurts once a second, and what it kills is credited to whoever cast it.
+- **Blink** goes to the pointer, or straight ahead on a touch screen, up to 9 paces. It passes over walls but never ends inside one, and it does not work in Haven.
+- **The called beast** is the kind of monster that suits the ranger's level. It follows, fights, draws attacks, and earns its master the experience and loot. It stays until it falls or its master leaves the area, and catches up at once if it is left far behind.
+- **Auto-Hunt** uses only what is on the bar, so the player decides what it spends mana on.
+- **Balance:** worked out for one enemy at a time, a full bar at level 80 does 1.5 to 2 times the damage of the three starting skills, and costs two to three times the mana. To answer that, monsters above level 30 have more health, up to 30% more from level 80. The Spire is left out, because its waves run against the clock. Heroes from about level 50 therefore level faster than before if they learn what they find, and slower if they do not.
+- **Adventurer bots** carry two attacks and one or two songs. They neither make combos nor call beasts, and they leave alone what a player is fighting.
 
 ## Playing together
 
@@ -62,13 +123,13 @@ The request was to feel more like MU Online without using its names, art or musi
 - **The map** is turned to match the camera, so up on the map is up on the screen. Red dots are monsters, a pulsing red dot is a zone boss, green dots are other players, turquoise dots are the player's party, gold diamonds are the townspeople, pale diamonds are your loot, and blue rings are gates. Gates out of range wait on the rim. The large map lets clicks through, so the fight can go on beneath it.
 - **The camera** sits close and low, at the same fixed angle.
 - **Haven** is a green town on a hazy afternoon: thick grass between paving of rounded stones, garden fences with flowers, street lamps, trees and hay carts, with leaves on the wind and a flock of birds now and then. The title and hero screens keep the night. Whatever stands between the camera and the hero, be it leaves, a roof or a lamp post, opens up so that it never hides them.
-- **Forged gear** from +7 up turns to liquid chrome in the colour of the set, with bright bands that slide over it as the hero turns. From +9 it runs to gold.
+- **Forged gear** from +7 up turns to liquid chrome in the colour of the set, with bright bands that slide over it as the hero turns. From +9 it runs to gold. Exalted pieces wear a film like oil on water. Each worn piece is lit on its own.
 - **Names** of heroes, townspeople and things on the ground stand on dark strips. Names of things that lie close together step aside for each other.
 - **Walls and fences:** a hero who walks into one now takes the shortest way round it. Before, a goal straight behind a wall could leave them stuck in front of it.
 
 ## Music
 
-- **Original.** The five pieces (title, Haven, Ashen Plains, Rimewold, Crimson Spire) were written for this game. Nothing is quoted or transcribed from MU Online, whose soundtrack is under copyright.
+- **Original.** The eleven pieces (the title and one for each place) were written for this game. Nothing is quoted or transcribed from MU Online, whose soundtrack is under copyright.
 - **Written as notes, played live.** `src/music.ts` holds each piece as melody lines and one chord a bar. Harp and lute are modelled strings, drums and bells are computed once, and the rest is oscillators through a shared hall reverb. No audio is downloaded.
 - **When it plays.** It starts with the first click or tap, because browsers block sound before that. It cross-fades between places, loops, and pauses in a hidden tab. The music switch is separate from the sound switch; turning sound off silences both.
 - **Phones** use fewer oscillators for each note and a shorter reverb.
@@ -87,13 +148,18 @@ Everything is still made in code at start-up. No model, texture or picture file 
 - **Light.** The scene is drawn in high dynamic range, then bloom and a film-style grade are applied (`gfx/post.ts`). Each zone has its own moon, sky, mist and reflection map. Fires cast real light near the player, and the glow of every other fire is baked into one floor-plan texture (`gfx/shading.ts`).
 - **Surfaces.** Stone, wood, bark, earth and iron are small shader recipes that the GPU renders once into tiling colour, relief, roughness and cavity maps (`gfx/surfaces.ts`). The ground blends two of them by height, with worn paths, damp patches and contact shadows (`gfx/ground.ts`).
 - **Grass** is one carpet of about 15,000 small cards (5,000 on touch) that wraps around whoever the camera follows (`lawn` in `gfx/nature.ts`). Each card looks up what lies beneath it, so paths and floors stay bare, and the cost is the same in any zone: one draw call.
+- **The later lands** have builders of their own (`gfx/lands.ts`, `gfx/sea.ts`, `gfx/desert.ts`, `gfx/grove.ts`, `gfx/gaol.ts`, `gfx/heaven.ts`). Thalmere throws a moving net of light on everything that is lit, and its kelp, shafts of light and shoals of fish are moved by the GPU. The walls of the Barrowdeep are split by chamber, so only those in view are drawn. Monsters with other than two legs have skeletons and gaits of their own (`gfx/beasts.ts`, `gfx/wilds.ts`, `gfx/gaits.ts`). The clouds of the Firmament are one rolling sheet that follows the hero and thins out where there is marble to stand on. Heroes hover there instead of walking.
 - **Characters.** Bodies and heads are sculpted from blended shapes and meshed at load. Plate, cloth and blades are swept from profiles (`gfx/sculpt.ts`, `gfx/models.ts`). A figure is one skinned mesh with one material, so it costs one draw call plus its shadow.
 - **Items and interface.** Bag icons, dropped gear, window frames, slot rims and the orb settings are rendered from those same models (`gfx/relics.ts`). Icons are painted a few at a time while the title screen is up.
+- **Skill effects** are made of a few pooled parts, such as rings, flames, falling rock, ice and mist, each with its own small shader (`gfx/fx.ts`). `gfx/spells.ts` puts them together for every skill.
 - **Speed.** About once a second the median frame time is checked. If it runs long, the resolution drops first, then bloom, then half the grass, then shadows, then resolution once more. The ground is drawn after what stands on it, so hidden ground is never shaded. Trees, rocks and grass are split into 26 m squares so only the visible ones are drawn. Touch devices use smaller textures, coarser models, fewer lights and less grass.
-- Measured with 3 heroes and 10 monsters in view, counting the shadow pass: about 160 draw calls and 0.9 million triangles in the Ashen Plains on desktop, 130 and 0.5 million on touch. The grass carpet, fences and lamps came later and add about 0.03 million triangles in the Ashen Plains and 0.08 million in Haven, with at most five more draw calls. Frame rate has not been measured on real hardware, because the build machine has no GPU. Each frame does clearly more pixel work than the first version did, so check a mid-range phone first.
+- Measured with 3 heroes and 10 monsters in view, counting the shadow pass: about 160 draw calls and 0.9 million triangles in the Ashen Plains on desktop, 130 and 0.5 million on touch. The grass carpet, fences and lamps came later and add about 0.03 million triangles in the Ashen Plains and 0.08 million in Haven, with at most five more draw calls. In the later lands the same count gives 75 to 180 draw calls, with 0.8 to 1.5 million triangles on desktop and 0.5 to 0.9 million on touch. The upper figures come from ten Chainbound Knights at once, who are among the heaviest monsters. Frame rate has not been measured on real hardware, because the build machine has no GPU. Each frame does clearly more pixel work than the first version did, so check a mid-range phone first.
 
 ## Database
 
-- `vaelmoor-db` was created in Eastern Europe (`EEUR`) and holds the schema from `0001_init.sql`. The migration is recorded in `d1_migrations`, so `npm run db:migrate:remote` will not apply it twice.
+- `vaelmoor-db` was created in Eastern Europe (`EEUR`) and holds the schema of `0001_init.sql` to `0004_growth.sql`, the last three applied on 26 December 2026. All are recorded in `d1_migrations`, so `npm run db:migrate:remote` will not apply them twice. Any other database needs all four before this version goes live, or no hero can be loaded.
+- `0002_gear.sql` adds the options of items and the `kit` mark on heroes. It only adds columns, so the release before it keeps working on the new schema. The other way round does not work.
+- `0004_growth.sql` adds the calling, the trials passed and the lasting points of a hero (`calling`, `trial`, `boon`). It only adds columns too. `class` was created with a list of three classes, and changing that list would mean rebuilding a table that others refer to. So a Riftblade is stored as a knight with `calling = 'riftblade'`, and `asHero` in `worker/characters.ts` puts the right class back on every row it reads.
+- `0003_skills.sql` adds the learned skills and the bar to heroes. It only adds columns too. Heroes from before start with the three skills they had, in the same places.
 - Pieces that take several squares needed no migration. `slot` now means the top-left square, and `bag_rows` still counts from 4, with 4 more rows added in code (`BAG_EXTRA_ROWS`).
 - Bags filled before pieces had sizes are packed again the first time they are read. If everything no longer fits, the rest goes into shaded rows below the bag. Those pieces can be worn, sold, stored or moved up, and nothing is deleted.

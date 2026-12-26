@@ -1,5 +1,7 @@
-import { CLASSES, MAX_CHARACTERS, SKILLS, type ClassId } from '../../shared/data';
+import { CLASSES, MAX_CHARACTERS, RIFTBLADE_LEVEL, type ClassId } from '../../shared/data';
+import { CLASS_SKILLS } from '../../shared/skills';
 import type { Appearance } from '../../shared/protocol';
+import { className } from '../../shared/trials';
 import { ZONES } from '../../shared/world';
 import { api } from '../api';
 import type { Game } from '../game';
@@ -9,12 +11,13 @@ import { icon } from './icons';
 import { credentials } from './windows';
 
 const look = (tier: number, up: number, wings: string | null, aura: string | null): Appearance =>
-  ({ helmet: [tier, up], armor: [tier, up], weapon: [tier, up], wings, wingUp: up, aura, pet: false });
+  ({ helmet: [tier, up], armor: [tier, up], weapon: [tier, up], gloves: [tier, up], pants: [tier, up], boots: [tier, up], offhand: [tier, up], wings, wingUp: up, aura, pet: false });
 /** What each class can grow into, shown on the title and creation screens. */
 const SHOWCASE: Record<ClassId, Appearance> = {
   knight: look(5, 9, 'wings_dusk', null),
   warlock: look(4, 9, 'wings_seraph', 'skin_aura_azure'),
   ranger: look(5, 7, 'wings_seraph', null),
+  riftblade: { ...look(5, 9, 'wings_dusk', null), helmet: null, wc: 'knight', oc: 'warlock' },
 };
 const ORDER: ClassId[] = ['warlock', 'knight', 'ranger'];
 
@@ -31,7 +34,7 @@ export class Screens {
   }
 
   title() {
-    this.game.showLobby(ORDER.map((c) => ({ cls: c, look: SHOWCASE[c] })));
+    this.game.showLobby(ORDER.map((c) => ({ cls: c, look: { ...SHOWCASE[c], g: 1 as const } })));
     const guest = h('button', { class: 'btn gold wide', onclick: async () => {
       guest.disabled = true;
       try { store.setSession(await api.guest()); this.create(); } catch (e) { this.toast((e as Error).message, 'bad'); guest.disabled = false; }
@@ -59,7 +62,7 @@ export class Screens {
     this.game.showLobby([{ cls: c.class, look: c.look }]);
     this.put('panel', h('h2', null, 'Choose your hero'),
       h('ul', { class: 'heroes' }, list.map((x, i) => h('li', null, h('button', { class: x === c ? 'on' : '', 'aria-pressed': String(x === c), onclick: () => this.characters(i), ondblclick: () => this.enter(x.id) },
-        h('strong', null, x.name), h('span', null, `Level ${x.level} ${CLASSES[x.class].name}`), h('small', null, `${x.resets ? `Ascended ${x.resets}. ` : ''}Resting in ${ZONES[x.zone].name}`))))),
+        h('strong', null, x.name), h('span', null, `Level ${x.level} ${className(x.class, x.look.g)}`), h('small', null, `${x.resets ? `Ascended ${x.resets}. ` : ''}Resting in ${ZONES[x.zone].name}`))))),
       h('button', { class: 'btn gold wide', onclick: () => this.enter(c.id) }, `Enter as ${c.name}`),
       list.length < MAX_CHARACTERS && h('button', { class: 'btn wide', onclick: () => this.create() }, 'New hero'),
       h('button', { class: 'link', onclick: async () => {
@@ -72,15 +75,17 @@ export class Screens {
   }
 
   create() {
-    const c = CLASSES[this.cls];
+    const c = CLASSES[this.cls], shut = this.cls === 'riftblade' && !store.characters.some((x) => x.level >= RIFTBLADE_LEVEL || x.resets);
     this.game.showLobby([{ cls: this.cls, look: SHOWCASE[this.cls] }]);
     const name = h('input', { name: 'hero', maxlength: 14, minlength: 3, required: true, autocomplete: 'off', autocapitalize: 'words', spellcheck: 'false', pattern: '[A-Za-z][A-Za-z0-9]{2,13}', value: this.root.querySelector<HTMLInputElement>('input[name=hero]')?.value ?? '' });
     const err = h('p', { class: 'bad', role: 'alert' });
-    const go = h('button', { class: 'btn gold wide', type: 'submit' }, `Create ${c.name}`);
+    const go = h('button', { class: 'btn gold wide', type: 'submit', disabled: shut }, `Create ${c.name}`);
     this.put('panel make', h('h2', null, 'Create a hero'),
-      h('div', { class: 'classes', role: 'radiogroup', 'aria-label': 'Class' }, (Object.keys(CLASSES) as ClassId[]).map((k) => h('button', { role: 'radio', 'aria-checked': String(k === this.cls), onclick: () => { this.cls = k; this.create(); } }, h('img', { src: icon(`weapon_${k}_4`), alt: '' }), CLASSES[k].name))),
+      h('div', { class: 'classes', role: 'radiogroup', 'aria-label': 'Class' }, (Object.keys(CLASSES) as ClassId[]).map((k) => h('button', { role: 'radio', 'aria-checked': String(k === this.cls), onclick: () => { this.cls = k; this.create(); } }, h('img', { src: icon(k === 'riftblade' ? 'rend' : `weapon_${k}_4`), alt: '' }), CLASSES[k].name))),
       h('p', null, c.blurb),
-      h('ul', { class: 'skills' }, SKILLS[this.cls].map((s) => h('li', null, h('img', { src: icon(s.id), alt: '' }), h('div', null, h('b', null, s.name), h('small', null, s.text))))),
+      h('ul', { class: 'skills' }, CLASS_SKILLS[this.cls].filter((s) => s.from === 'birth').map((s) => h('li', null, h('img', { src: icon(s.id), alt: '' }), h('div', null, h('b', null, s.name), h('small', null, s.text))))),
+      shut ? h('p', { class: 'note' }, `Bring any hero to level ${RIFTBLADE_LEVEL}, and a Riftblade will answer you.`)
+        : h('p', { class: 'dim' }, `Six more are learned from orbs and scrolls, and some weapons carry one of their own.${c.grown ? ` In time, ${/^[AEIOU]/.test(c.grown) ? 'an' : 'a'} ${c.grown}.` : ''}`),
       h('form', { class: 'cred', onsubmit: async (e: Event) => {
         e.preventDefault();
         err.textContent = '';

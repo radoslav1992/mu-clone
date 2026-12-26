@@ -1,6 +1,7 @@
 import { MOBS } from '../../shared/data';
-import { ZONES, type PropKind, type Zone, type ZoneId } from '../../shared/world';
+import { ZONES, sameFloor, type PropKind, type Zone, type ZoneId } from '../../shared/world';
 import type { Game } from '../game';
+import { gateColor } from '../gfx/gate';
 import { PARTY_COLOR } from '../gfx/overlay';
 import { isTouch, store } from '../state';
 import { h, press } from './dom';
@@ -14,13 +15,21 @@ const TURN = Math.PI / 4, D = Math.SQRT1_2, MARGIN = 3;
 const REACH = 25;
 const GROUND: Record<ZoneId, { land: string; path: string; speck: string; edge: string }> = {
   haven: { land: '#3c4a2b', path: '#85796a', speck: '#4c5c36', edge: '#a4957e' },
+  grove: { land: '#2c4526', path: '#7a6a4a', speck: '#385630', edge: '#93a868' },
   ashen: { land: '#40342d', path: '#77624f', speck: '#51423a', edge: '#8c7763' },
   rime: { land: '#7e92a3', path: '#a6b4be', speck: '#90a3b2', edge: '#cfdbe3' },
+  gaol: { land: '#5a5049', path: '#7d7066', speck: '#665b53', edge: '#a8988a' },
+  barrow: { land: '#2f3134', path: '#5a5852', speck: '#3a3c3e', edge: '#8a8478' },
+  deep: { land: '#1f4a4c', path: '#5c8580', speck: '#295c5a', edge: '#8fc4b8' },
+  sands: { land: '#a98350', path: '#cdb184', speck: '#b8925c', edge: '#e6cd9c' },
+  sky: { land: '#565a86', path: '#c4c4dc', speck: '#6a6e9c', edge: '#dcdcf4' },
   spire: { land: '#46292c', path: '#6e4644', speck: '#553236', edge: '#a35a52' },
 };
 const PROP: Partial<Record<PropKind, [fill: string, radius: number]>> = {
-  tree: ['#241d18', 0.9], pine: ['#24402f', 1.15], oak: ['#22361b', 2.1], bush: ['#2b4221', 0.9], rock: ['#6b655f', 1], column: ['#a39b8d', 0.9], grave: ['#8d877c', 0.6],
-  pillar: ['#8c7a72', 1.4], brazier: ['#ff9a3c', 0.7], crystal: ['#6fa5b5', 0.65], well: ['#54707c', 1.7], cart: ['#6e4f35', 1.2], crate: ['#6e4f35', 1], statue: ['#4d86a3', 3.1],
+  stair: ['#b8a898', 1.3], tree: ['#241d18', 0.9], pine: ['#24402f', 1.15], oak: ['#22361b', 2.1], bush: ['#2b4221', 0.9], rock: ['#6b655f', 1], column: ['#a39b8d', 0.9], grave: ['#8d877c', 0.6],
+  pillar: ['#8c7a72', 1.4], brazier: ['#ff9a3c', 0.7], crystal: ['#6fa5b5', 0.65], well: ['#54707c', 1.7], cart: ['#6e4f35', 1.2], crate: ['#6e4f35', 1], statue: ['#4d86a3', 3.1], shrine: ['#d8cbb0', 1.9],
+  pier: ['#8f8a80', 1], tomb: ['#77726a', 1.1], idol: ['#c9a25a', 1.9], coral: ['#c4574a', 0.8], kelp: ['#4f7a38', 0.7], shell: ['#d8d0c0', 0.8], vent: ['#3a3430', 0.8], dune: ['#bf9860', 3.4], cactus: ['#4f7238', 0.6], palm: ['#3f6a2c', 1.5], rib: ['#f0e4c8', 0.6], obelisk: ['#8a5f2c', 1],
+  elder: ['#1f3a18', 3.4], stump: ['#6a5236', 0.6], toadstool: ['#c8643a', 0.6], menhir: ['#8f948c', 1], cage: ['#38322e', 1.1], post: ['#38322e', 0.7], skyrock: ['#8a88a8', 1.3],
 };
 const MARK = { foe: '#ff5240', hero: '#8dff9a', npc: '#ffd36b', portal: '#8cc0ff', loot: '#fff3a8', me: '#fff8e4', mate: PARTY_COLOR };
 
@@ -31,7 +40,7 @@ function paint(zone: Zone, px: number) {
   g.scale(px, px);
   g.translate(H + MARGIN, H + MARGIN);
   const disc = (x: number, z: number, r: number) => { g.beginPath(); g.arc(x, z, r, 0, 7); };
-  const area = () => { if (round) disc(0, 0, H); else { g.beginPath(); g.rect(-H, -H, H * 2, H * 2); } };
+  const area = () => { if (zone.floors) { g.beginPath(); for (const f of zone.floors) { g.moveTo(f.x + f.r, f.z); g.arc(f.x, f.z, f.r, 0, 7); } } else if (round) disc(0, 0, H); else { g.beginPath(); g.rect(-H, -H, H * 2, H * 2); } };
   g.save();
   area();
   g.fillStyle = col.land;
@@ -50,14 +59,14 @@ function paint(zone: Zone, px: number) {
   g.globalAlpha = 0.4;
   for (const k of zone.camps) { disc(k.x, k.z, k.r); g.fill(); }
   g.globalAlpha = 1;
-  for (const p of zone.pools ?? []) { disc(p.x, p.z, p.r); g.fillStyle = '#4f86a5'; g.fill(); g.lineWidth = 0.5; g.strokeStyle = '#cdeefa'; g.stroke(); }
+  for (const p of zone.pools ?? []) { disc(p.x, p.z, p.r); g.fillStyle = zone.id === 'sands' ? '#2f7a78' : '#4f86a5'; g.fill(); g.lineWidth = 0.5; g.strokeStyle = zone.id === 'sands' || zone.id === 'grove' ? '#7fa05a' : '#cdeefa'; g.stroke(); }
   g.strokeStyle = 'rgb(12 9 10 / .75)';
   g.lineWidth = 0.35;
   for (const k of zone.circles) { const [fill, r] = PROP[k.prop] ?? ['#777', k.r]; disc(k.x, k.z, r * k.s); g.fillStyle = fill; g.fill(); if (r > 1.2) g.stroke(); }
   for (const b of zone.boxes) {
     g.save();
     g.translate(b.x, b.z);
-    g.fillStyle = zone.id === 'rime' ? '#5d4a43' : '#6d3c30';
+    g.fillStyle = b.prop === 'house' || b.prop === 'forge' || b.prop === 'stall' || b.prop === 'vault' || b.prop === 'fence' ? (zone.id === 'rime' ? '#5d4a43' : '#6d3c30') : { barrow: '#85817a', deep: '#8fb0a4', sands: '#7c5830' }[zone.id as string] ?? '#6d3c30';
     g.fillRect(-b.hw, -b.hd, b.hw * 2, b.hd * 2);
     // The ridge of the roof and its shaded side.
     const long = b.hw > b.hd;
@@ -73,6 +82,19 @@ function paint(zone: Zone, px: number) {
   g.lineWidth = 1;
   g.strokeStyle = col.edge;
   g.stroke();
+  return c;
+}
+
+const small = new Map<ZoneId, HTMLCanvasElement>();
+/** A thumbnail of a land, turned the way the map shows it. */
+export function landPicture(id: ZoneId, size: number) {
+  const zone = ZONES[id], c = h('canvas', { width: size * 2, height: size * 2, 'aria-hidden': 'true' }), g = c.getContext('2d')!, k = size / ((zone.half + MARGIN) * Math.SQRT2);
+  let base = small.get(id);
+  if (!base) small.set(id, (base = paint(zone, 2)));
+  g.translate(size, size);
+  g.rotate(TURN);
+  g.scale(k, k);
+  g.drawImage(base, -zone.half - MARGIN, -zone.half - MARGIN, (zone.half + MARGIN) * 2, (zone.half + MARGIN) * 2);
   return c;
 }
 
@@ -185,9 +207,13 @@ export class MiniMap {
         return;
       }
     };
-    if (this.zone.id !== 'spire') for (const p of this.zone.portals) put(p.x, p.z, [p.name], '#c5dcff', [9, -9]);
+    // Stairs only lead about the same land, so they go unnamed and the floors are named instead.
+    this.zone.floors?.forEach((f, i, all) => put(f.x, f.z, [i === all.length - 1 ? 'Last floor' : `${['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'][i]} floor`], '#e6dccf', [0]));
+    if (this.zone.id !== 'spire') for (const p of this.zone.portals) if (!p.land) put(p.x, p.z, [p.name], '#c5dcff', [9, -9]);
     for (const n of this.zone.npcs) put(n.x, n.z, [n.title], '#ffe09a', [7, -7]);
-    for (const k of this.zone.camps) put(k.x, k.z, [MOBS[k.mob].name, `Level ${MOBS[k.mob].level}`], '#ffb3a2', [0, 4, -4, 14, -14]);
+    // Where floors are small, one name stands for every camp of its kind on the floor.
+    const crowded = this.zone.floors, once = this.zone.camps.filter((k, i, all) => !crowded || all.findIndex((q) => q.mob === k.mob && sameFloor(this.zone, q, k)) === i);
+    for (const k of once) put(k.x, k.z, [MOBS[k.mob].name, `Level ${MOBS[k.mob].level}`], '#ffb3a2', [0, 4, -4, 14, -14]);
   }
 
   private marksOn(g: CanvasRenderingContext2D, spot: (x: number, z: number) => [number, number], now: number, s: number, hold: (x: number, y: number) => [number, number]) {
@@ -198,14 +224,15 @@ export class MiniMap {
     const gem = ([x, y]: [number, number], r: number, color: string) => { r *= s; g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.fillStyle = color; g.fill(); g.stroke(); };
     if (zone.id !== 'spire') for (const p of zone.portals) {
       const at = hold(...spot(p.x, p.z));
-      dot(at, 5, p.to === 'spire' ? '#ff8a80' : p.to === 'rime' ? '#d3f5ff' : MARK.portal);
-      dot(at, 2.2, '#1a2440');
+      dot(at, p.land ? 3.6 : 5, p.land ? (p.level ? '#ffc070' : '#a88a70') : gateColor(zone.id, p.to));
+      dot(at, p.land ? 1.4 : 2.2, '#1a2440');
     }
     for (const n of zone.npcs) gem(spot(n.x, n.z), 5, MARK.npc);
     for (const d of game.spoils) if (d.k === 'item') gem(spot(d.x, d.z), 3.4, MARK.loot);
     for (const a of game.actors.values()) {
       if (a === game.self || a.dying >= 0) continue;
-      if (a.mob) dot(spot(a.x, a.z), a.mob.boss ? 5.5 + Math.sin(now / 260) : 2.9, a.mob.boss ? '#ff2a4a' : MARK.foe);
+      if (a.master) { if (a.master === game.meId) dot(spot(a.x, a.z), 2.6, MARK.hero); }
+      else if (a.mob) dot(spot(a.x, a.z), a.mob.boss ? 5.5 + Math.sin(now / 260) : 2.9, a.mob.boss ? '#ff2a4a' : MARK.foe);
       else if (a.hero && !game.isMate(a)) dot(spot(a.x, a.z), 3.2, MARK.hero);
     }
     // Drawn last and held on the rim when far away, so a party can find each other.
