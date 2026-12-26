@@ -53,7 +53,7 @@ export function rollLesson(level: number, cls: ClassId): string | null {
   return (near.find((i) => (at -= weight(i)) < 0) ?? near[0]).id;
 }
 
-const HOARD: [jewel: string, weight: number, most: number][] = [['jewel_ember', 40, 4], ['jewel_umbral', 28, 3], ['jewel_rift', 16, 2], ['jewel_vital', 16, 2]];
+const HOARD: [jewel: string, weight: number, most: number][] = [['jewel_ember', 36, 4], ['jewel_umbral', 26, 3], ['jewel_rift', 15, 2], ['jewel_vital', 15, 2], ['jewel_verdant', 8, 1]];
 /** What a casket holds: a good piece half the time, otherwise jewels, or a heap of gold. */
 export function rollCasket(level: number, cls: ClassId): CasketResult {
   const r = secureRandom();
@@ -62,6 +62,8 @@ export function rollCasket(level: number, cls: ClassId): CasketResult {
     return { b: p.base, up: ITEMS[p.base].plain ? 0 : p.up + 1, op: p.opts, q: 1 };
   }
   if (r < 0.85) {
+    // The finest caskets hide a feather now and then, for those who cannot reach the sky yet.
+    if (level >= 200 && secureRandom() < 0.1) return { b: 'feather_storm', up: 0, op: '', q: 1 };
     let at = secureRandom() * 100;
     const [b, , most] = HOARD.find(([, w]) => (at -= w) < 0) ?? HOARD[0];
     return { b, up: 0, op: '', q: 1 + Math.floor(secureRandom() * most) };

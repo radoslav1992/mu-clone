@@ -4,7 +4,7 @@ import type { ClassId } from './data';
 // movement and the server can enforce it.
 
 export type ZoneId = 'haven' | 'grove' | 'ashen' | 'rime' | 'gaol' | 'spire' | 'barrow' | 'deep' | 'sands' | 'sky';
-export type PropKind = 'tree' | 'pine' | 'rock' | 'column' | 'grave' | 'brazier' | 'statue' | 'house' | 'pillar' | 'crate' | 'forge' | 'stall' | 'vault' | 'gate' | 'well' | 'cart' | 'oak' | 'bush' | 'crystal' | 'lamp' | 'fence' | 'shrine'
+export type PropKind = 'tree' | 'pine' | 'rock' | 'column' | 'grave' | 'brazier' | 'statue' | 'house' | 'pillar' | 'crate' | 'forge' | 'stall' | 'vault' | 'gate' | 'well' | 'cart' | 'oak' | 'bush' | 'crystal' | 'lamp' | 'fence' | 'shrine' | 'crucible'
   | 'wall' | 'pier' | 'tomb' | 'ruin' | 'idol' | 'coral' | 'kelp' | 'shell' | 'vent' | 'dune' | 'cactus' | 'palm' | 'rib' | 'obelisk' | 'temple'
   | 'elder' | 'stump' | 'toadstool' | 'menhir' | 'cage' | 'post' | 'stair' | 'skyrock';
 
@@ -17,7 +17,7 @@ export interface Portal {
   /** What a hero must have reached to climb it. */
   level?: number;
 }
-export interface Npc { id: 'forge' | 'shop' | 'vault' | 'oath'; name: string; title: string; x: number; z: number; rot: number; /** Which figure to draw, when it is not the one in Haven. */ look?: string }
+export interface Npc { id: 'forge' | 'shop' | 'vault' | 'oath' | 'crucible'; name: string; title: string; x: number; z: number; rot: number; /** Which figure to draw, when it is not the one in Haven. */ look?: string }
 /** A lord that walks the far end of a zone, comes back a few minutes after it falls, and never strays outside `roam`. */
 export interface Lord { mob: string; at: [number, number][]; roam: { x: [min: number, max: number]; z: [min: number, max: number] }; wakes: string; falls: string }
 /** A doorway between two chambers. `wide` is the axis it opens along. */
@@ -81,7 +81,7 @@ function buildHaven(): Zone {
     id: 'haven', name: 'Haven Citadel', safe: true, level: 1, fee: 0, shape: 'box', half: 32,
     spawn: { x: 6, z: 10 }, safeRadius: 999,
     circles: [
-      circle('statue', 0, 0, 3.1), circle('shrine', 16.8, 12.6, 2, Math.PI / 4),
+      circle('statue', 0, 0, 3.1), circle('shrine', 16.8, 12.6, 2, Math.PI / 4), circle('crucible', -6, -14.2, 2.3, Math.PI / 4),
       ...([[-8, -8], [8, -8], [-8, 8], [8, 8], [-22, 2], [2, -22], [22, -4], [-4, 22]] as const).map(([x, z]) => circle('brazier', x, z, 0.7)),
       circle('well', 20, 20, 1.7),
       ...([[-16, -7.5], [14.5, -11.5], [3.6, -11], [18, 6.6], [10.4, -0.9], [9, 14.5], [-11, 3.9], [-1.8, -17.2], [24.4, 1.8]] as const).map(([x, z], i) => circle('lamp', x, z, 0.3, i * 2.1)),
@@ -105,6 +105,7 @@ function buildHaven(): Zone {
     ],
     npcs: [
       { id: 'forge', name: 'Brakka Emberhand', title: 'Forge Master', x: -14.2, z: -11, rot: 0.9 },
+      { id: 'crucible', name: 'Ossian Quill', title: 'Keeper of the Crucible', x: -2.9, z: -12.6, rot: 0.6 },
       { id: 'shop', name: 'Old Mirelle', title: 'Shopkeeper', x: 14, z: -16.6, rot: 0 },
       { id: 'vault', name: 'Keeper Oswin', title: 'Vault', x: -15.4, z: 12, rot: 1.57 },
       { id: 'oath', name: 'Sister Averil', title: 'Keeper of Oaths', x: 17.2, z: 15.3, rot: 0.35 },
@@ -423,7 +424,7 @@ function buildGrove(): Zone {
     id: 'grove', name: 'Elmhallow', safe: false, level: 1, fee: 0, shape: 'box', half: 72,
     spawn: { x: 44, z: 48 }, safeRadius: 21,
     circles: [
-      circle('elder', 36, 38, 2.3, 0.4, 1.25),
+      circle('elder', 36, 38, 2.3, 0.4, 1.25), circle('crucible', 56.6, 49.4, 2.3, Math.PI / 4),
       ...([[48.5, 53], [39, 54.5], [48.6, 34], [30.6, 47.8], [56, 57.5], [34, 30.5]] as const).map(([x, z], i) => circle('lamp', x, z, 0.3, i * 2.1)),
       circle('crate', 29.8, 57.6, 1.1, 0.4), circle('cart', 58.4, 34.4, 1.35, 2.3), circle('crate', 48.2, 27.2, 1.1, 1.3),
     ],
@@ -434,6 +435,7 @@ function buildGrove(): Zone {
     portals: [{ to: 'haven', x: 64, z: 64, name: 'Haven Citadel' }],
     npcs: [
       { id: 'forge', name: 'Tamsin Rootwright', title: 'Forge Master', x: 29.2, z: 54, rot: 1.1, look: 'rootwright' },
+      { id: 'crucible', name: 'Isolde Fenwick', title: 'Keeper of the Crucible', x: 55.2, z: 52.6, rot: 0.2, look: 'fenwick' },
       { id: 'shop', name: 'Wren Alder', title: 'Shopkeeper', x: 54, z: 32.8, rot: 0, look: 'alder' },
       { id: 'vault', name: 'Hollin Greywarden', title: 'Vault', x: 29, z: 41, rot: 1.4, look: 'greywarden' },
     ],

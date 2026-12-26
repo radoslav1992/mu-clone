@@ -510,6 +510,11 @@ export class Game {
     }
   }
 
+  /** The crucible in this town answers to what is put into it. */
+  blaze(how: 'work' | 'good' | 'bad') {
+    this.scenery?.crucible?.blaze({ work: '#7dffe6', good: '#fff2c0', bad: '#ff5a2a' }[how], how === 'work' ? 0.7 : 1);
+    this.shake = Math.max(this.shake, how === 'work' ? 0.12 : how === 'good' ? 0.4 : 0.3);
+  }
   /** `own` effects shake the camera of the player who caused them. */
   private stage(vol: number, own: boolean): Stage {
     const zone = this.scenery;
@@ -550,7 +555,7 @@ export class Game {
 
   private addDrop(d: DropView, quiet: boolean) {
     const b = d.b ? ITEMS[d.b] : null;
-    const jewel = !!d.b && isJewel(d.b), rare = !!readOpts(d.op).ex || b?.kind === 'lesson' || b?.kind === 'casket', hue = readOpts(d.op).ex ? EXALTED : b?.color ?? '#ffcf4a';
+    const jewel = !!d.b && isJewel(d.b), rare = !!readOpts(d.op).ex || b?.kind === 'lesson' || b?.kind === 'casket' || b?.kind === 'fruit' || b?.kind === 'part' || /_rift$/.test(d.b ?? ''), hue = readOpts(d.op).ex ? EXALTED : b?.color ?? '#ffcf4a';
     const mesh = dropMesh(d.k === 'gold' ? 'gold' : jewel ? 'jewel' : 'gear', hue, d.b, !!readOpts(d.op).ex);
     mesh.position.set(d.x, 0, d.z);
     this.scene.add(mesh);

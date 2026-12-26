@@ -1,3 +1,4 @@
+import { GREAT_WINGS } from '../shared/crucible';
 import {
   ARMS, CLASSES, ITEMS, TIER_LEVEL, type ClassId, type ItemRow, type MobDef, type Stats,
 } from '../shared/data';
@@ -97,6 +98,8 @@ export class Hero extends Body {
   /** Until then, anything at least as large as `noRoomFor` squares is left on the ground. */
   bagFullUntil = 0;
   noRoomFor = 0;
+  /** Jewels stack, so each kind finds out for itself whether there is room. These did not find any. */
+  noStackOf = new Set<string>();
   petAt = 0;
 
   // Bot patrol state.
@@ -345,10 +348,10 @@ export function makeBot(id: number, taken: Set<string>, level: number): Hero {
   const up = () => Math.min(11, Math.floor(Math.random() * (3 + Math.min(level, 100) / 6)));
   const wear = (base_id: string) => ({ base_id, upgrade: up(), opts: Math.random() < 0.05 ? 'x4' : '' });
   h.gear = {
-    weapon: wear(`weapon_${arms}_${tier}`), armor: wear(`armor_${tier}`), pants: wear(`pants_${tier}`), boots: wear(`boots_${tier}`),
+    weapon: wear(level >= 65 && level < 110 && Math.random() < 0.4 ? `weapon_${arms}_rift` : `weapon_${arms}_${tier}`), armor: wear(`armor_${tier}`), pants: wear(`pants_${tier}`), boots: wear(`boots_${tier}`),
     gloves: level > 4 ? wear(`gloves_${tier}`) : null, helmet: level > 6 && !c.bare ? wear(`helmet_${tier}`) : null,
     offhand: level > 10 && Math.random() < 0.7 ? wear(`offhand_${arms}_${tier}`) : null,
-    wings: level > 32 ? { base_id: level > 60 ? 'wings_seraph' : 'wings_dusk', upgrade: 0, opts: '' } : null,
+    wings: level > 32 ? { base_id: level >= 200 ? GREAT_WINGS[h.cls] : level > 60 ? 'wings_seraph' : 'wings_dusk', upgrade: 0, opts: '' } : null,
   };
   h.bar = botBar(h.cls, level);
   h.look = appearance({ class: h.cls, trial: 0, wing_skin: null, aura_skin: null, pet_active: 0 }, h.gear);

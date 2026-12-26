@@ -98,17 +98,23 @@ export type EquipSlot = 'helmet' | 'armor' | 'weapon' | 'wings' | 'gloves' | 'pa
 export const EQUIP_SLOTS: EquipSlot[] = ['helmet', 'armor', 'weapon', 'wings', 'gloves', 'pants', 'boots', 'offhand', 'pendant', 'ring', 'ring'];
 /** The five pieces that make a set. */
 export const SET_SLOTS = ['helmet', 'armor', 'gloves', 'pants', 'boots'] as const;
-export type JewelId = 'jewel_ember' | 'jewel_umbral' | 'jewel_rift' | 'jewel_vital';
+export type JewelId = 'jewel_ember' | 'jewel_umbral' | 'jewel_rift' | 'jewel_vital' | 'jewel_verdant';
 
 export interface ItemBase {
   id: string;
   name: string;
-  /** Lessons are the orbs and scrolls that teach a skill. Tokens are proof for a trial. */
-  kind: 'gear' | 'jewel' | 'lesson' | 'token' | 'casket';
+  /** Lessons are the orbs and scrolls that teach a skill. Tokens are proof for a trial. Parts go into the crucible. */
+  kind: 'gear' | 'jewel' | 'lesson' | 'token' | 'casket' | 'part' | 'fruit';
   /** Lessons: the skill they teach. */
   skill?: string;
+  /** Fruit: the stat it feeds. */
+  stat?: StatId;
   slot?: EquipSlot;
   cls?: ArmsId;
+  /** Made for one class and no other. */
+  hero?: ClassId;
+  /** Which model to draw, when it is not the one of its tier. */
+  look?: number;
   tier: number;
   level: number;
   atkMin?: number;
@@ -190,6 +196,15 @@ for (let t = 0; t < TIER_LEVEL.length; t++) {
 }
 add({ id: 'wings_dusk', name: 'Duskfeather Wings', kind: 'gear', slot: 'wings', tier: 3, level: 30, dmgPct: 10, absorbPct: 8, price: 60000, color: '#8a6fc0', size: [3, 2] });
 add({ id: 'wings_seraph', name: 'Astral Seraph Wings', kind: 'gear', slot: 'wings', tier: 5, level: 60, dmgPct: 20, absorbPct: 16, price: 300000, color: '#d8c890', size: [4, 2] });
+/** The last pair of wings is different for every class, and only the crucible makes them. */
+const GREAT: [id: string, name: string, hero: ClassId, color: string][] = [
+  ['wings_wyrm', 'Wyrmhide Wings', 'knight', '#e0684a'], ['wings_soul', 'Soulglass Wings', 'warlock', '#7fc8ff'],
+  ['wings_moon', 'Moonveil Wings', 'ranger', '#8fe8c4'], ['wings_eclipse', 'Eclipse Wings', 'riftblade', '#ff8a4a'],
+];
+for (const [id, name, hero, color] of GREAT) add({ id, name, kind: 'gear', slot: 'wings', hero, tier: 7, level: 180, dmgPct: 32, absorbPct: 25, price: 1800000, color, size: [4, 3] });
+/** Weapons with a splinter of the rift in them. They hit like the fifth tier and can be worn ten levels sooner. */
+const RIFT_MADE: [cls: ArmsId, name: string][] = [['knight', 'Riftmaw Axe'], ['warlock', 'Riftcoil Staff'], ['ranger', 'Riftbough Bow']];
+for (const [cls, name] of RIFT_MADE) add({ id: `weapon_${cls}_rift`, name, kind: 'gear', slot: 'weapon', cls, look: 10, tier: 5, level: 65, atkMin: 96, atkMax: 130, price: 160000, color: '#3fe0c0', size: [2, 4] });
 const JEWELLERY: [id: string, name: string, level: number, color: string, gives: Partial<ItemBase>][] = [
   ['ring_rime', 'Ring of Rime', 12, '#8fd8ff', { hpPct: 3 }], ['ring_ember', 'Ring of Embers', 25, '#ff8a3a', { dmgPct: 3 }],
   ['ring_storm', 'Ring of Storms', 40, '#a89aff', { spdPct: 4 }], ['ring_stone', 'Ring of Stone', 55, '#c8b48a', { defPct: 5 }], ['ring_rift', 'Ring of the Rift', 70, '#4af0d0', { crit: 4 }],
@@ -201,6 +216,12 @@ add({ id: 'jewel_ember', name: 'Ember Jewel', kind: 'jewel', tier: 1, level: 1, 
 add({ id: 'jewel_umbral', name: 'Umbral Jewel', kind: 'jewel', tier: 2, level: 1, price: 2400, color: '#8a5cff', size: [1, 1] });
 add({ id: 'jewel_rift', name: 'Rift Jewel', kind: 'jewel', tier: 3, level: 1, price: 6000, color: '#2ee6c8', size: [1, 1] });
 add({ id: 'jewel_vital', name: 'Vital Jewel', kind: 'jewel', tier: 4, level: 1, price: 4000, color: '#ff4f86', size: [1, 1] });
+add({ id: 'jewel_verdant', name: 'Verdant Jewel', kind: 'jewel', tier: 5, level: 1, price: 9000, color: '#8ee04a', size: [1, 1] });
+add({ id: 'feather_storm', name: 'Stormcrest Feather', kind: 'part', tier: 1, level: 1, price: 60000, color: '#9ad8ff', size: [1, 2] });
+const FRUIT: [id: string, name: string, stat: StatId, color: string][] = [
+  ['fruit_str', 'Ironbark Fig', 'str', '#d8563a'], ['fruit_agi', 'Swiftleaf Plum', 'agi', '#6fd05a'], ['fruit_vit', 'Heartroot Apple', 'vit', '#f0b43c'], ['fruit_ene', 'Moonpith Pear', 'ene', '#7a9cff'],
+];
+for (const [id, name, stat, color] of FRUIT) add({ id, name, kind: 'fruit', stat, tier: 1, level: 1, price: 30000, color, size: [1, 1] });
 
 /** What the trials ask for. Each lies on the ground only for heroes who still need it. */
 const TOKENS: [id: string, name: string, color: string, cls?: ArmsId][] = [
@@ -223,7 +244,7 @@ for (const s of LESSONS) add({
 });
 
 /** Whether heroes of a class can put an item to use at all. */
-export const suits = (cls: ClassId, b: ItemBase) => (b.kind === 'lesson' ? uses(cls, b.skill!) : !(b.slot === 'helmet' && CLASSES[cls].bare) && (!b.cls || CLASSES[cls].arms.includes(b.cls)));
+export const suits = (cls: ClassId, b: ItemBase) => (b.kind === 'lesson' ? uses(cls, b.skill!) : !(b.slot === 'helmet' && CLASSES[cls].bare) && (!b.cls || CLASSES[cls].arms.includes(b.cls)) && (!b.hero || b.hero === cls));
 const article = (s: string) => `${/^[AEIOU]/.test(s) ? 'an' : 'a'} ${s}`;
 /** The classes an item is for, as in "an Iron Knight or a Riftblade". */
 export const usersOf = (b: ItemBase) => (Object.keys(CLASSES) as ClassId[]).filter((c) => suits(c, b)).map((c) => article(CLASSES[c].name)).join(' or ');
@@ -273,12 +294,6 @@ export const UPGRADES: Record<number, UpgradeStep> = {
 export const CHARM_FROM = 7;
 /** A Vital Jewel raises the bonus on a piece by one level. Failing takes the bonus away. */
 export const ENRICH = { jewels: { jewel_vital: 1 } as Partial<Record<JewelId, number>>, gold: 5000, chance: 0.6 };
-
-export interface Recipe { id: string; result: string; jewels: Partial<Record<JewelId, number>>; gold: number }
-export const RECIPES: Recipe[] = [
-  { id: 'craft_dusk', result: 'wings_dusk', jewels: { jewel_umbral: 5, jewel_rift: 3 }, gold: 20000 },
-  { id: 'craft_seraph', result: 'wings_seraph', jewels: { jewel_ember: 10, jewel_umbral: 10, jewel_rift: 8 }, gold: 150000 },
-];
 
 // ---------------------------------------------------------------- gold shop
 

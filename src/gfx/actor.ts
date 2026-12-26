@@ -9,7 +9,8 @@ import { B, P, Part, Rig, RigBuilder, glowColor, rigMaterial } from './rig';
 import { Clay, tube } from './sculpt';
 import { sharedTime } from './shading';
 import { Skin } from './surfaces';
-import { Wings } from './wings';
+import { RIFT_LOOK } from './riftwork';
+import { Wings, wingStep } from './wings';
 
 export type ActKind = 'swing' | 'shoot' | 'cast' | 'spin' | 'slam' | 'buff' | 'smash' | 'thrust' | 'rise';
 const ACT_MS: Record<ActKind, number> = { swing: 520, shoot: 480, cast: 560, spin: 560, slam: 700, buff: 700, smash: 850, thrust: 460, rise: 600 };
@@ -27,6 +28,8 @@ const LOW = new Set<string>(['spider', 'hound', 'worm', 'hydra', 'harpy', 'drake
 /** Set in lands with no ground, where everybody flies. */
 let aloft = false;
 export const setAloft = (on: boolean) => { aloft = on; };
+
+const RIFT_MOTE = new THREE.Color('#2ee6c8').multiplyScalar(1.3);
 
 export class Actor {
   id: number;
@@ -71,6 +74,8 @@ export class Actor {
   private spark = 0;
   /** Upgrade levels, with the weapon first. */
   private up = [0];
+  /** Holds a weapon from the crucible, which never stops shedding sparks. */
+  private rift = false;
 
   constructor(s: Spawn) {
     this.id = s.id;
@@ -134,10 +139,11 @@ export class Actor {
     this.rig.setGeometry(heroGeometry(this.cls!, a));
     const worn = ([[Part.weapon, a.weapon], [Part.helmet, a.helmet], [Part.armor, a.armor], [Part.gloves, a.gloves], [Part.pants, a.pants], [Part.boots, a.boots], [Part.offhand, a.offhand]] as const);
     this.up = worn.map(([, l]) => l?.[1] ?? 0);
+    this.rift = a.weapon?.[0] === RIFT_LOOK;
     for (const [part, l] of worn) this.rig.setGlow(part, l?.[1] ?? 0, !!l?.[2]);
-    if (this.wings?.id !== a.wings) {
+    if (this.wings?.id !== a.wings || (this.wings && this.wings.step !== wingStep(a.wingUp))) {
       if (this.wings) this.rig.bones[B.torso].remove(this.wings.group);
-      this.wings = a.wings ? new Wings(a.wings) : null;
+      this.wings = a.wings ? new Wings(a.wings, a.wingUp) : null;
       if (this.wings) this.rig.bones[B.torso].add(this.wings.group);
     }
     if (this.aura) { this.group.remove(this.aura); (this.aura.material as THREE.Material).dispose(); this.aura = null; }
@@ -386,6 +392,10 @@ export class Actor {
           const o = a + i * Math.PI, h = 1.05 + Math.sin(now * 2.2 + i * 2) * 0.75;
           p.emit({ x: this.x + Math.cos(o) * 0.74, y: h, z: this.z + Math.sin(o) * 0.74, vy: 0.15, life: 0.42, size: 0.13, color: col });
         }
+      }
+      if (this.rift && Math.random() < 0.4) {
+        this.weaponPoint(0.55 + Math.random() * 0.45, v);
+        p.emit({ x: v.x, y: v.y, z: v.z, vy: 0.35, vx: (Math.random() - 0.5) * 0.9, vz: (Math.random() - 0.5) * 0.9, life: 0.55, size: 0.12, color: RIFT_MOTE });
       }
       if (this.up[0] >= 9 && Math.random() < 0.55) {
         this.weaponPoint(Math.random(), v);

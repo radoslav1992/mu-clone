@@ -4,10 +4,13 @@ import type { Appearance } from '../../shared/protocol';
 import { B, P, Part, RigBuilder, type PartOpts } from './rig';
 import { chamferBox } from './kit';
 import { BELT, FLESH, GEMS, PI, TIERS, along, belt, cape, crest, cuisses, greathelm, greaves, head, human, lathe, mantle, mid, pauldrons, robeSkin, sabatons, shell, smooth, spines, vambraces, type Look } from './parts';
+import { RIFT_LOOK, keeper, riftAxe, riftBow, riftStaff } from './riftwork';
 import { Clay, blade, detail, drape, plate, skirt, tube, type ClayOpts, type V3 } from './sculpt';
 import { Skin } from './surfaces';
 
 const cache = new Map<string, THREE.BufferGeometry>();
+/** Puts a weapon in the hands: one of nine tiers, or one of the three made at the crucible. */
+const arm = (r: RigBuilder, cls: ArmsId, tier: number) => (cls === 'knight' ? (tier === RIFT_LOOK ? riftAxe(r) : greatsword(r, tier)) : cls === 'warlock' ? (tier === RIFT_LOOK ? riftStaff(r) : staff(r, tier)) : tier === RIFT_LOOK ? riftBow(r) : bow(r, tier));
 
 export function greatsword(r: RigBuilder, tier: number) {
   const t = TIERS[tier - 1], o = { slot: 1 }, steel = ['#a59a8e', '#d2d6dc', '#e0c4a4', '#b6c6ee', '#e6a8ae', '#a9c2b0', '#9fdcea', '#ffe0a0', '#e4e0ff'][tier - 1], n = Math.min(6, tier), gem = GEMS[tier - 1];
@@ -442,7 +445,7 @@ export function heroGeometry(cls: ClassId, a: Appearance) {
     if (cls === 'knight') knight(r, a); else if (cls === 'warlock') warlock(r, a); else if (cls === 'ranger') ranger(r, a); else riftblade(r, a);
     if (a.g) raised(r, cls, a);
     const w = a.weapon?.[0], o = a.offhand?.[0];
-    if (w) (arms === 'knight' ? greatsword : arms === 'warlock' ? staff : bow)(r, w);
+    if (w) arm(r, arms, w);
     if (o && cls !== 'ranger') (held === 'knight' ? shield : tome)(r, o);
     g = r.build();
   }
@@ -462,7 +465,7 @@ const PART: Partial<Record<EquipSlot, Part>> = { weapon: Part.weapon, helmet: Pa
 export function gearGeometry(slot: EquipSlot, cls: ArmsId, tier: number) {
   const low = detail.low, r = new RigBuilder(), a = outfit(1, { armor: null, gloves: null, pants: null, boots: null });
   detail.low = true;
-  if (slot === 'weapon') (cls === 'knight' ? greatsword : cls === 'warlock' ? staff : bow)(r, tier);
+  if (slot === 'weapon') arm(r, cls, tier);
   else if (slot === 'offhand') { if (cls === 'ranger') quiver(r, tier); else (cls === 'knight' ? shield : tome)(r, tier, 0); }
   else knight(r, { ...a, [slot]: [tier, 0] });
   detail.low = low;
@@ -622,6 +625,7 @@ export function npcGeometry(id: string) {
     else if (id === 'alder') ranger(r, outfit(3, { helmet: null, weapon: null }));
     else if (id === 'greywarden') knight(r, outfit(6, { helmet: [3, 0], weapon: [5, 0] }));
     else if (id === 'oath') sister(r);
+    else if (id === 'crucible' || id === 'fenwick') keeper(r, id === 'crucible');
     else knight(r, outfit(4, { helmet: [4, 0] }));
     cache.set(key, (g = r.build()));
   }

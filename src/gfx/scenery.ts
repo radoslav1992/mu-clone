@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ZONES, pathDistance, rng, type PropKind, type Zone, type ZoneId } from '../../shared/world';
 import type { Particles } from './fx';
 import { birds, blownSand, bubbles, dust, fireflies, flames, ground, lava, leaves, mist, sigil, sky, snowfall, stardust, water } from './ground';
+import { Crucible } from './crucible';
 import { GROVE_GATE, PLAINS_GATE, RIME_GATE, SPIRE_GATE, gate, gateFor } from './gate';
 import { gaol } from './gaol';
 import { grove } from './grove';
@@ -49,6 +50,8 @@ export class Scenery {
   group = new THREE.Group();
   fires: Fire[] = [];
   private emberAt = 0;
+  /** The Rift Crucible, in the towns that have one. */
+  crucible: Crucible | null = null;
   private day = false;
   private fog: THREE.Mesh;
   private grass: THREE.Mesh | null = null;
@@ -77,6 +80,8 @@ export class Scenery {
     else if (zoneId === 'ashen') this.plains(kit, zone);
     else if (zoneId === 'rime') this.rime(kit, zone);
     else this.arena(kit, zone);
+    const pot = zone.circles.find((c) => c.prop === 'crucible');
+    if (pot) this.crucible = new Crucible(kit, this.group, this.fires, pot.x, pot.z, pot.rot);
     kit.build(this.group, zone.rooms || zone.floors || zoneId === 'grove' || zoneId === 'sky' ? 36 : 0);
     if (mood.day) for (const f of this.fires) f.power *= 0.4;
     const burning = this.fires.filter((f) => f.size > 0);
@@ -283,6 +288,8 @@ export class Scenery {
   update(dt: number, p: Particles, x: number, z: number, fire: THREE.Color, scale: number) {
     this.fog.position.set(x, 0.55, z);
     for (const f of this.flakes) { const u = (f.material as THREE.ShaderMaterial).uniforms; u.c.value.set(x, 0, z); u.px.value = scale; }
+    const pot = this.crucible;
+    pot?.update(dt, p, Math.abs(pot.x - x) + Math.abs(pot.z - z) < 30);
     this.emberAt += dt * (this.low ? 22 : 44);
     const near = this.fires.filter((f) => f.size > 0 && Math.abs(f.x - x) + Math.abs(f.z - z) < 34);
     while (this.emberAt > 1) {

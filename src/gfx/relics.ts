@@ -5,6 +5,7 @@ import { casketGeometry, gearGeometry, lessonGeometry, tokenGeometry, trinketGeo
 import { B, P, RigBuilder, environment, rigMaterial } from './rig';
 import { blade, tube, type V3 } from './sculpt';
 import { Skin, renderer } from './surfaces';
+import { growthGeometry } from './riftwork';
 import { WING_STYLES, Wings } from './wings';
 
 /**
@@ -18,7 +19,7 @@ export function relicGeometry(id: string) {
   let g = gear.get(id);
   if (!g) {
     const b = ITEMS[id];
-    g = b.kind === 'casket' ? casketGeometry(b.tier, b.color) : b.kind === 'token' ? tokenGeometry(id, b.color) : b.kind === 'lesson' ? lessonGeometry(b.cls === 'warlock', b.color) : b.plain ? trinketGeometry(b.slot === 'ring', b.color, b.tier) : gearGeometry(b.slot!, b.cls ?? 'knight', b.tier);
+    g = b.kind === 'fruit' || b.kind === 'part' ? growthGeometry(id, b.color) : b.kind === 'casket' ? casketGeometry(b.tier, b.color) : b.kind === 'token' ? tokenGeometry(id, b.color) : b.kind === 'lesson' ? lessonGeometry(b.cls === 'warlock', b.color) : b.plain ? trinketGeometry(b.slot === 'ring', b.color, b.tier) : gearGeometry(b.slot!, b.cls ?? 'knight', b.look ?? b.tier);
     g.computeBoundingBox();
     const box = g.boundingBox!, c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
     g.translate(-c.x, -c.y, -c.z).scale(...(new THREE.Vector3().setScalar(1 / Math.max(s.x, s.y, s.z)).toArray() as V3));
@@ -36,6 +37,11 @@ export function gemMesh(id: string) {
   const b = ITEMS[id], t = b.tier, parts: THREE.BufferGeometry[] = [];
   if (t === 1) parts.push(new THREE.CylinderGeometry(0.5, 0, 0.62, 8, 1).translate(0, -0.23, 0), new THREE.CylinderGeometry(0.28, 0.5, 0.2, 8, 1).translate(0, 0.18, 0));
   else if (t === 2) parts.push(new THREE.CylinderGeometry(0.4, 0.4, 0.42, 6, 1), new THREE.CylinderGeometry(0.2, 0.4, 0.28, 6, 1).translate(0, 0.35, 0), new THREE.CylinderGeometry(0.4, 0.12, 0.34, 6, 1).translate(0, -0.38, 0));
+  else if (t === 5) {
+    // A bud of green crystal with its leaves still closed around it.
+    parts.push(new THREE.CylinderGeometry(0, 0.24, 0.5, 6, 1).translate(0, 0.3, 0), new THREE.CylinderGeometry(0.24, 0.05, 0.4, 6, 1).translate(0, -0.15, 0));
+    for (let i = 0; i < 5; i++) parts.push(...[new THREE.CylinderGeometry(0, 0.13, 0.42, 4, 1).translate(0, 0.25, 0), new THREE.CylinderGeometry(0.13, 0, 0.3, 4, 1).translate(0, -0.11, 0)].map((q) => q.scale(1, 1, 0.5).rotateX(0.62).translate(0, -0.12, 0.27).rotateY(i * 1.2566)));
+  }
   else if (t === 4) parts.push(new THREE.SphereGeometry(0.4, 7, 5).scale(0.92, 1, 0.92), new THREE.ConeGeometry(0.3, 0.44, 7, 1).translate(0, 0.42, 0));
   else for (const [x, y, s, a] of [[0, 0.02, 1, 0], [-0.27, -0.16, 0.6, 0.42], [0.25, -0.2, 0.52, -0.46]]) parts.push(new THREE.CylinderGeometry(0.17, 0.2, 0.62, 5, 1).scale(s, s, s).rotateZ(a).translate(x, y, 0), new THREE.CylinderGeometry(0, 0.17, 0.3, 5, 1).translate(0, 0.46, 0).scale(s, s, s).rotateZ(a).translate(x, y, 0), new THREE.CylinderGeometry(0.2, 0.05, 0.2, 5, 1).translate(0, -0.41, 0).scale(s, s, s).rotateZ(a).translate(x, y, 0));
   const m = new THREE.MeshStandardMaterial({ flatShading: true, metalness: 0.1, roughness: 0.06, envMapIntensity: 3.2 }), g = new THREE.Group();
@@ -112,7 +118,7 @@ function outline(src: HTMLCanvasElement, unit = src.width) {
 
 const PIC = 128;
 /** Which way a piece is turned to have its picture taken. Shields and books face out from the arm that holds them. */
-const stance = (b: ItemBase): V3 => (b.kind === 'casket' ? [0.42, -0.55, 0] : b.kind === 'token' ? [0.16, -0.3, 0] : b.kind === 'lesson' ? (b.cls === 'warlock' ? [0.12, -0.2, 0] : [0.24, 0.3, 0]) : b.slot === 'offhand' ? (b.cls === 'ranger' ? [0.05, Math.PI - 0.35, 0] : [0.08, -Math.PI / 2 + 0.42, 0]) : b.slot === 'ring' ? [0.35, 0.55, 0] : b.slot === 'pendant' ? [0, 0.18, 0] : b.slot === 'gloves' || b.slot === 'boots' ? [0.12, -0.6, 0] : [0.1, -0.5, 0]);
+const stance = (b: ItemBase): V3 => (b.kind === 'fruit' ? [0.2, -0.35, 0] : b.kind === 'part' ? [0, -0.25, -0.35] : b.kind === 'casket' ? [0.42, -0.55, 0] : b.kind === 'token' ? [0.16, -0.3, 0] : b.kind === 'lesson' ? (b.cls === 'warlock' ? [0.12, -0.2, 0] : [0.24, 0.3, 0]) : b.slot === 'offhand' ? (b.cls === 'ranger' ? [0.05, Math.PI - 0.35, 0] : [0.08, -Math.PI / 2 + 0.42, 0]) : b.slot === 'ring' ? [0.35, 0.55, 0] : b.slot === 'pendant' ? [0, 0.18, 0] : b.slot === 'gloves' || b.slot === 'boots' ? [0.12, -0.6, 0] : [0.1, -0.5, 0]);
 /** The same piece drawn to fill the block of squares it takes in a bag: blades stand upright, wings spread wide. */
 export function relicInBag(id: string): HTMLCanvasElement {
   const b = ITEMS[id], [w, h] = b.size, g = new THREE.Group();
@@ -177,7 +183,7 @@ export function relicPicture(id: string): HTMLCanvasElement | null {
   // A scroll lies across its square.
   if (b.kind === 'lesson' && b.cls === 'warlock') turn.rotation.z = -0.62;
   g.add(turn.add(m));
-  return outline(shoot(g, PIC, PIC, b.slot === 'weapon' ? 0.41 : b.kind === 'lesson' ? (b.cls === 'warlock' ? 0.44 : 0.52) : b.slot === 'helmet' ? 0.6 : 0.58));
+  return outline(shoot(g, PIC, PIC, b.slot === 'weapon' ? (b.look ? 0.45 : 0.41) : b.kind === 'lesson' ? (b.cls === 'warlock' ? 0.44 : 0.52) : b.slot === 'helmet' ? 0.6 : 0.58));
 }
 
 // ---------------------------------------------------------------- interface metalwork

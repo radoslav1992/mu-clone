@@ -98,6 +98,27 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 - **Auto-Hunt and bots** treat gilded monsters like any other and leave Scaurn alone while he flies. A hero sent after him waits below.
 - **Damage by bots** earns nothing here either, but bots can thin out a host before a player gets there.
 
+## The Rift Crucible
+
+- **Two of them**, north-west of the fountain in Haven with Ossian Quill, and by the water in Elmhallow with Isolde Fenwick. Both do the same work. The wings tab at the forge is gone.
+- **Five works.** The rules are in `shared/crucible.ts`, so the window shows the odds the server rolls against.
+
+| Work | Made from | Gold | Chance before gear is fed | Highest |
+| --- | --- | --- | --- | --- |
+| Rift weapon | 1 Rift Jewel, gear with at least one piece at +4 | 15,000 | 0% | 85% |
+| Duskfeather Wings | A rift weapon, 1 Umbral, 1 Rift | 25,000 | 45% | 90% |
+| Astral Seraph Wings | Duskfeather Wings, 5 Ember, 5 Umbral, 2 Rift | 150,000 | 40% | 90% |
+| Great wings | Seraph Wings, 3 Umbral, 3 Rift, a Stormcrest Feather, one exalted piece for level 50 or higher | 600,000 | 20% | 90% |
+| Fruit | 1 Rift, 1 Verdant | 40,000 | 90% | 90% |
+
+- **Feeding it:** up to eight pieces of gear raise the chance by what they are worth, counting upgrades and options. Each upgrade on the weapon or the wings in the middle adds 4% too.
+- **When it fails,** everything fed to it is lost, and the piece in the middle falls to +0. The classics destroy that piece as well. Keeping it seemed fairer in a game with fewer players to trade with.
+- **Great wings** need level 180 and belong to one class: Wyrmhide (knight), Soulglass (warlock), Moonveil (ranger) and Eclipse (Riftblade). They add 32% damage and take 25% off what hits the hero.
+- **Rift weapons** need level 65, and what comes out is random among the three. Any of them can become wings.
+- **Fruit** adds 1, 2 or 3 points to one stat for good (50%, 35% and 15%). A hero can hold 10 points and 3 more for every ten levels. The points outlast an ascension.
+- **Where the parts fall:** the Verdant Jewel from half of all lords and 0.4% of monsters from level 60 up, a little more with each level. The Stormcrest Feather from a quarter of Scaurn's falls, 15% of lords from level 130, 0.8% of the flying hunters of the late lands, and some of the finest caskets.
+- **Left for later slices:** event tickets come with the events, and the flying mount with the companions. Upgrades past +11 are on the list for the seasons.
+
 ## Skills
 
 - **Ten for each of the first three classes:** three from the start, six learned from orbs (knights and rangers) or scrolls (warlocks), and one that comes with the weapon. The second class adds an eleventh. The Riftblade has two of its own and borrows the rest (see Growth). They are listed with their numbers in `shared/skills.ts`, which the client and the server both read.
@@ -170,7 +191,7 @@ Everything is still made in code at start-up. No model, texture or picture file 
 
 ## Database
 
-- `vaelmoor-db` was created in Eastern Europe (`EEUR`) and holds the schema of `0001_init.sql` to `0004_growth.sql`, the last three applied on 26 December 2026. All are recorded in `d1_migrations`, so `npm run db:migrate:remote` will not apply them twice. Any other database needs all four before this version goes live, or no hero can be loaded.
+- `vaelmoor-db` was created in Eastern Europe (`EEUR`) and holds the schema of `0001_init.sql` to `0004_growth.sql`, the last three applied on 26 December 2026. **`0005_fruit.sql` still has to be applied there** before this release goes live. It adds the column that counts the points a hero has eaten. Until then everything but eating works, and the fruit is kept. All are recorded in `d1_migrations`, so `npm run db:migrate:remote` will not apply them twice. Any other database needs all five before this version goes live, or no hero can be loaded.
 - `0002_gear.sql` adds the options of items and the `kit` mark on heroes. It only adds columns, so the release before it keeps working on the new schema. The other way round does not work.
 - `0004_growth.sql` adds the calling, the trials passed and the lasting points of a hero (`calling`, `trial`, `boon`). It only adds columns too. `class` was created with a list of three classes, and changing that list would mean rebuilding a table that others refer to. So a Riftblade is stored as a knight with `calling = 'riftblade'`, and `asHero` in `worker/characters.ts` puts the right class back on every row it reads.
 - `0003_skills.sql` adds the learned skills and the bar to heroes. It only adds columns too. Heroes from before start with the three skills they had, in the same places.

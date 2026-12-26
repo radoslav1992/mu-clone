@@ -314,6 +314,30 @@
   .charm { @apply flex items-center gap-2 p-2; background: rgb(0 0 0 / .26); img { width: 34px; } span { @apply mr-auto flex flex-col; } b { font-weight: normal; } small { color: #a2968a; } input { @apply h-5 w-5; accent-color: var(--color-candle); } }
   .verdict { @apply p-2 text-center; font-size: 15px; background: rgb(0 0 0 / .4); max-width: none !important; }
   .craft { @apply flex flex-wrap items-start gap-3 p-3; background: rgb(0 0 0 / .26); .cost { @apply w-full; } .btn { @apply w-full; } }
+  /* The crucible: five works to choose from, and a ring of iron with everything that goes in laid out around the odds. */
+  .works { @apply grid shrink-0 gap-1; grid-template-columns: repeat(5, 1fr); button { @apply flex flex-col items-center gap-1 px-0.5 pt-1 pb-1.5 text-center; font-size: 12px; line-height: 1.15; color: #a2968a; background: #0f0d12; box-shadow: inset 0 0 0 1px #453f42;
+    img { width: 44px; height: 44px; filter: saturate(.55) brightness(.8); } &:hover img { filter: none; } &[aria-selected=true] { color: #dffaf4; background: radial-gradient(ellipse at 50% 100%, rgb(46 230 200 / .34), #10151a 72%); box-shadow: inset 0 0 0 1px #3f9c8c; img { filter: none; } } } }
+  .makes { @apply flex shrink-0 items-start gap-1.5; .info { @apply ml-1.5; } p { font-size: 13px; line-height: 1.35; } .pic { width: 46px; height: 46px; } .pic:nth-child(n+2) { @apply max-[430px]:hidden; } }
+  .kettle {
+    --d: min(268px, 68vw); --r: calc(var(--d) * .305); --s: calc(var(--d) * .152);
+    @apply relative mx-auto shrink-0 rounded-full; width: var(--d); height: var(--d); background: radial-gradient(circle, #06100f 30%, #0a0c12 70%);
+    /* The light in it, turning. */
+    > i { @apply absolute rounded-full; inset: 9%; background: conic-gradient(from 0deg, #0d6f62, #07211f 14%, #3a2a86 27%, #0a1418 40%, #16a08c 55%, #07211f 69%, #2a2470 82%, #0d6f62); filter: blur(7px) saturate(1.1); opacity: .62; animation: turn 14s linear infinite; }
+    &::after { content: ''; @apply pointer-events-none absolute inset-0; background: var(--ring) center / 100% 100%; }
+    .in { @apply absolute grid place-items-center rounded-full p-0; left: calc(50% - var(--s) / 2); top: calc(50% - var(--s) / 2); width: var(--s); height: var(--s); transform: rotate(var(--a)) translateX(var(--r)) rotate(calc(var(--a) * -1)); font-size: 20px; color: #7fbdb0;
+      background: radial-gradient(color-mix(in srgb, var(--c, #35514d) 40%, #14131a), #0b0a0f); box-shadow: 0 0 0 1px #0a0709, 0 0 0 2px color-mix(in srgb, var(--c, #35514d) 45%, #57504a), 0 2px 8px #000; img { @apply pointer-events-none h-full w-full p-0.5; }
+      b, em { @apply absolute not-italic tabular-nums; font-size: 11px; line-height: 1; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 1px #000; } b { left: -2px; top: -2px; color: #ffe08a; } em { right: -1px; bottom: -2px; font-weight: bold; color: #fff; }
+      &.core { width: calc(var(--s) * 1.3); height: calc(var(--s) * 1.3); left: calc(50% - var(--s) * .65); top: calc(50% - var(--s) * .65); }
+      &.empty { box-shadow: 0 0 0 1px #3d6a62; img { opacity: .28; filter: grayscale(1) brightness(1.5); } } &.short { box-shadow: 0 0 0 2px #b5483a, 0 2px 8px #000; img { opacity: .4; filter: grayscale(.8); } } &:is(button):hover { filter: brightness(1.3); } }
+    &.many { --s: calc(var(--d) * .128); }
+    .heart { @apply absolute inset-0 grid place-content-center text-center; pointer-events: none; color: #a9c9c2; line-height: 1.1; strong { @apply font-display font-normal; font-size: 38px; line-height: 1; text-shadow: 0 0 10px #000, 0 2px 4px #000; } span { text-shadow: 0 0 5px #000, 0 0 3px #000; } img { width: calc(var(--d) * .44); } }
+    &.burn { > i { animation: turn 1.1s linear infinite; opacity: 1; } .in { animation: drawn 1.5s cubic-bezier(.6, 0, .85, .6) forwards; } }
+    &.won { > i { background: radial-gradient(circle, #fff3c4, #e0a64b 34%, #14806f 66%, transparent); opacity: .85; } .heart img { filter: drop-shadow(0 0 12px #ffe9a8); animation: born .7s ease-out; } }
+    &.lost { > i { background: radial-gradient(circle, #5a2418, #1c1416 62%); opacity: .9; animation: none; } .heart { color: #c79a86; } }
+  }
+  .win.crucible .say, .win.crucible .verdict { @apply shrink-0 text-center; max-width: none !important; }
+  /* On a phone held sideways the ring stands beside what goes into it. */
+  @media (max-height: 480px) { .win.crucible .body { @apply grid items-start gap-x-4; grid-template-columns: auto 1fr; grid-auto-rows: max-content; } .kettle { @apply sticky top-0; --d: 186px; grid-column: 1; grid-row: 3 / span 6; } .works, .makes { grid-column: 1 / -1; } .win.crucible .body > :not(.works, .makes, .kettle) { grid-column: 2; } .win.crucible .grid { grid-template-columns: repeat(6, 1fr); } .works img { width: 34px; height: 34px; } }
   /* What Sister Averil says, what a trial asks for, and the road so far. */
   .win.oath blockquote { @apply m-0 px-4 py-3; border-left: 3px solid var(--color-verdigris); background: rgb(79 138 123 / .13); font-size: 15px; line-height: 1.5; color: #e8dfc8; }
   .win.oath .cost { @apply gap-1.5; li { @apply px-2 py-1.5; background: rgb(0 0 0 / .26); } img { width: 32px; } small { max-width: 52%; text-align: right; line-height: 1.3; } .bad small { color: #d98a78; } }
@@ -431,6 +455,9 @@
 @keyframes slide { from { transform: translateY(8px); opacity: 0; } }
 @keyframes open { from { transform: scale(.98); opacity: 0; } }
 @keyframes herald { 0% { opacity: 0; } 8%, 72% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes turn { to { transform: rotate(1turn); } }
+@keyframes drawn { 70% { opacity: 1; } to { opacity: 0; transform: rotate(calc(var(--a) + 420deg)) translateX(0) rotate(calc(var(--a) * -1 - 420deg)) scale(.25); } }
+@keyframes born { from { transform: scale(.3); filter: brightness(4); } }
 @keyframes ember { to { filter: drop-shadow(0 0 10px #ff8a20) brightness(1.4); } }
 @keyframes strike { 40% { transform: translateY(0) scale(1); filter: brightness(1); } 50% { transform: translateY(4px) scale(1.04, .94); filter: brightness(2.4); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } .banner.on { opacity: 1; } }

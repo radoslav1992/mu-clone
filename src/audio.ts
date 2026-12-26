@@ -232,6 +232,14 @@ class Audio {
     this.tone('triangle', 190, 70, 0, 0.55, 0.002, 0.13);
     this.hiss('highpass', 3200, 1600, 1, 0, 0.4, 0.001, 0.05);
   }
+  /** Something heavy starts to turn, and what was thrown in it begins to sing. */
+  brew() {
+    if (!this.ready('brew', 600)) return;
+    this.tone('sawtooth', 48, 132, 0, 0.13, 0.4, 1.5);
+    this.tone('sine', 96, 320, 0, 0.22, 0.5, 1.5);
+    this.hiss('bandpass', 260, 2600, 3, 0, 0.3, 0.7, 1.5);
+    for (let i = 0; i < 9; i++) { const f = 520 * 1.122 ** i; this.tone('sine', f, f * 1.06, 0.12 + i * (0.19 - i * 0.008), 0.05 + i * 0.006, 0.01, 0.28); }
+  }
   forgeWin() {
     if (!this.ready('forgeWin', 200)) return;
     [523, 659, 784, 1047].forEach((f, i) => { this.tone('triangle', f, f, i * 0.075, 0.2, 0.01, 0.5); this.tone('sine', f * 2, f * 2, i * 0.075, 0.08, 0.01, 0.6); });

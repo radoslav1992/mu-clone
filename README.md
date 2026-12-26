@@ -44,7 +44,7 @@ To play from a phone on the same network, open the "Network" address that Vite p
 | Drop a piece on the ground | Drag it out of the window, or pick it and press Drop | Pick it and press Drop, or drag it out where the ground shows |
 | Pack the bag or vault neatly | The Tidy button | The Tidy button |
 | Wear, store or take a piece | Double-click it | Tap it twice |
-| Open a casket | Double-click it in the bag | Tap it, then Open |
+| Open a casket or eat a fruit | Double-click it in the bag | Tap it, then Open or Eat |
 | Chat | `Enter`, then `Tab` to switch between everyone and your party | The speech button on the left |
 | Party | `P` | The button with three heads |
 | Trade, invite or mute | Click another player | Tap another player |
@@ -69,6 +69,10 @@ Sound and music have separate switches in the menu. Browsers only allow sound af
 | Crimson Spire | Matched to the party | East gate of Haven, every 10 minutes |
 
 The travel list carries a hero to any land that is open to them, for gold. The ways to Haven and Elmhallow are free. A Riftblade gets into every land that opens at a level at two thirds of it.
+
+## The Rift Crucible
+
+A great bronze bowl stands in Haven and another in Elmhallow. Talk to its keeper to turn gear and jewels into things nobody sells: rift weapons, wings and fruit that adds stat points. The window shows the exact chance, and spare gear fed to the bowl raises it. The longest road runs from a rift weapon through two pairs of wings to a last pair made for each class.
 
 ## Raids
 
@@ -132,7 +136,7 @@ Set `PAYMENT_PROVIDER` to `"lemonsqueezy"` in `wrangler.jsonc`. Create one produ
 ```
 migrations/   D1 schema
 shared/       Rules used by both sides: items, formulas, maps, movement, wire protocol
-worker/       index.ts (REST routes), auth, characters, forge, shop, payments
+worker/       index.ts (REST routes), auth, characters, forge, crucible, shop, payments
               zone.ts (the authoritative Durable Object), entities.ts,
               arts.ts (what every skill does), raids.ts and lords.ts,
               social.ts and trade.ts (chat, invitations, trades), party.ts (all parties)

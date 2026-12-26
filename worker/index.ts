@@ -5,7 +5,8 @@ import {
   allocate, ascend, buyWithGold, characterList, characterView, createCharacter, dropItem, learn, openCasket, loadCharacter, moveItem, sellItem, setBar, setCosmetics, swear, tidyItems, userView, zoneOf,
 } from './characters';
 import { raidTiming, sandboxEnabled, spireTiming, type Env } from './env';
-import { craft, enrichItem, upgradeItem } from './forge';
+import { combine, eat } from './crucible';
+import { enrichItem, upgradeItem } from './forge';
 import { ApiError, json, readJson } from './http';
 import { checkoutStatus, createCheckout, paymentWebhook, sandboxComplete } from './payments';
 import { purchase } from './shop';
@@ -83,7 +84,8 @@ async function characterPost(env: Env, url: URL, req: Request, path: string[]) {
     case 'swear': extra = await swear(env, c); break;
     case 'upgrade': extra = { forge: await upgradeItem(env, c, body) }; break;
     case 'enrich': extra = { forge: await enrichItem(env, c, body) }; break;
-    case 'craft': await craft(env, c, body); break;
+    case 'combine': extra = { made: await combine(env, c, body) }; break;
+    case 'eat': extra = { ate: await eat(env, c, body) }; break;
     case 'purchase': await purchase(env, user, c, body); break;
     case 'cosmetics': await setCosmetics(env, c, (await userView(env, user.id)).owned, body); break;
     default: throw new ApiError(404, 'Not found.');

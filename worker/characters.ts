@@ -22,7 +22,7 @@ export interface CharacterRow {
   forge_charms: number; bag_rows: number; wing_skin: string | null; aura_skin: string | null; pet_active: number;
   zone: ZoneId; x: number; z: number; session_nonce: string | null; kit: number;
   skills: string; bar: string;
-  calling: ClassId | null; trial: number; boon: number;
+  calling: ClassId | null; trial: number; boon: number; fruit: number;
 }
 /** Puts the right class on a row as it comes from the table, where a Riftblade is a knight with a calling. */
 export const asHero = <T extends CharacterRow | null>(row: T): T => (row?.calling && CLASSES[row.calling] ? { ...row, class: row.calling } : row);
@@ -32,7 +32,9 @@ export const slotOf = (s: EquipSlot) => EQUIP_SLOTS.indexOf(s);
 export function appearance(row: Pick<CharacterRow, 'class' | 'trial' | 'wing_skin' | 'aura_skin' | 'pet_active'>, gear: Gear): Appearance {
   const look = (s: Place): Look | null => {
     const g = gear[s];
-    return g ? (readOpts(g.opts).ex ? [ITEMS[g.base_id].tier, g.upgrade, 1] : [ITEMS[g.base_id].tier, g.upgrade]) : null;
+    if (!g) return null;
+    const { look, tier } = ITEMS[g.base_id];
+    return readOpts(g.opts).ex ? [look ?? tier, g.upgrade, 1] : [look ?? tier, g.upgrade];
   };
   const from = (s: Place) => { const cls = gear[s] && ITEMS[gear[s]!.base_id].cls; return cls && cls !== row.class ? cls : undefined; }, wc = from('weapon'), oc = from('offhand');
   return {

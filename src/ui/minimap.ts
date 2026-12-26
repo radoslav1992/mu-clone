@@ -27,7 +27,7 @@ const GROUND: Record<ZoneId, { land: string; path: string; speck: string; edge: 
 };
 const PROP: Partial<Record<PropKind, [fill: string, radius: number]>> = {
   stair: ['#b8a898', 1.3], tree: ['#241d18', 0.9], pine: ['#24402f', 1.15], oak: ['#22361b', 2.1], bush: ['#2b4221', 0.9], rock: ['#6b655f', 1], column: ['#a39b8d', 0.9], grave: ['#8d877c', 0.6],
-  pillar: ['#8c7a72', 1.4], brazier: ['#ff9a3c', 0.7], crystal: ['#6fa5b5', 0.65], well: ['#54707c', 1.7], cart: ['#6e4f35', 1.2], crate: ['#6e4f35', 1], statue: ['#4d86a3', 3.1], shrine: ['#d8cbb0', 1.9],
+  pillar: ['#8c7a72', 1.4], brazier: ['#ff9a3c', 0.7], crystal: ['#6fa5b5', 0.65], well: ['#54707c', 1.7], cart: ['#6e4f35', 1.2], crate: ['#6e4f35', 1], statue: ['#4d86a3', 3.1], shrine: ['#d8cbb0', 1.9], crucible: ['#2fc4ac', 2.1],
   pier: ['#8f8a80', 1], tomb: ['#77726a', 1.1], idol: ['#c9a25a', 1.9], coral: ['#c4574a', 0.8], kelp: ['#4f7a38', 0.7], shell: ['#d8d0c0', 0.8], vent: ['#3a3430', 0.8], dune: ['#bf9860', 3.4], cactus: ['#4f7238', 0.6], palm: ['#3f6a2c', 1.5], rib: ['#f0e4c8', 0.6], obelisk: ['#8a5f2c', 1],
   elder: ['#1f3a18', 3.4], stump: ['#6a5236', 0.6], toadstool: ['#c8643a', 0.6], menhir: ['#8f948c', 1], cage: ['#38322e', 1.1], post: ['#38322e', 0.7], skyrock: ['#8a88a8', 1.3],
 };

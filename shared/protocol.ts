@@ -175,10 +175,14 @@ export interface CharacterView {
   skills: string; bar: string;
   /** Trials done, and the points that stay after an ascension on top of 120 for each. */
   trial: number; boon: number;
+  /** Points eaten so far. */
+  fruit: number;
   items: ItemRow[];
 }
 export interface ServerConfig { sandbox: boolean; spirePeriodMs: number; spireOpenMs: number; raidPeriodMs: number; raidOpenMs: number; now: number }
 export interface Session { user: UserView; characters: CharacterSummary[]; config: ServerConfig }
 /** What was in a casket: a piece, some jewels, or gold when `b` is missing. */
 export interface CasketResult { b?: string; up: number; op: string; q: number }
+/** What came out of the crucible. Without `b`, the work failed, and `core` says whether a piece lived through it. */
+export interface CrucibleResult { b?: string; up: number; op: string; core?: string }
 export interface ForgeResult { outcome: 'success' | 'downgrade' | 'break' | 'protected' | 'enriched' | 'spoiled'; upgrade: number }

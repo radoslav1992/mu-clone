@@ -1,12 +1,12 @@
-import { CHARM_FROM, ENRICH, ITEMS, MAX_UPGRADE, RECIPES, UPGRADES, canTemper, type ItemRow, type JewelId } from '../shared/data';
+import { CHARM_FROM, ENRICH, ITEMS, MAX_UPGRADE, UPGRADES, canTemper, type ItemRow, type JewelId } from '../shared/data';
 import { ADD_MAX, LUCK_FORGE, readOpts, takesOpts, writeOpts } from '../shared/options';
 import type { ForgeResult } from '../shared/protocol';
-import { bagInsert, bagRows, requireTown, syncAfter, syncBefore, type CharacterRow } from './characters';
+import { requireTown, syncAfter, syncBefore, type CharacterRow } from './characters';
 import type { Env } from './env';
 import { ApiError, assertSql, isAssertFailure, isCheckFailure, isUniqueFailure, secureRandom, str } from './http';
 
 /** Statements that take the listed jewels from the bag, or abort the batch if they are not all there. */
-function spendJewels(db: D1Database, charId: string, cost: Partial<Record<JewelId, number>>) {
+export function spendJewels(db: D1Database, charId: string, cost: Partial<Record<JewelId, number>>) {
   const out: D1PreparedStatement[] = [];
   for (const [id, n] of Object.entries(cost)) {
     // Jewels stack, so each kind occupies a single bag row.
@@ -22,7 +22,7 @@ function spendJewels(db: D1Database, charId: string, cost: Partial<Record<JewelI
   return out;
 }
 
-async function run(db: D1Database, batch: D1PreparedStatement[]) {
+export async function run(db: D1Database, batch: D1PreparedStatement[]) {
   try {
     await db.batch(batch);
   } catch (e) {
@@ -92,19 +92,4 @@ export async function enrichItem(env: Env, c: CharacterRow, body: Record<string,
   ]);
   await syncAfter(env, c);
   return { outcome: won ? 'enriched' : 'spoiled', upgrade: won ? o.add + 1 : 0 };
-}
-
-export async function craft(env: Env, c: CharacterRow, body: Record<string, unknown>) {
-  requireTown(c);
-  const recipe = RECIPES.find((r) => r.id === body.recipe);
-  if (!recipe) throw new ApiError(400, 'Unknown recipe.');
-  await syncBefore(env, c);
-  const insert = await bagInsert(env.DB, c.id, bagRows(c), recipe.result, 0);
-  if (!insert) throw new ApiError(409, `There is no room in your bag for ${ITEMS[recipe.result].name}.`);
-  await run(env.DB, [
-    ...insert,
-    ...spendJewels(env.DB, c.id, recipe.jewels),
-    env.DB.prepare('UPDATE characters SET gold = gold - ? WHERE id = ?').bind(recipe.gold, c.id),
-  ]);
-  await syncAfter(env, c);
 }

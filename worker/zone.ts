@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  CLASSES, ITEMS, MAX_LEVEL, MOBS, POTION_COOLDOWN, POTION_HEAL, SPIRE_MOB, VIP_EXP, VIP_JEWEL, casketOf, isMelee, type ItemRow,
+  CLASSES, ITEMS, MAX_LEVEL, MOBS, POTION_COOLDOWN, POTION_HEAL, SPIRE_MOB, VIP_EXP, VIP_JEWEL, casketOf, isJewel, isMelee, type ItemRow,
 } from '../shared/data';
 import { sizeOf } from '../shared/bag';
 import { expFactor, expToNext, mitigate, spireLevel, toughness } from '../shared/formulas';
@@ -710,6 +710,9 @@ export class ZoneRoom extends DurableObject<Env> {
       if (lv >= 20 && secureRandom() < 0.007 * jewelRate) spawn('item', 1, 'jewel_rift');
       if (lv >= 15 && secureRandom() < 0.006 * jewelRate) spawn('item', 1, 'jewel_vital');
     }
+    if (secureRandom() < (boss ? 0.5 : lv >= 60 ? 0.004 * jewelRate : 0)) spawn('item', 1, 'jewel_verdant');
+    // Only what flies on feathers sheds one, unless it is in the hoard of something greater.
+    if (secureRandom() < (m.def.id === WYRM ? 0.25 : boss && lv >= 130 ? 0.15 : m.def.model === 'harpy' || m.def.model === 'roc' ? 0.008 : 0)) spawn('item', 1, 'feather_storm');
     if (boss || secureRandom() < 0.075) {
       const to = this.social.turn(owner, m), p = rollGear(lv, to.cls, boss ? 0.2 : this.zone.id === 'spire' ? 0.05 : 0.02, boss);
       spawn('item', 1, p.base, p.up, p.opts, to);
@@ -761,6 +764,8 @@ export class ZoneRoom extends DurableObject<Env> {
       d.claimed = false;
       const now = Date.now(), n = squares(d);
       // A sword that finds no room must not keep the hero from a jewel that would.
+      if (now >= h.bagFullUntil) h.noStackOf.clear();
+      if (isJewel(d.b!)) h.noStackOf.add(d.b!);
       h.noRoomFor = now < h.bagFullUntil ? Math.min(h.noRoomFor, n) : n;
       h.bagFullUntil = now + 20_000;
       h.say(`There is no room in your bag for ${ITEMS[d.b!].name}.`);
@@ -769,7 +774,9 @@ export class ZoneRoom extends DurableObject<Env> {
       console.error('Pickup failed', e);
     }));
   }
-  private hasRoom(h: Hero, d: Drop, now: number) { return d.k === 'gold' || now > h.bagFullUntil || squares(d) < h.noRoomFor; }
+  private hasRoom(h: Hero, d: Drop, now: number) {
+    return d.k === 'gold' || now > h.bagFullUntil || (isJewel(d.b!) ? !h.noStackOf.has(d.b!) : squares(d) < h.noRoomFor);
+  }
   private removeDrop(d: Drop, by: number) {
     if (this.drops.delete(d.id)) this.dropsGone.push([d.id, by]);
   }

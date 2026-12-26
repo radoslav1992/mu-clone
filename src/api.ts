@@ -1,4 +1,5 @@
-import type { CasketResult, CharacterView, ClientMsg, ForgeResult, ServerMsg, Session, UserView } from '../shared/protocol';
+import type { StatId } from '../shared/data';
+import type { CasketResult, CharacterView, ClientMsg, CrucibleResult, ForgeResult, ServerMsg, Session, UserView } from '../shared/protocol';
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -21,7 +22,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data;
 }
 
-export interface CharacterReply { character: CharacterView; user: UserView; gold?: number; forge?: ForgeResult; found?: CasketResult; /** The name of the class a trial brought. */ rose?: string | null }
+export interface CharacterReply { character: CharacterView; user: UserView; gold?: number; forge?: ForgeResult; found?: CasketResult; made?: CrucibleResult; ate?: { stat: StatId; n: number; word: string }; /** The name of the class a trial brought. */ rose?: string | null }
 
 export const api = {
   me: () => call<Session | (Omit<Session, 'user'> & { user: null })>('GET', 'me'),

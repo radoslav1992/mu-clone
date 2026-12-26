@@ -37,6 +37,7 @@ const windows = new Windows({
   mute: (n) => social.mute(n),
   speak: () => social.speak(),
   characterSelect: () => void toCharacters(),
+  blaze: (how) => game.blaze(how),
   dock: (px) => { document.documentElement.style.setProperty('--dock', `${px}px`); game.dock = px; },
   signOut: async () => {
     await api.logout().catch(() => null);
