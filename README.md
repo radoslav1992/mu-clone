@@ -139,7 +139,7 @@ To buy, press somebody's stall, choose a piece to see what it does, and pay.
 
 ## Deploy
 
-The D1 database `vaelmoor-db` already exists, and migrations `0001` to `0004` have been applied to it. Its ID is in `wrangler.jsonc`. Later migrations have to be applied with `npm run db:migrate:remote` before the version that needs them is deployed. To deploy to a different Cloudflare account, run `npx wrangler d1 create vaelmoor-db`, replace the ID, then run `npm run db:migrate:remote`.
+The D1 database `vaelmoor-db` already exists, and migrations `0001` to `0006` have been applied to it. Its ID is in `wrangler.jsonc`. Later migrations have to be applied with `npm run db:migrate:remote` before the version that needs them is deployed. To deploy to a different Cloudflare account, run `npx wrangler d1 create vaelmoor-db`, replace the ID, then run `npm run db:migrate:remote`.
 
 ```sh
 npx wrangler login
