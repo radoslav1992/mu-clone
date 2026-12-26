@@ -201,6 +201,20 @@ The numbers are in `shared/rivalry.ts`, and the server decides everything in `wo
 - **The camera** steps back in the arena and in duels, so both sides fit on the screen.
 - **Not tested by people.** Two and four scripted players have fought through all of this, but whether damage between classes is fair has only been measured in short simulated fights.
 
+## Stalls
+
+Any hero from level 6 on can sell to other players in Haven. The rules are in `shared/market.ts`, and the server side is `worker/market.ts`.
+
+- **Opening one:** `S`, or Menu and Your stall. The player writes a sign of 3 to 24 letters and puts up to 24 pieces from the bag on the counter, each with a price of 1 to 2,000,000,000 gold. A stack is sold whole. Sign and prices are remembered in the browser.
+- **Goods stay in the bag** until somebody pays. Whatever leaves the bag or changes in it comes off the counter, and the keeper is told.
+- **A sale** is one database transaction, the same one that trades use: the piece and the gold move together or not at all. Every offer has a number that changes with the piece and the price, and the buyer names the number they saw. Nobody can swap a sword or raise a price under a buyer's finger.
+- **Keeping it:** the keeper stands still, cannot trade or duel, and has to stay connected. A stall waits 5 minutes for a keeper who lost the connection. There is no selling while away, and the original has none either.
+- **Where:** in Haven only, 3.5 steps from the next stall and clear of townspeople, gates, walls and the place where travellers arrive. The counter does not block anyone's way. Players can walk through it.
+- **Buyers** stand within 14 steps. The window shows what a piece does, colours each price by its size and says long numbers in words, because one digit too many is easy to miss.
+- **What the room remembers:** open stalls are in the zone's own storage, so they are still there after Haven has been asleep.
+- **Left out:** a list of everything for sale in town, prices in jewels, and stalls kept by adventurers.
+- **The look** is in `gfx/booth.ts`: a counter with the five best pieces lying on it, a striped cloth in the two main dyes of the keeper's guild crest, or in a colour that goes with their name, and a painted sign over it. A muted player's sign only says "Stall".
+
 ## Closer to the classics
 
 The request was to feel more like MU Online without using its names, art or music, so these are borrowed habits rather than borrowed content.

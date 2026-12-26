@@ -2,7 +2,7 @@
 
 The goal is the feature set of MU Online 0.99b, and after that of its seasons 1 to 4, with our own names, lore, numbers and art. This list was written from general knowledge of the original, not from an official document. A web search found no reliable feature list for 0.99b.
 
-Done means built, tested and in `NOTES.md`. The slices are worked through in order, and the first goal is reached when every slice in "0.99b" is done.
+Done means built, tested and in `NOTES.md`. The slices are worked through in order, and the first goal is reached when every slice in "0.99b" is done. That is now the case but for one thing, which its row names: the guild ball game. It comes next, and the seasons after it.
 
 ## 0.99b
 
@@ -18,7 +18,7 @@ Done means built, tested and in `NOTES.md`. The slices are worked through in ord
 | Events | Devil Square, Blood Castle, Chaos Castle, with tickets from the chaos machine | The Crimson Spire, the Widow's Keep and the Grey Muster. The last two take a ticket from the Rift Crucible and are split by level | Done |
 | Companions | Guardian Angel, Imp, Uniria, Dinorant, the last one from the chaos machine | The Candle Warden, the Cinder Spite, the Duskmare and the Cloudrake, the last one from the Rift Crucible, and a looting Imp | Done |
 | Rivalry | Player killing and outlaws, duels, guilds, guild war, Arena | Heroes can fight from level 50 on, and whoever kills an innocent becomes marked, an outlaw or a reaver. Duels to three falls, guilds with a crest they paint themselves, wars between guilds, and Hollowring, an arena with a crowd. The ball game between two guilds that the original plays in its arena is not built | Done |
-| Market | Personal stores | None | To do, next |
+| Market | Personal stores | Any hero from level 6 on can open a stall in Haven, with a sign of their own and up to 24 pieces at their own prices. The goods lie on the counter for everyone to see | Done |
 
 ## Seasons 1 to 4
 
@@ -41,4 +41,5 @@ Every slice brings its own look. These stand on their own:
 - [x] Wings of a different shape for each class, with light running through them from +7
 - [x] Halls of their own for the events: a keep in the rain, and a slab over a storm that breaks away
 - [x] Mounts that carry their rider
+- [x] Market stalls with the real goods on the counter
 - [x] An arena with a crowd that rises and shouts, and guild crests over every head

@@ -28,9 +28,10 @@ import { PLAINS_GATE, SPIRE_GATE, gateColor, setGateOpen } from './gfx/gate';
 import { MOODS, NIGHT, Scenery } from './gfx/scenery';
 import { Overlay } from './gfx/overlay';
 import { isTouch, store } from './state';
+import { soldText } from './ui/stalls';
 
 interface DropActor extends DropView { mesh: THREE.Group; born: number }
-export type Interactable = { kind: 'npc'; npc: Npc } | { kind: 'portal'; portal: Portal };
+export type Interactable = { kind: 'npc'; npc: Npc } | { kind: 'portal'; portal: Portal } | { kind: 'stall'; keeper: Actor } | { kind: 'own' };
 
 export interface GameHooks {
   toast(text: string, tone?: 'good' | 'bad' | 'rare'): void;
@@ -39,6 +40,8 @@ export interface GameHooks {
   prompt(i: Interactable | null): void;
   /** The hero has walked out of a town that has no walls. */
   strayed(): void;
+  /** The player wants to see their own stall. */
+  openStall(): void;
   died(until: number, duel?: boolean): void;
   inventoryChanged(): void;
   kicked(why: string): void;
@@ -147,6 +150,7 @@ export class Game {
     this.particles = new Particles(isTouch ? 800 : 1800);
     this.fx = new Fx(this.particles, this.camera);
     this.overlay = new Overlay(overlayEl);
+    this.overlay.muted = store.muted;
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.72, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff4a3a', transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.ring.visible = false;
     this.scene.add(this.particles.points, this.fx.group, this.ring, this.lantern, this.contacts.mesh);
@@ -264,7 +268,7 @@ export class Game {
     this.overlay.mates.clear();
     this.enlist();
     this.clearRivals();
-    store.deal = null;
+    store.deal = store.stall = store.own = null;
     this.mode = 'lobby';
     this.setZone('haven');
   }
@@ -306,8 +310,8 @@ export class Game {
         this.focus.set(me.x, 0, me.z);
         this.prime();
         // A trade never outlasts the connection it was made on. A party does, and the server says so in a moment.
-        store.deal = null;
-        store.emit('zone', 'me', 'event', 'cooldown', 'deal', 'people', 'buffs', 'duel');
+        store.deal = store.stall = store.own = null;
+        store.emit('zone', 'me', 'event', 'cooldown', 'deal', 'people', 'buffs', 'duel', 'stall');
         if (fresh) this.hooks.banner(ZONES[m.zone].name, ZONE_TEXT[m.zone]);
         this.hooks.inventoryChanged();
         if (this.farewell) this.hooks.toast(this.farewell, 'bad');
@@ -413,6 +417,18 @@ export class Game {
       store.deal = p.deal;
       store.emit('deal');
       if (over) this.hooks.inventoryChanged();
+    }
+    if (p.stall !== undefined) store.stall = p.stall;
+    if (p.own !== undefined) { store.own = p.own; this.hooks.inventoryChanged(); }
+    if (p.stall !== undefined || p.own !== undefined) store.emit('stall');
+    if (p.sold) {
+      p.sold.forEach((s) => this.hooks.note(soldText(s)));
+      if (me) {
+        this.overlay.float(me.x, 1.9, me.z, `+${p.sold.reduce((n, s) => n + s.p, 0).toLocaleString('en')} gold`, '#ffcf4a', 15, 1.6);
+        this.particles.burst(me.x + 0.6, 1, me.z + 0.6, 26, GOLD, { speed: 2.6, life: 0.8, size: 0.12, up: 3, g: 9 });
+      }
+      audio.coin();
+      this.hooks.inventoryChanged();
     }
     p.ask?.forEach((a) => this.hooks.asked(a));
   }
@@ -751,6 +767,7 @@ export class Game {
   private canAct() { return this.mode === 'zone' && !!store.me && store.me.hp > 0; }
 
   private walkTo(x: number, z: number, tell = true) {
+    if (store.own) { if (performance.now() > this.stayTold) this.hooks.toast('Close your stall to walk away.', 'bad'); this.stayTold = performance.now() + 4000; this.goal = null; return; }
     const lim = ZONES[store.zone].half;
     this.goal = { x: Math.max(-lim, Math.min(lim, x)), z: Math.max(-lim, Math.min(lim, z)) };
     this.setTarget(0);
@@ -758,6 +775,9 @@ export class Game {
     if (store.me?.auto) this.pausedAutoUntil = performance.now() + 1500;
     if (tell) this.net.send({ t: 'mv', x: this.goal.x, z: this.goal.z });
   }
+
+  /** Until when a keeper is not told again that they stand behind a counter. */
+  private stayTold = 0;
 
   /** Left click or tap on the world. Returns true when a drag should keep steering. With `force`, a click on another hero is a blow. */
   click(cx: number, cy: number, force = false): boolean {
@@ -777,7 +797,7 @@ export class Game {
     const g = this.ground(cx, cy);
     if (!g) return false;
     // Townsfolk come first, because players crowd around them. Then other players, and then gates, which people stand in.
-    const thing = this.near(g.x, g.z, 2.6) ?? this.pickNpc(cx, cy), who = thing?.kind === 'npc' || store.event?.id === 'muster' ? null : this.pickHero(cx, cy);
+    const near = this.near(g.x, g.z, 2.6), folk = near?.kind === 'npc' ? near : this.pickNpc(cx, cy), thing = folk ?? this.pickStall(cx, cy) ?? near, who = (thing && thing.kind !== 'portal') || store.event?.id === 'muster' ? null : this.pickHero(cx, cy);
     if (who) { this.hooks.met(who, cx, cy); return false; }
     if (thing) { this.approach(thing); return false; }
     this.walkTo(g.x, g.z);
@@ -789,16 +809,18 @@ export class Game {
     if (g) this.walkTo(g.x, g.z);
   }
   approach(i: Interactable) {
-    const p = i.kind === 'npc' ? i.npc : i.portal;
-    if (this.inReach(i)) return this.interact(i);
-    const d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z), stop = i.kind === 'npc' ? 2.2 : 1;
+    if (i.kind === 'own' || this.inReach(i)) return this.interact(i);
+    const p = placeOf(i);
+    const d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z), stop = i.kind === 'npc' ? 2.2 : i.kind === 'stall' ? 2.6 : 1;
     this.walkTo(p.x - ((p.x - this.pos.x) / d) * stop, p.z - ((p.z - this.pos.z) / d) * stop);
     this.errand = i;
   }
   interact(i: Interactable) {
     this.errand = null;
     this.goal = null;
-    if (i.kind === 'npc') { if (i.npc.id === 'widow') this.widow(); else this.hooks.openNpc(i.npc.id); }
+    if (i.kind === 'own') this.hooks.openStall();
+    else if (i.kind === 'stall') this.net.send({ t: 'look', id: i.keeper.id });
+    else if (i.kind === 'npc') { if (i.npc.id === 'widow') this.widow(); else this.hooks.openNpc(i.npc.id); }
     else {
       if (i.portal.to === 'spire' && !this.spireOpen) return this.hooks.toast('The Crimson Spire is sealed. The timer above shows when it opens.', 'bad');
       this.net.send({ t: 'portal', to: i.portal.to });
@@ -806,8 +828,9 @@ export class Game {
   }
   private get spireOpen() { return eventWindow(store.serverNow(), store.config.hours.spire).open; }
   private inReach(i: Interactable) {
-    const p = i.kind === 'npc' ? i.npc : i.portal;
-    return Math.hypot(p.x - this.pos.x, p.z - this.pos.z) < (i.kind === 'npc' ? NPC_RANGE - 1.2 : PORTAL_RADIUS);
+    if (i.kind === 'own') return true;
+    const p = placeOf(i);
+    return Math.hypot(p.x - this.pos.x, p.z - this.pos.z) < (i.kind === 'npc' ? NPC_RANGE - 1.2 : i.kind === 'stall' ? 3.4 : PORTAL_RADIUS);
   }
   private near(x: number, z: number, r: number): Interactable | null {
     const zone = ZONES[store.zone];
@@ -926,6 +949,17 @@ export class Game {
     }
     return best;
   }
+  /** A stall under the pointer: its sign, its counter or whoever keeps it. */
+  private pickStall(cx: number, cy: number): Interactable | null {
+    for (const a of this.actors.values()) {
+      if (!a.hero?.st || !a.seen) continue;
+      const b = a.board, sign = b && cx >= b[0] && cx <= b[2] && cy >= b[1] && cy <= b[3];
+      v.set(a.x + 0.66, 0.7, a.z + 0.66).project(this.camera);
+      const dx = (v.x * 0.5 + 0.5) * innerWidth - cx, dy = (-v.y * 0.5 + 0.5) * innerHeight - cy, body = Math.hypot((cx - a.sx) * 1.7, cy - a.sy) / a.sr < 0.8;
+      if (sign || body || Math.hypot(dx * 0.7, dy) < a.sr * 0.85) return a.id === this.meId ? { kind: 'own' } : { kind: 'stall', keeper: a };
+    }
+    return null;
+  }
   private pickNpc(cx: number, cy: number): Interactable | null {
     for (const n of this.npcs) {
       v.set(n.npc.x, 1.1, n.npc.z).project(this.camera);
@@ -958,7 +992,7 @@ export class Game {
     if (this.mode !== 'zone') return false;
     const m = this.pickMob(cx, cy);
     this.hoverId = m?.id ?? 0;
-    return !!m || !!this.pickDrop(cx, cy) || !!this.pickNpc(cx, cy) || !!this.pickHero(cx, cy);
+    return !!m || !!this.pickDrop(cx, cy) || !!this.pickNpc(cx, cy) || !!this.pickStall(cx, cy) || !!this.pickHero(cx, cy);
   }
 
   // ================================================================ frame
@@ -1048,7 +1082,7 @@ export class Game {
       this.pos.z += (d.z - this.pos.z) * k;
       d.t += dt;
       if (k >= 1) this.dash = null;
-    } else if (!store.me.hp || auto || this.held) {
+    } else if (!store.me.hp || auto || this.held || store.own) {
       // The server is driving: follow it as we follow everyone else.
       const k = Math.min(1, dt * 11);
       this.pos.x += (this.srv.x - this.pos.x) * k;
@@ -1079,7 +1113,7 @@ export class Game {
     this.stride = stride;
 
     if (this.errand && this.inReach(this.errand)) this.interact(this.errand);
-    const close = this.near(this.pos.x, this.pos.z, 1) ?? this.reachable();
+    const close: Interactable | null = store.own ? { kind: 'own' } : this.near(this.pos.x, this.pos.z, 1) ?? this.reachable();
     if (close?.kind !== this.prompted?.kind || (close && this.prompted && key(close) !== key(this.prompted))) {
       this.prompted = close;
       this.hooks.prompt(close);
@@ -1099,6 +1133,7 @@ export class Game {
   private reachable(): Interactable | null {
     const zone = ZONES[store.zone];
     for (const npc of zone.npcs) if (this.inReach({ kind: 'npc', npc })) return { kind: 'npc', npc };
+    if (isTown(zone.id)) for (const keeper of this.actors.values()) if (keeper.hero?.st && this.inReach({ kind: 'stall', keeper })) return { kind: 'stall', keeper };
     if (!isEvent(zone.id) || zone.id === 'keep') for (const portal of zone.portals) if (this.inReach({ kind: 'portal', portal })) return { kind: 'portal', portal };
     return null;
   }
@@ -1191,7 +1226,10 @@ export class Game {
   }
 }
 
-const key = (i: Interactable) => (i.kind === 'npc' ? i.npc.id : `${i.portal.to}${i.portal.x},${i.portal.z}`);
+/** Where someone has to go to reach it. */
+const placeOf = (i: Exclude<Interactable, { kind: 'own' }>) => (i.kind === 'npc' ? i.npc : i.kind === 'stall' ? i.keeper : i.portal);
+const key = (i: Interactable) => (i.kind === 'own' ? 'own' : i.kind === 'stall' ? `stall${i.keeper.id}` : i.kind === 'npc' ? i.npc.id : `${i.portal.to}${i.portal.x},${i.portal.z}`);
+const GOLD = new THREE.Color('#ffcf4a').multiplyScalar(1.6);
 const LOBBY = { x: 2.2, z: 8.6 };
 const BARE: Appearance = { helmet: null, armor: null, weapon: null, gloves: null, pants: null, boots: null, offhand: null, wings: null, wingUp: 0, aura: null, pet: false };
 const ZONE_TEXT: Record<ZoneId, string> = {

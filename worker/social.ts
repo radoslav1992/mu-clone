@@ -55,7 +55,7 @@ const guildView = (g: Guild): GuildView => ({
 /** Plain words only: no control or direction marks, no towers of accents, and no more than fits. */
 export function tidyWords(v: unknown) {
   if (typeof v !== 'string') return '';
-  const s = v.replace(/\s+/g, ' ').replace(/\p{C}/gu, '').replace(/(\p{M}{3})\p{M}+/gu, '$1').trim();
+  const s = v.replace(/\s+/g, ' ').replace(/\p{C}/gu, '').replace(/ {2,}/g, ' ').replace(/(\p{M}{3})\p{M}+/gu, '$1').trim();
   return s.length > CHAT_MAX ? [...s].slice(0, CHAT_MAX).join('') : s;
 }
 
@@ -187,6 +187,8 @@ export class Social {
     if (h.dead || to.dead) return 'The fallen cannot trade.';
     if (h.duel || to.duel) return 'Not in the middle of a duel.';
     if (h.deal) return 'Finish your trade first.';
+    if (h.stall) return 'Close your stall first.';
+    if (to.stall) return `${to.name} is busy with a stall. Have a look at what is on it.`;
     if (to.deal) return `${to.name} is trading with someone else.`;
     return dist(h, to) > TRADE_RANGE ? `Walk closer to ${to.name} to trade.` : null;
   }

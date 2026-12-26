@@ -63,6 +63,7 @@ game.hooks = {
   openNpc: (id) => { const w = (id === 'herald' ? 'events' : id) as WinId; if (windows.current !== w) windows.open(w); },
   prompt: (i) => hud.setPrompt(i),
   strayed: () => windows.leaveTown(),
+  openStall: () => { if (windows.current !== 'stall') windows.open('stall'); },
   died: (until, duel) => { hud.died(until, duel); if (until) windows.close(); },
   inventoryChanged: () => { clearTimeout(refetch); refetch = window.setTimeout(() => void windows.refresh(), 120); },
   heard: (n, t, to) => social.heard(n, t, to),
@@ -89,6 +90,7 @@ bindInput(canvas, game, stick, {
   party: () => playing && windows.open('party'),
   guild: () => playing && windows.open('guild'),
   travel: () => playing && windows.open('travel'),
+  stall: () => playing && windows.open('stall'),
   chat: () => playing && social.speak(),
   escape: () => {
     if (!playing) return;

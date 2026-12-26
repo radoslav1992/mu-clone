@@ -49,6 +49,8 @@ To play from a phone on the same network, open the "Network" address that Vite p
 | Party | `P` | The button with three heads |
 | Guild | `G` | The button with the red flag |
 | Trade, duel, invite or mute | Click another player | Tap another player |
+| Look at a stall | Click it | Tap it |
+| Keep a stall of your own | `S` in Haven | Menu, then Your stall |
 | Attack another hero | `Ctrl` and click, or click and press Attack | Tap them and press Attack |
 | Offer a piece in a trade | Drag it to your tray, or double-click it | Tap it twice, or hold it and drag |
 | Menu, or close a window | `Esc` | The menu button |
@@ -120,6 +122,12 @@ The times are in `wrangler.jsonc` as `SPIRE_`, `KEEP_` and `MUSTER_`, each with 
 - **In the wilds**, from level 50, heroes can attack each other. Whoever strikes an innocent can be struck by anyone for a minute. Whoever kills one is marked, then an outlaw, then a reaver, and loses more and more when they fall.
 - **Guilds** are written into the rolls by Ysolde Marrick, south-west of the fountain in Haven, from level 60 and for 100,000 gold. You paint the crest yourself. A guild has its own chat, officers and room for ten to fifty heroes.
 - **Guild wars** last 20 minutes or until one side has 20 points. The master of one guild declares it, and the master of the other has a minute to accept.
+
+## Stalls
+
+From level 6 on you can sell to other players in Haven. Open Your stall, write a sign, press the pieces in your bag that you want to sell and give each one a price. They stay in your bag until somebody pays. While your stall is open you stand behind the counter, and you see who bought what.
+
+To buy, press somebody's stall, choose a piece to see what it does, and pay.
 
 ## Growing beyond the start
 

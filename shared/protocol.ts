@@ -48,7 +48,11 @@ export interface HeroSpawn {
   s?: 1 | 2 | 3;
   /** The guild they belong to. */
   gd?: [name: string, crest: string];
+  /** The stall they keep: what the sign says, and what lies on the counter. */
+  st?: { n: string; g: Look3[] };
 }
+/** A piece on a counter, by its base id. */
+export type Look3 = [base: string, upgrade: number, exalted: 0 | 1];
 export interface MobSpawn {
   k: 'm'; id: number; m: string; l: number; x: number; z: number; h: number; f: number;
   /** A beast that fights for this hero. */
@@ -169,6 +173,14 @@ export interface DealView {
   busy: boolean;
 }
 
+/** A piece for sale at a stall. `k` changes whenever the piece or its price does, and `p` is for the whole stack. */
+export interface StallGood { k: number; b: string; up: number; op: string; q: number; p: number }
+/** The stall of another player, for whoever stands in front of it. */
+export interface StallView { id: number; n: string; c: ClassId; l: number; g?: 1; gd?: [name: string, crest: string]; sign: string; goods: StallGood[] }
+export interface Sale { b: string; up: number; op: string; q: number; p: number; /** The buyer. */ n: string }
+/** The player's own stall while it is open. */
+export interface OwnStall { sign: string; goods: (StallGood & { id: string })[]; sold: Sale[]; taken: number }
+
 export type ServerMsg =
   | { t: 'welcome'; zone: ZoneId; you: number; now: number; ents: Spawn[]; drops: DropView[]; me: Me; event: EventView | null; duels: DuelView[] }
   | { t: 's'; c: { u?: Update[]; n?: Spawn[]; g?: number[]; dn?: DropView[]; dg?: [number, number][]; ev?: GameEvent[]; sp?: EventView; du?: DuelView[] }; p?: Personal }
@@ -194,6 +206,11 @@ export interface Personal {
   /** Guild chat, from this land or any other. */
   gsay?: [name: string, text: string][];
   guild?: GuildView | null;
+  /** The stall this hero is looking at, and the one they keep. */
+  stall?: StallView | null;
+  own?: OwnStall | null;
+  /** What has just been sold from their own stall. */
+  sold?: Sale[];
   /** Everyone whom this hero's blows would hit now, whether they are aimed at them or not. */
   odds?: number[];
 }
@@ -219,6 +236,10 @@ export type ClientMsg =
   | { t: 'answer'; k: AskKind; id: number; yes: boolean }
   /** Gives up a duel. */
   | { t: 'yield' }
+  /** Steps up to someone's stall, or away from it with 0. */
+  | { t: 'look'; id: number }
+  /** Takes the hero's own stall down. */
+  | { t: 'shut' }
   | { t: 'guild'; do: 'leave' | 'disband' | 'yield' }
   | { t: 'guild'; do: 'remove'; n: string }
   | { t: 'guild'; do: 'rank'; n: string; r: Rank }

@@ -24,8 +24,9 @@ import { clock, h, num, pct } from './dom';
 import { GuildHall } from './guildhall';
 import { bagIcon, icon } from './icons';
 import { landPicture } from './minimap';
+import { StallDesk } from './stalls';
 
-export type WinId = 'bag' | 'hero' | 'forge' | 'shop' | 'vault' | 'oath' | 'crucible' | 'stable' | 'astral' | 'party' | 'guild' | 'pit' | 'trade' | 'travel' | 'events' | 'menu' | 'account';
+export type WinId = 'bag' | 'hero' | 'forge' | 'shop' | 'vault' | 'oath' | 'crucible' | 'stable' | 'astral' | 'party' | 'guild' | 'pit' | 'trade' | 'stall' | 'wares' | 'travel' | 'events' | 'menu' | 'account';
 interface PieceOptions {
   quick?: (i: ItemRow) => void;
   /** Replaces selecting, and keeps the piece where it is. */
@@ -39,7 +40,7 @@ interface PieceOptions {
 type Landing = { loc: Loc | 'tray'; slot: number };
 
 const TITLE: Record<WinId, string> = {
-  bag: 'Bag', hero: 'Hero', forge: 'Forge', shop: 'Shop', vault: 'Vault', oath: 'Sister Averil', crucible: 'The Rift Crucible', stable: 'Stable', astral: 'Astral shop', party: 'Party', guild: 'Guild', pit: 'The pit', trade: 'Trade', travel: 'Travel', events: 'Events', menu: 'Menu', account: 'Create your account',
+  bag: 'Bag', hero: 'Hero', forge: 'Forge', shop: 'Shop', vault: 'Vault', oath: 'Sister Averil', crucible: 'The Rift Crucible', stable: 'Stable', astral: 'Astral shop', party: 'Party', guild: 'Guild', pit: 'The pit', trade: 'Trade', stall: 'Your stall', wares: 'Stall', travel: 'Travel', events: 'Events', menu: 'Menu', account: 'Create your account',
 };
 const TOWN: WinId[] = ['forge', 'shop', 'vault', 'oath', 'crucible', 'stable', 'pit'];
 const WARES = { forge: 'forge', shop: 'wares', stable: 'stable' };
@@ -118,7 +119,14 @@ export class Windows {
     found: async (name, crest) => { const ok = !!(await this.act('found', { name, crest })); if (ok) audio.forgeWin(); return ok; },
   });
 
+  private desk = new StallDesk({
+    button: (label, fn, o) => this.button(label, fn, o), render: () => this.render(), close: () => this.close(), toast: (t, tone) => this.hooks.toast(t, tone), send: (m) => this.hooks.send(m),
+    act: async (action, body) => !!(await this.act(action, body)), grid: (c, pick, hint) => this.grid(c, 'bag', { pick, hint }),
+    lines: (i) => this.lines(i), color: nameColor, kind: kindName,
+  });
+
   constructor(private hooks: WindowHooks) {
+    store.on('stall', () => this.stallChanged());
     store.on('character', () => this.render());
     store.on('user', () => this.render());
     store.on('me', () => {
@@ -148,6 +156,7 @@ export class Windows {
     this.parting = null;
     this.alloc = { str: 0, agi: 0, vit: 0, ene: 0 };
     this.hall.opened();
+    this.desk.opened();
     this.root.replaceChildren();
     this.render();
     this.root.querySelector<HTMLElement>('.win')?.focus({ preventScroll: true });
@@ -216,6 +225,7 @@ export class Windows {
     // Never wipe a half-typed form.
     if (this.current === 'account' && old && store.user?.guest) return;
     if (this.current === 'guild' && this.hall.keep(old)) return;
+    if (this.current === 'stall' && this.desk.typing(old)) return;
     // The trade is brought up to date in place, so a finger on the gold field keeps its keyboard.
     if (this.current === 'trade' && this.root.querySelector('.win.trade')) { this.laid(); if (focus) this.root.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true }); return; }
     const body = h('div', { class: 'body' }, this.content(this.current));
@@ -249,6 +259,8 @@ export class Windows {
       case 'guild': return this.hall.view();
       case 'pit': return this.hall.pit(this.wearer.level);
       case 'trade': return this.trade();
+      case 'stall': return this.desk.view(c);
+      case 'wares': return this.desk.wares();
       case 'travel': return this.travel(c);
       case 'events': return this.halls(c);
     }
@@ -587,6 +599,13 @@ export class Windows {
   /** Closing the window, or opening another one, calls the trade off. */
   private leaveTrade(to: WinId | null) {
     if (this.current === 'trade' && to !== 'trade' && store.deal) this.hooks.send({ t: 'deal', do: 'close' });
+    if (this.current === 'wares' && to !== 'wares' && store.stall) { store.stall = null; this.hooks.send({ t: 'look', id: 0 }); }
+  }
+  /** A stall came into view, changed, or closed. */
+  private stallChanged() {
+    if (store.stall && this.current !== 'wares') return this.open('wares');
+    if (!store.stall && this.current === 'wares') return this.close();
+    if (this.current === 'stall' || this.current === 'wares') this.render();
   }
   private dealChanged() {
     const d = store.deal, was = this.lastDeal;
@@ -1146,13 +1165,13 @@ export class Windows {
   private menu() {
     const u = store.user!;
     const keys = isTouch
-      ? [['Left thumb', 'Drag to walk'], ['Tap', 'Walk, attack, pick up, talk'], ['Swords', 'Auto-Hunt on or off'], ['Chest', 'Pick up nearby loot'], ['Tap a player', 'Trade, duel, invite or mute']]
-      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['V or I', 'Bag'], ['C', 'Hero'], ['B', 'Astral shop'], ['Enter', 'Chat'], ['P', 'Party'], ['G', 'Guild'], ['Click a player', 'Trade, duel, invite or mute'], ['Ctrl click', 'Attack another hero'], ['M', 'Map of the whole area'], ['T', 'Travel to another land'], ['Esc', 'Close a window, or open this menu']];
+      ? [['Left thumb', 'Drag to walk'], ['Tap', 'Walk, attack, pick up, talk'], ['Swords', 'Auto-Hunt on or off'], ['Chest', 'Pick up nearby loot'], ['Tap a player', 'Trade, duel, invite or mute'], ['Tap a stall', 'See what they sell']]
+      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['V or I', 'Bag'], ['C', 'Hero'], ['B', 'Astral shop'], ['Enter', 'Chat'], ['P', 'Party'], ['G', 'Guild'], ['S', 'Your stall'], ['Click a player', 'Trade, duel, invite or mute'], ['Ctrl click', 'Attack another hero'], ['M', 'Map of the whole area'], ['T', 'Travel to another land'], ['Esc', 'Close a window, or open this menu']];
     return [
       h('div', { class: 'who' }, h('strong', null, u.guest ? 'Guest' : u.email), u.guest && h('span', { class: 'dim' }, 'Progress lives in this browser until you create an account.')),
       u.guest ? this.button('Create account', () => this.open('account'), { gold: true, cls: 'wide' }) : '',
       ...(isEvent(store.zone) ? [this.button('Leave for Haven Citadel', () => { this.hooks.send({ t: 'portal', to: 'haven' }); this.close(); }, { cls: 'wide', k: 'leave' })]
-        : [this.button('Travel', () => this.open('travel'), { cls: 'wide' }), this.button('Events', () => this.open('events'), { cls: 'wide' })]),
+        : [this.button('Travel', () => this.open('travel'), { cls: 'wide' }), this.button('Events', () => this.open('events'), { cls: 'wide' }), ...(store.zone === 'haven' ? [this.button('Your stall', () => this.open('stall'), { cls: 'wide' })] : [])]),
       this.button(audio.muted ? 'Turn sound on' : 'Turn sound off', () => { audio.toggle(); this.render(); }, { cls: 'wide', k: 'sound' }),
       this.button(music.on ? 'Turn music off' : 'Turn music on', () => { music.toggle(); this.render(); }, { cls: 'wide', k: 'music', off: audio.muted }),
       this.button('Change character', () => this.hooks.characterSelect(), { cls: 'wide' }),

@@ -30,6 +30,8 @@ export class Overlay {
   /** The hero's own guild, and the one it is at war with. */
   guild = '';
   enemy = '';
+  /** Whoever the player does not want to hear from has no words on their sign either. */
+  muted: Set<string> | null = null;
   /** Everyone who would be hurt by the hero's blows. */
   odds = new Set<number>();
   private words = new Map<number, { pic: HTMLCanvasElement; from: number; until: number; at?: { x: number; z: number } }>();
@@ -86,6 +88,47 @@ export class Overlay {
     x.imageSmoothingEnabled = pic.width > s;
     x.drawImage(pic, 0, (c.height - s) / 2, s, s);
     x.drawImage(t, s, (c.height - t.height) / 2);
+    this.cache.set(key, c);
+    return c;
+  }
+  /** The painted sign over a stall. */
+  private board(words: string) {
+    const key = `!${words}`;
+    let c = this.cache.get(key);
+    if (c) return c;
+    if (this.cache.size > 400) this.cache.clear();
+    c = document.createElement('canvas');
+    const x = c.getContext('2d')!, k = this.dpr, px = 13 * k;
+    x.font = `bold ${px}px ${FONT}`;
+    const w = (c.width = Math.ceil(x.measureText(words).width + 26 * k)), h = (c.height = Math.ceil(25 * k)), r = 2 * k;
+    // Two short chains, a plank with worn corners, a brass edge and a nail at either end.
+    x.strokeStyle = '#8a7a54';
+    x.lineWidth = 1.5 * k;
+    x.setLineDash([2 * k, 1.2 * k]);
+    for (const s of [0.2, 0.8]) { x.beginPath(); x.moveTo(w * s, 0); x.lineTo(w * s, 5 * k); x.stroke(); }
+    x.setLineDash([]);
+    const g = x.createLinearGradient(0, 4 * k, 0, h);
+    g.addColorStop(0, '#6b4527'); g.addColorStop(0.5, '#55341c'); g.addColorStop(1, '#3a2212');
+    x.fillStyle = g;
+    x.beginPath(); x.roundRect(k, 4 * k, w - 2 * k, h - 5 * k, r); x.fill();
+    x.globalAlpha = 0.22;
+    x.fillStyle = '#1c0e06';
+    for (const y of [9, 14, 19]) x.fillRect(3 * k, y * k, w - 6 * k, 0.8 * k);
+    x.globalAlpha = 1;
+    x.strokeStyle = '#d9a94e';
+    x.lineWidth = 1.4 * k;
+    x.stroke();
+    x.fillStyle = '#f0cf7a';
+    for (const s of [6 * k, w - 6 * k]) { x.beginPath(); x.arc(s, h / 2 + 1.5 * k, 1.3 * k, 0, 7); x.fill(); }
+    x.font = `bold ${px}px ${FONT}`;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.lineJoin = 'round';
+    x.lineWidth = 2.6 * k;
+    x.strokeStyle = 'rgba(24,10,4,.9)';
+    x.strokeText(words, w / 2, h / 2 + 2 * k);
+    x.fillStyle = '#ffe9b4';
+    x.fillText(words, w / 2, h / 2 + 2 * k);
     this.cache.set(key, c);
     return c;
   }
@@ -197,6 +240,14 @@ export class Overlay {
         if (bot) { this.text('Adventurer', '#7d8c7a', 10, head.x, up); up -= 13; }
         else if (r > 0) { this.text(`Ascended ${r}`, '#d9a0ff', 10, head.x, up); up -= 13; }
         if (gd) { this.blit(this.banner(gd[0], gd[1], gd[0] === this.guild ? GUILD_COLOR : gd[0] === this.enemy ? '#ff8a7a' : '#c9bfa8'), head.x, up - 1); up -= 15; }
+        const st = a.hero.st;
+        a.board = undefined;
+        if (st) {
+          const b = this.board(this.muted?.has(a.name) ? 'Stall' : st.n), w = b.width / this.dpr / 2, t = b.height / this.dpr, y = up - t / 2 + 4;
+          this.blit(b, head.x, y);
+          a.board = [head.x - w, y - t / 2, head.x + w, y + t / 2];
+          up -= t + 2;
+        }
         a.words = head.y - up;
         if ((odds || a.hpShown < 99.5) && !(a.flags & F.DEAD)) this.bar(head.x, head.y + 1, 44, a.hpShown, odds ? '#d8402f' : self ? '#5fbf6a' : '#6f9fd0');
         if (self && this.combo) this.pips(head.x, up - 5, this.combo);

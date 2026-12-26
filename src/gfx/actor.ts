@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ASTRAL_BY_SKU, CLASSES, MOBS, type ClassId, type MobDef } from '../../shared/data';
+import { STALL_FACING } from '../../shared/market';
 import { F, type Appearance, type HeroSpawn, type MobSpawn, type Spawn } from '../../shared/protocol';
 import { shieldBubble, sigil, type Particles } from './fx';
 import { GAITS, kf, slither, type Stride } from './gaits';
@@ -7,6 +8,7 @@ import { heroGeometry } from './models';
 import { Steed, isSteed, rearing, sprite } from './mates';
 import { mobGeometry } from './monsters';
 import { relicGeometry } from './relics';
+import { Booth } from './booth';
 import { B, P, Part, Rig, RigBuilder, glowColor, rigMaterial } from './rig';
 import { Clay, tube } from './sculpt';
 import { sharedTime } from './shading';
@@ -56,6 +58,8 @@ export class Actor {
   dying = -1;
   /** Screen-space box for picking and labels, refreshed by the overlay. */
   sx = 0; sy = 0; sr = 0; top = 0; seen = false;
+  /** Where the sign of their stall was drawn. */
+  board?: [left: number, top: number, right: number, bottom: number];
   /** How far above the head its names reach. */
   words = 22;
   hpShown: number;
@@ -84,6 +88,8 @@ export class Actor {
   /** The sword out of the reliquary, slung across the back of whoever carries it. */
   private brand: THREE.Mesh | null = null;
   private bubble: THREE.Mesh | null = null;
+  /** What this hero sells, and the stall they sell it from. */
+  private booth: Booth | null = null;
   private lookKey = '';
   private spark = 0;
   /** Upgrade levels, with the weapon first. */
@@ -118,7 +124,7 @@ export class Actor {
     this.group.add(this.rig.mesh);
     this.group.scale.setScalar(this.scale);
     this.group.position.set(this.x, 0, this.z);
-    if (s.k === 'p') this.dress(s.a);
+    if (s.k === 'p') { this.dress(s.a); this.trade(s); }
   }
   get cls(): ClassId | null { return this.hero?.c ?? null; }
   /** A beast that fights for a hero is no foe, whatever it looks like. */
@@ -137,6 +143,7 @@ export class Actor {
     if (s.k === 'p') {
       this.hero = s;
       this.dress(s.a);
+      this.trade(s);
     }
     if (Math.hypot(s.x - this.x, s.z - this.z) > 5) this.place(s.x, s.z);
   }
@@ -179,6 +186,15 @@ export class Actor {
     }
   }
 
+  /** Puts a stall up around the hero, keeps its counter in step with their goods, or takes it down. */
+  private trade(s: HeroSpawn) {
+    if (!s.st) { this.booth?.dispose(); this.booth = null; return; }
+    if (this.booth) return this.booth.set(s);
+    this.booth = new Booth(s);
+    this.facing = this.group.rotation.y = STALL_FACING;
+    this.group.add(this.booth.group);
+  }
+
   target(x: number, z: number) {
     this.fx = this.x; this.fz = this.z;
     this.tx = x; this.tz = z;
@@ -218,6 +234,7 @@ export class Actor {
     const vx = driven ? this.x - g.position.x : this.x - ox, vz = driven ? this.z - g.position.z : this.z - oz;
     const moving = !this.dead && (driven ? Math.hypot(vx, vz) > dt * 0.8 : (this.flags & F.MOVING) !== 0);
     if (moving && Math.hypot(vx, vz) > 0.004) this.facing = Math.atan2(vx, vz);
+    if (this.booth) { this.facing = STALL_FACING; this.booth.update(dt); }
     if (this.plunge < 0) this.lift += ((this.dead || !this.wyrm ? 0 : this.flags & F.ALOFT ? LIFT : LOW_DOWN) - this.lift) * Math.min(1, dt * 2.6);
     if (this.plunge >= 0) { this.plunge += dt; this.lift = -Math.min(40, 9 * Math.max(0, this.plunge - 0.12) ** 2); }
     g.position.set(this.x, this.lift, this.z);
@@ -521,6 +538,7 @@ export class Actor {
   }
 
   dispose() {
+    this.booth?.dispose();
     this.group.removeFromParent();
     this.pet?.removeFromParent();
     this.sprite?.removeFromParent();

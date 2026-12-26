@@ -1,11 +1,11 @@
-import type { CharacterView, DealView, DuelView, EventView, GuildView, Me, PartyView, ServerConfig, Session, UserView } from '../shared/protocol';
+import type { CharacterView, DealView, DuelView, EventView, GuildView, Me, OwnStall, PartyView, ServerConfig, Session, StallView, UserView } from '../shared/protocol';
 import { EQUIP_SLOTS, ITEMS } from '../shared/data';
 import { readOpts } from '../shared/options';
 import { knows, readBar, type BuffId } from '../shared/skills';
 import { isGrown } from '../shared/trials';
 import type { ZoneId } from '../shared/world';
 
-type Topic = 'me' | 'character' | 'user' | 'event' | 'zone' | 'cooldown' | 'party' | 'deal' | 'people' | 'buffs' | 'guild' | 'duel';
+type Topic = 'me' | 'character' | 'user' | 'event' | 'zone' | 'cooldown' | 'party' | 'deal' | 'people' | 'buffs' | 'guild' | 'duel' | 'stall';
 
 const WEAPON = EQUIP_SLOTS.indexOf('weapon');
 
@@ -37,6 +37,9 @@ class Store {
   odds = new Set<number>();
   /** The trade that is open, as the server last described it. */
   deal: DealView | null = null;
+  /** The stall in front of this hero, and the one they keep themselves. */
+  stall: StallView | null = null;
+  own: OwnStall | null = null;
   /** Players this browser does not want to hear from. */
   muted = new Set<string>(remembered());
   /** Client timestamps at which each skill that is cooling down is ready again. */

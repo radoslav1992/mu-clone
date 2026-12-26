@@ -273,7 +273,7 @@ export class Hud {
   setPrompt(i: Interactable | null) {
     this.prompt.replaceChildren();
     if (!i) return;
-    const label = i.kind === 'npc' ? `Talk to ${i.npc.name}` : i.portal.land ? i.portal.name : `Enter ${ZONES[i.portal.to].name}`;
+    const label = i.kind === 'own' ? 'Your stall is open' : i.kind === 'stall' ? `See what ${i.keeper.name} sells` : i.kind === 'npc' ? `Talk to ${i.npc.name}` : i.portal.land ? i.portal.name : `Enter ${ZONES[i.portal.to].name}`;
     this.prompt.append(press(h('button', { class: 'btn gold' }, label), () => this.game.interact(i)));
   }
 

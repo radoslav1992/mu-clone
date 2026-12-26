@@ -23,6 +23,7 @@ import { raidTiming, timetable, type Env } from './env';
 import { isAssertFailure, isUniqueFailure, secureRandom } from './http';
 import { Keep } from './keep';
 import { command, dismiss } from './lords';
+import { Market } from './market';
 import { Muster } from './muster';
 import type { Guild } from './guild';
 import type { Party } from './party';
@@ -95,6 +96,16 @@ export class ZoneRoom extends DurableObject<Env> {
     rouse: () => { if (this.players().length) this.start(); },
     show: (h) => { if (this.heroes.has(h.id)) this.added.push(h); },
     later: (ms, run) => this.wait(ms, run),
+  });
+
+  private market = new Market({
+    env: this.env, heroes: this.heroes, store: this.ctx.storage.kv,
+    zone: () => this.zone,
+    wait: (work) => this.ctx.waitUntil(work),
+    flush: (h) => this.flush(h),
+    refresh: (h) => this.refresh(h),
+    show: (h) => { if (this.heroes.has(h.id)) this.added.push(h); },
+    rouse: () => { if (this.players().length) this.start(); },
   });
 
   private arts = new Arts({
@@ -260,6 +271,7 @@ export class ZoneRoom extends DurableObject<Env> {
       h.nextFlush = now + FLUSH_MS;
       h.saved = h.signature();
       h.guildId = c.guild_id;
+      this.market.back(h, c.zone === this.name, now);
       this.rivalry.spare(h, now);
       this.heroes.set(h.id, h);
       this.added.push(h);
@@ -276,6 +288,7 @@ export class ZoneRoom extends DurableObject<Env> {
     this.welcome(h);
     this.social.enter(h);
     this.social.report(h);
+    this.market.greet(h);
   }
 
   private welcome(h: Hero) {
@@ -303,6 +316,7 @@ export class ZoneRoom extends DurableObject<Env> {
 
   /** Saves a departing player, who may be on the way to another room. A quick reconnect waits for this so it cannot read stale rows. */
   private depart(h: Hero, to?: string) {
+    this.market.left(h, !!to, Date.now());
     this.drop(h);
     const work = (async () => {
       await Promise.all([this.flush(h), this.social.away(h)]);
@@ -406,6 +420,16 @@ export class ZoneRoom extends DurableObject<Env> {
   async guildChanged(g: Guild, news: string) { return this.social.guildChanged(g, news); }
   async guildSay(id: string, name: string, text: string) { this.social.guildSay(id, name, text); }
   async warAsked(charId: string, guild: string, name: string) { return this.social.warAsked(charId, guild, name); }
+  /** From a player who opens a stall, or buys from one. Says what is in the way, if anything is. */
+  async openStall(charId: string, name: string, goods: { id: string; p: number }[]) { return this.atMarket(charId, (h) => this.market.open(h, name, goods)); }
+  async buyFromStall(charId: string, from: string, k: number, p: number) { return this.atMarket(charId, (h) => this.market.buy(h, from, k, p)); }
+  private async atMarket(charId: string, work: (h: Hero) => Promise<string | null>) {
+    const h = this.players().find((o) => o.charId === charId);
+    if (!h || h.leaving) return 'You cannot do that right now.';
+    h.lastInput = Date.now();
+    this.start();
+    return work(h);
+  }
   /** Whether a character who belongs in this event may still come back to it. */
   async admits(room: string, charId: string) { this.open(room); return !!this.contest?.admits(charId); }
   /** Keeps a place in this event for a hero who is about to pay with a ticket. Answers with what stands in the way, if anything does. */
@@ -458,6 +482,7 @@ export class ZoneRoom extends DurableObject<Env> {
     h.apply(c, equips.results as unknown as ItemRow[], c.vip_until, false);
     if (h.guildId !== c.guild_id) { h.guildId = c.guild_id; this.social.report(h); }
     this.added.push(h);
+    if (h.stall) await this.market.check(h);
     if (!h.rose) return;
     this.events.push(['rise', h.id, h.rose]);
     h.hp = h.d.maxHp;
@@ -471,7 +496,10 @@ export class ZoneRoom extends DurableObject<Env> {
     if (this.contest?.solo && (m.t === 'ask' || (m.t === 'answer' && m.k !== 'war'))) return h.say('Nobody has a name here.');
     if (this.social.handle(h, m)) return;
     const now = Date.now();
+    if (m.t === 'look') return this.market.look(h, m.id);
+    if (m.t === 'shut') return this.market.close(h);
     if (h.dead && m.t !== 'auto') return;
+    if (h.stall && m.t !== 'pot' && m.t !== 'hb') { if (m.t !== 'mv' && m.t !== 'stop') h.say('Close your stall first.'); return; }
     const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
     switch (m.t) {
       case 'mv':
@@ -522,7 +550,7 @@ export class ZoneRoom extends DurableObject<Env> {
   private portal(h: Hero, to: ZoneId, now: number) {
     const p = this.zone.portals.filter((q) => q.to === to).sort((a, b) => dist(h, a) - dist(h, b))[0];
     if (!p || h.leaving || (!this.contest && dist(h, p) > PORTAL_RADIUS + 1.5)) return;
-    if (p.land) return this.climb(h, p);
+    if (p.land) return this.climb(h, p, now);
     if (to === 'spire') {
       if (standingOf(h.infamy) > 1) return h.say('The Crimson Spire is closed to outlaws.');
       if (!eventWindow(now, timetable(this.env).spire).open) return h.say('The Crimson Spire is sealed. Wait for it to open.');
@@ -537,10 +565,12 @@ export class ZoneRoom extends DurableObject<Env> {
     return false;
   }
   /** Takes a stair to another floor of the same land. */
-  private climb(h: Hero, p: Portal) {
+  private climb(h: Hero, p: Portal, now: number) {
     const need = needs(p.level ?? 1, h.cls);
-    if (h.dead) return;
+    // The stair back is within reach of where one arrives, so a second press must not count.
+    if (h.dead || now < h.stairAt) return;
     if (h.level < need) return h.say(`That floor opens to heroes from level ${need} on.`);
+    h.stairAt = now + 1000;
     h.x = p.land!.x + rnd(-0.8, 0.8);
     h.z = p.land!.z + rnd(-0.8, 0.8);
     resolve(this.zone, h, h.radius);
@@ -624,6 +654,7 @@ export class ZoneRoom extends DurableObject<Env> {
     this.close(ws, 'kicked');
     if (save) this.depart(h);
     else {
+      this.market.left(h, true, Date.now());
       this.drop(h);
       this.balanceBots();
       if (!this.players().length) this.empty();
@@ -1089,6 +1120,7 @@ export class ZoneRoom extends DurableObject<Env> {
     if (now > this.slowAt) {
       this.slowAt = now + 1000;
       this.balanceBots();
+      this.market.tick();
       const players = this.players();
       if (!this.contest && !this.zone.safe) for (const p of players) if (!p.dead) this.rivalry.penance(p, 1);
       if (this.zone.wings) for (const p of players) if (!flies(Object.values(p.gear)) && !p.leaving) this.travel(p, this.zone.portals[0].to, `Nothing holds you up in ${this.zone.name} without wings.`);

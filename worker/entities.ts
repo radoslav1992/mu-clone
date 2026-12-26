@@ -12,6 +12,7 @@ import { isGrown } from '../shared/trials';
 import type { Vec } from '../shared/world';
 import { appearance, bagRows, type CharacterRow } from './characters';
 import type { Guild } from './guild';
+import { onShow, type Stall } from './market';
 import type { Party } from './party';
 import type { Duel } from './rivalry';
 import type { Deal } from './social';
@@ -163,6 +164,8 @@ export class Hero extends Body {
   wrathUntil = 0;
   /** Has only just arrived or got up, and is left alone until then. */
   graceUntil = 0;
+  /** When the stairs of a tower work again for this hero. */
+  stairAt = 0;
   /** The last fight in the pit still counts until then, inside it or not. */
   pitUntil = 0;
   /** Fights won in the pit without a loss. */
@@ -170,6 +173,9 @@ export class Hero extends Body {
   /** Heroes who have traded blows with this one lately, and until when that makes them enemies. */
   quarrels = new Map<number, number>();
   duel: Duel | null = null;
+  /** The stall this hero keeps, and the keeper of the one they are looking at. See market.ts. */
+  stall: Stall | null = null;
+  looking: Hero | null = null;
   /** The enemies this hero's own screen knows of. */
   private foes = '';
   /** Settles once the party hall has said whether this hero belongs to a party. */
@@ -280,9 +286,15 @@ export class Hero extends Body {
     if (this.masked) return { k: 'p', id: this.id, n: MASKED, c: this.cls, l: 0, r: 0, a: { ...TABARD, ...(this.look.wc ? { wc: this.look.wc } : {}) }, ...at };
     const s = standingOf(this.infamy);
     return {
-      k: 'p', id: this.id, n: this.name, c: this.cls, l: this.level, r: this.resets, a: this.look, ...at, ...(this.bot ? { bot: 1 as const } : {}),
+      k: 'p', id: this.id, n: this.name, c: this.cls, l: this.level, r: this.resets, a: this.stall ? this.afoot() : this.look, ...at, ...(this.bot ? { bot: 1 as const } : {}),
       ...(s ? { s } : {}), ...(this.guild ? { gd: [this.guild.name, this.guild.crest] as [string, string] } : {}),
+      ...(this.stall ? { st: { n: this.stall.name, g: onShow(this.stall) } } : {}),
     };
+  }
+  /** Nobody serves customers from the saddle. */
+  private afoot(): Appearance {
+    const { mate, ...look } = this.look;
+    return mate && !this.mate?.pace ? this.look : look;
   }
 
   me(now: number): Me {

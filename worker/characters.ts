@@ -232,7 +232,8 @@ export async function moveItem(env: Env, c: CharacterRow, body: Record<string, u
     batch.push(place(item.id, to, m.slot));
   }
   await runInventory(db, batch);
-  if (to === 'equip' || item.location === 'equip') await syncAfter(env, c);
+  // The room has to know when a piece leaves the bag, because it may lie on the hero's stall.
+  if (to !== item.location || m.merge || to === 'equip') await syncAfter(env, c);
 }
 
 /** Stacks jewels and packs the bag or vault from the top. */
