@@ -1,7 +1,12 @@
 import type { CharacterView, DealView, Me, PartyView, ServerConfig, Session, SpireView, UserView } from '../shared/protocol';
+import { EQUIP_SLOTS } from '../shared/data';
+import { readOpts } from '../shared/options';
+import { knows, readBar, type BuffId } from '../shared/skills';
 import type { ZoneId } from '../shared/world';
 
-type Topic = 'me' | 'character' | 'user' | 'spire' | 'zone' | 'cooldown' | 'party' | 'deal' | 'people';
+type Topic = 'me' | 'character' | 'user' | 'spire' | 'zone' | 'cooldown' | 'party' | 'deal' | 'people' | 'buffs';
+
+const WEAPON = EQUIP_SLOTS.indexOf('weapon');
 
 function remembered(): string[] {
   try {
@@ -23,9 +28,10 @@ class Store {
   deal: DealView | null = null;
   /** Players this browser does not want to hear from. */
   muted = new Set<string>(remembered());
-  /** Client timestamps at which each skill is ready, and when its cooldown began. */
-  ready = [0, 0, 0];
-  castAt = [0, 0, 0];
+  /** Client timestamps at which each skill that is cooling down is ready again. */
+  ready: Record<string, number> = {};
+  /** Songs, shouts and shields at work on the hero, with the time each ends. */
+  buffs: { id: BuffId; until: number }[] = [];
   /** Server clock minus local clock. */
   skew = 0;
   private subs = new Map<Topic, Set<() => void>>();
@@ -40,6 +46,11 @@ class Store {
     try { localStorage.setItem('muted', JSON.stringify([...this.muted].slice(-200))); } catch { /* Kept for this visit only. */ }
     this.emit('people');
   }
+  /** The skills on the bar, five places long, with '' for an empty one. */
+  get bar() { const c = this.character; return c ? readBar(c.bar, c.class) : []; }
+  /** Whether the weapon in hand carries a skill. */
+  get armed() { return readOpts(this.character?.items.find((i) => i.location === 'equip' && i.slot === WEAPON)?.opts).skill; }
+  can(id: string) { const c = this.character; return !!c && knows(c.class, c.skills, this.armed, id); }
   serverNow() { return Date.now() + this.skew; }
 
   setSession(s: Session | (Omit<Session, 'user'> & { user: null })) {

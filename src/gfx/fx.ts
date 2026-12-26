@@ -104,11 +104,12 @@ function sector(inner: number, outer: number, angle: number, seg = 28) {
 }
 
 const VERT = 'varying vec2 vUv; varying float vFace; void main() { vUv = uv; vFace = abs(normalize(normalMatrix * normal).z); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
-const shader = (frag: string) => () => new THREE.ShaderMaterial({
+/** `solid` things cover what is behind them, with the alpha the shader writes. Everything else only adds light. */
+const shader = (frag: string, solid = false) => () => new THREE.ShaderMaterial({
   uniforms: { k: { value: 0 }, c: { value: new THREE.Color() }, uTime: sharedTime, uNoise: world.uNoise, map: { value: tex.rune() } },
   vertexShader: VERT,
   fragmentShader: `varying vec2 vUv; varying float vFace; uniform float k, uTime; uniform vec3 c; uniform sampler2D map, uNoise;\nvoid main() { ${frag}\n#include <colorspace_fragment>\n}`,
-  ...additive,
+  ...additive, ...(solid ? { blending: THREE.NormalBlending, side: THREE.FrontSide, depthWrite: true } : {}),
 });
 
 const flat = (s: number) => new THREE.PlaneGeometry(s, s).rotateX(-Math.PI / 2);
@@ -166,11 +167,89 @@ const KINDS = {
       float cool = (1.0 - k) * (1.0 - k);
       gl_FragColor = vec4((mix(c, vec3(1.0, 0.7, 0.3), cool * 0.4) * line * (0.3 + cool) * 1.5 + c * smoothstep(0.7, 0.0, r) * 0.25) * reach * cool, 1.0);`),
   },
+  /** A thin band for anything that opens like a hoop. */
+  ring: {
+    geo: () => sector(0.86, 1, 6.283, 64),
+    mat: shader(`float n = texture2D(uNoise, vec2(vUv.x * 3.0 + k * 0.7, vUv.y * 0.3)).r, band = smoothstep(0.0, 0.7, vUv.y) * (1.0 - smoothstep(0.84, 1.0, vUv.y));
+      gl_FragColor = vec4((c * band * (0.35 + n) + mix(c, vec3(1.0), 0.6) * smoothstep(0.7, 0.86, vUv.y) * (1.0 - smoothstep(0.88, 0.96, vUv.y)) * 1.3) * smoothstep(0.0, 0.1, k) * (1.0 - k) * 1.3, 1.0);`),
+  },
+  /** The edge of a wide cut, thrown outwards as one piece. */
+  arc: {
+    geo: () => sector(0.55, 1, 2.3, 40),
+    mat: shader(`float ends = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x), v = vUv.y / (0.78 + 0.22 * ends), n = texture2D(uNoise, vec2(vUv.x * 1.6, v * 0.5 - k * 0.6)).r;
+      float band = smoothstep(0.1, 0.92, v) * (1.0 - smoothstep(0.93, 1.0, v)), edge = smoothstep(0.8, 0.92, v) * (1.0 - smoothstep(0.93, 1.0, v));
+      gl_FragColor = vec4((c * band * smoothstep(0.25, 0.75, n) * 1.0 + mix(c, vec3(1.0), 0.45) * edge * 1.5) * ends * smoothstep(0.0, 0.08, k) * (1.0 - k * k), 1.0);`),
+  },
+  /** Fire standing on a circle. The noise repeats a whole number of times around it, so there is no seam. */
+  flames: {
+    geo: () => new THREE.CylinderGeometry(1, 1, 1, 56, 1, true).translate(0, 0.5, 0),
+    mat: shader(`float y = vUv.y, n = texture2D(uNoise, vec2(vUv.x * 4.0, y * 0.42 - uTime * 0.75)).r * 0.62 + texture2D(uNoise, vec2(vUv.x * 9.0 + 0.3, y * 0.8 - uTime * 1.4)).b * 0.5;
+      float cut = y * (0.78 + k * 0.5) + 0.16 + k * 0.18, body = smoothstep(cut, cut + 0.24, n), core = smoothstep(cut + 0.14, cut + 0.5, n);
+      gl_FragColor = vec4((c * body * 1.1 + vec3(1.0, 0.78, 0.36) * core * 1.5) * (1.0 - k) * smoothstep(0.0, 0.08, k) * (1.0 - y * 0.5), 1.0);`),
+  },
+  /** One tongue of fire: two crossed sheets. */
+  flame: {
+    geo: () => crossed(),
+    mat: shader(`float x = vUv.x * 2.0 - 1.0, y = vUv.y, sway = (texture2D(uNoise, vec2(y * 0.4 - uTime * 0.8, uTime * 0.13)).r - 0.5) * y * 1.3;
+      float n = texture2D(uNoise, vec2(vUv.x * 0.8, y * 0.7 - uTime * 1.3)).r, w = (1.0 - y) * (0.55 + 0.45 * smoothstep(0.0, 0.18, y)) * smoothstep(1.0, 0.6, k);
+      float d = 1.0 - smoothstep(w * 0.35, w + 0.02, abs(x + sway) + (n - 0.45) * 0.55);
+      gl_FragColor = vec4((c * d * 0.62 + vec3(1.0, 0.62, 0.2) * d * d * d * (1.0 - y) * 0.5) * smoothstep(0.0, 0.12, k), 1.0);`),
+  },
+  /** Black rock with fire showing through the cracks. */
+  fireball: {
+    geo: () => new THREE.IcosahedronGeometry(0.5, 2),
+    mat: shader(`float n = texture2D(uNoise, vUv * vec2(2.0, 1.0)).r, m = texture2D(uNoise, vUv * vec2(5.0, 2.5) + uTime * 0.1).b, seam = smoothstep(0.1, 0.0, abs(n - 0.5)) + smoothstep(0.06, 0.0, abs(m - 0.5)) * 0.6;
+      gl_FragColor = vec4(vec3(0.05, 0.028, 0.02) * (0.6 + vFace) + (c * 1.5 + vec3(0.4, 0.22, 0.02)) * seam + c * pow(1.0 - vFace, 1.6) * 1.3, 1.0);`, true),
+  },
+  /** Crystal: clear where it faces you, bright along its edges. */
+  ice: {
+    geo: () => crystal(),
+    mat: shader(`float rim = 1.0 - vFace, vein = texture2D(uNoise, vec2(vUv.x * 1.4, vUv.y * 0.7)).r;
+      gl_FragColor = vec4(c * (0.16 + 0.34 * vUv.y + smoothstep(0.5, 0.8, vein) * 0.22) + mix(c, vec3(1.0), 0.45) * pow(rim, 2.2) * 0.85, (0.62 + rim * 0.36) * smoothstep(1.0, 0.72, k));`, true),
+  },
+  /** A lost soul: a bright head with a tail that tatters. */
+  wisp: {
+    geo: () => new THREE.LatheGeometry([[0, 0.34], [0.12, 0.31], [0.2, 0.2], [0.22, 0.04], [0.18, -0.2], [0.12, -0.6], [0.06, -1.1], [0.001, -1.6]].map(([x, y]) => new THREE.Vector2(x, y)), 14).rotateX(Math.PI / 2),
+    mat: shader(`float n = texture2D(uNoise, vec2(vUv.x * 2.0, vUv.y * 0.9 - uTime * 1.6)).r, tail = 1.0 - vUv.y;
+      gl_FragColor = vec4((c * smoothstep(0.75 - tail * 0.7, 1.0 - tail * 0.5, n + 0.2) * 0.34 + mix(c, vec3(1.0), 0.35) * pow(tail, 5.0) * vFace * 0.55) * smoothstep(0.0, 0.1, k) * smoothstep(1.0, 0.82, k), 1.0);`),
+  },
+  mist: {
+    geo: () => new THREE.SphereGeometry(1, 28, 12, 0, 6.2832, 0, 1.5708),
+    mat: shader(`float n = texture2D(uNoise, vec2(vUv.x * 2.0 + uTime * 0.05, vUv.y * 0.8 - uTime * 0.09)).r * 0.6 + texture2D(uNoise, vec2(vUv.x * 4.0 - uTime * 0.07, vUv.y * 1.7 + uTime * 0.05)).b * 0.5;
+      gl_FragColor = vec4(c * smoothstep(0.42, 0.92, n) * vFace * vFace * smoothstep(0.0, 0.14, k) * smoothstep(1.0, 0.4, k) * 0.75, 1.0);`),
+  },
+  /** A bowed wall that rolls forward. */
+  wall: {
+    geo: () => new THREE.CylinderGeometry(1, 1, 1, 24, 1, true, -0.95, 1.9).translate(0, 0.5, -0.8),
+    mat: shader(`float x = abs(vUv.x * 2.0 - 1.0), y = vUv.y, n = texture2D(uNoise, vec2(vUv.x * 1.3, y * 0.5 - uTime * 0.9)).r;
+      float top = 0.55 + 0.3 * n - x * x * 0.45, lip = smoothstep(top - 0.22, top, y) * (1.0 - smoothstep(top, top + 0.05, y)), body = (1.0 - smoothstep(top - 0.05, top, y)) * (0.18 + smoothstep(0.35, 0.8, n) * 0.6);
+      gl_FragColor = vec4((c * body * 0.8 + mix(c, vec3(1.0), 0.3) * lip * 0.95) * smoothstep(0.0, 0.08, k) * smoothstep(1.0, 0.55, k) * (1.0 - x * 0.5), 1.0);`),
+  },
+  /** A streak from one point to another, brightest where it is going. */
+  lance: {
+    geo: () => new THREE.CylinderGeometry(0.5, 0.18, 1, 12, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2),
+    mat: shader(`float n = texture2D(uNoise, vec2(vUv.x * 2.0, vUv.y * 0.6 - uTime * 2.2)).r;
+      gl_FragColor = vec4((c * smoothstep(0.3, 0.8, n) * 1.2 + mix(c, vec3(1.0), 0.6) * pow(vFace, 3.0) * 1.1) * smoothstep(k * 1.3 - 0.35, k * 1.3 + 0.1, vUv.y) * (1.0 - k) * vFace, 1.0);`),
+  },
   orb: { geo: () => new THREE.SphereGeometry(0.5, 10, 8), mat: shader('gl_FragColor = vec4(mix(c, vec3(1.0), 0.55) * 3.2, 1.0);') },
   arrow: { geo: () => new THREE.CylinderGeometry(0.012, 0.035, 1, 5).rotateX(Math.PI / 2), mat: shader('gl_FragColor = vec4(mix(c, vec3(1.0), 0.5) * 2.4, 1.0);') },
   bolt: { geo: () => boltGeometry(), mat: shader('float e = 1.0 - abs(vUv.x * 2.0 - 1.0); gl_FragColor = vec4((c * pow(e, 2.6) * 1.3 + mix(c, vec3(1.0), 0.7) * smoothstep(0.80, 0.94, e) * 4.0) * (1.0 - k), 1.0);') },
 };
 type Kind = keyof typeof KINDS;
+
+function crossed() {
+  const a = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), b = a.clone().rotateY(Math.PI / 2), g = new THREE.BufferGeometry();
+  for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array([...a.attributes[k].array, ...b.attributes[k].array]), a.attributes[k].itemSize));
+  g.setIndex([...a.index!.array, ...[...b.index!.array].map((i) => i + 4)]);
+  return g;
+}
+/** A shard with a broken point, standing on its foot. */
+function crystal() {
+  const g = new THREE.CylinderGeometry(0.13, 0.2, 0.72, 5, 1).translate(0, 0.36, 0).toNonIndexed(), t = new THREE.ConeGeometry(0.13, 0.28, 5, 1).translate(0, 0.86, 0).toNonIndexed(), out = new THREE.BufferGeometry();
+  for (const k of ['position', 'uv']) out.setAttribute(k, new THREE.BufferAttribute(new Float32Array([...g.attributes[k].array, ...t.attributes[k].array]), g.attributes[k].itemSize));
+  out.computeVertexNormals();
+  return out;
+}
 
 const BOLT_SEG = 12;
 function boltGeometry() {
@@ -286,6 +365,95 @@ export class Fx {
     const m = this.spawn('beam', color, dur).mesh;
     m.position.set(x, 0, z);
     m.scale.set(r, h, r);
+  }
+  /** A hoop that opens from one radius to another while it moves from one height to another. */
+  ring(x: number, z: number, r0: number, r1: number, y0: number, y1: number, color: THREE.ColorRepresentation, dur: number) {
+    const it = this.spawn('ring', color, dur);
+    it.tick = (k, m) => { const e = 1 - (1 - k) * (1 - k), r = r0 + (r1 - r0) * e; m.position.set(x, y0 + (y1 - y0) * e, z); m.scale.set(r, 1, r); };
+    it.tick(0, it.mesh);
+  }
+  /** The same hoop, standing upright around something that flies through it. */
+  halo(x: number, y: number, z: number, facing: number, r: number, color: THREE.ColorRepresentation, dur: number) {
+    const it = this.spawn('ring', color, dur);
+    it.mesh.position.set(x, y, z);
+    it.mesh.rotation.set(Math.PI / 2, facing, 0, 'YXZ');
+    it.tick = (k, m) => m.scale.setScalar(r * (0.4 + k * 0.8));
+    it.tick(0, it.mesh);
+  }
+  arc(x: number, z: number, facing: number, r0: number, r1: number, color: THREE.ColorRepresentation, dur: number, y = 0.95) {
+    const it = this.spawn('arc', color, dur);
+    it.mesh.position.set(x, y, z);
+    it.mesh.rotation.set(0.06, facing, 0, 'YXZ');
+    it.tick = (k, m) => m.scale.setScalar(r0 + (r1 - r0) * (1 - (1 - k) ** 2));
+    it.tick(0, it.mesh);
+  }
+  flames(x: number, z: number, r0: number, r1: number, h: number, color: THREE.ColorRepresentation, dur: number) {
+    const it = this.spawn('flames', color, dur);
+    it.mesh.position.set(x, 0, z);
+    it.tick = (k, m) => { const e = 1 - (1 - k) ** 3, r = r0 + (r1 - r0) * e; m.scale.set(r, h * (0.5 + 0.5 * Math.sin(Math.min(1, k * 1.4) * Math.PI)), r); };
+    it.tick(0, it.mesh);
+  }
+  flame(x: number, z: number, h: number, color: THREE.ColorRepresentation, dur: number, y = 0) {
+    const m = this.spawn('flame', color, dur).mesh;
+    m.position.set(x, y, z);
+    m.rotation.y = Math.random() * 3;
+    m.scale.set(h * 0.8, h * 1.4, h * 0.8);
+  }
+  /** Crystal or burning stone that bursts out of the ground. `away` leans it from the middle of the blast. */
+  spike(x: number, z: number, h: number, color: THREE.ColorRepresentation, dur: number, away?: number) {
+    const it = this.spawn('ice', color, dur), lean = away === undefined ? (Math.random() - 0.5) * 0.5 : 0.45;
+    it.mesh.position.set(x, -0.05, z);
+    it.mesh.rotation.set(0, away === undefined ? Math.random() * 6 : -away, -lean, 'YXZ');
+    it.tick = (k, m) => m.scale.set(h * 1.1, h * 1.3 * Math.min(1, k * 9) * (1 - Math.max(0, k - 0.75) * 2), h * 1.1);
+    it.tick(0, it.mesh);
+  }
+  mist(x: number, z: number, r: number, h: number, color: THREE.ColorRepresentation, dur: number) {
+    const it = this.spawn('mist', color, dur), turn = Math.random() * 6;
+    it.mesh.position.set(x, 0, z);
+    it.tick = (k, m) => { const e = 0.55 + 0.45 * (1 - (1 - k) ** 3); m.scale.set(r * e, h * e, r * e); m.rotation.y = turn + k * 0.5; };
+    it.tick(0, it.mesh);
+  }
+  wall(x0: number, z0: number, x1: number, z1: number, w: number, h: number, color: THREE.ColorRepresentation, dur: number) {
+    const it = this.spawn('wall', color, dur);
+    it.mesh.rotation.y = Math.atan2(x1 - x0, z1 - z0);
+    it.tick = (k, m) => { const e = 1 - (1 - k) ** 1.6, s = w * (0.7 + e * 0.6); m.position.set(x0 + (x1 - x0) * e, 0, z0 + (z1 - z0) * e); m.scale.set(s, h, s); };
+    it.tick(0, it.mesh);
+  }
+  lance(x0: number, y: number, z0: number, x1: number, z1: number, w: number, color: THREE.ColorRepresentation, dur: number) {
+    const m = this.spawn('lance', color, dur).mesh;
+    m.position.set(x0, y, z0);
+    m.rotation.y = Math.atan2(x1 - x0, z1 - z0);
+    m.scale.set(w, w, Math.hypot(x1 - x0, z1 - z0));
+  }
+  /** A blade's path drawn upwards, for an uppercut. */
+  crescent(x: number, z: number, facing: number, color: THREE.ColorRepresentation, scale: number) {
+    const m = this.spawn('slash', color, 0.36).mesh;
+    m.position.set(x - Math.sin(facing) * scale, 1.1, z - Math.cos(facing) * scale);
+    m.rotation.set(0, facing, Math.PI / 2, 'YXZ');
+    m.scale.setScalar(scale);
+  }
+  /** Something that comes down out of the sky. */
+  fall(kind: 'fireball' | 'ice' | 'arrow', x0: number, y0: number, z0: number, x1: number, z1: number, size: number, color: THREE.ColorRepresentation, dur: number, trail?: (p: THREE.Vector3) => void, land?: () => void) {
+    const it = this.spawn(kind, color, dur), a = new THREE.Vector3(x0, y0, z0), b = new THREE.Vector3(x1, 0.1, z1);
+    it.mesh.position.copy(a);
+    it.mesh.lookAt(b);
+    // A shard is modelled standing up, so it is turned to fall point first.
+    if (kind === 'ice') it.mesh.rotateX(Math.PI / 2);
+    it.mesh.scale.setScalar(size);
+    it.tick = (k, m) => { m.position.lerpVectors(a, b, k * k * 0.35 + k * 0.65); if (kind === 'fireball') m.rotation.x += 0.2; trail?.(m.position); };
+    it.done = land;
+  }
+  /** Follows any path, facing the way it goes. */
+  wisp(path: (k: number, out: THREE.Vector3) => void, color: THREE.ColorRepresentation, size: number, dur: number) {
+    const it = this.spawn('wisp', color, dur), next = new THREE.Vector3(), c = new THREE.Color(color);
+    it.mesh.scale.setScalar(size);
+    it.tick = (k, m) => {
+      path(k, m.position);
+      path(k + 0.02, next);
+      m.lookAt(next);
+      if (Math.random() < 0.6) this.particles.emit({ x: m.position.x, y: m.position.y, z: m.position.z, vy: 0.3, life: 0.5, size: 0.24 * size, color: c });
+    };
+    it.tick(0, it.mesh);
   }
   bolt(from: THREE.Vector3, to: THREE.Vector3, color: THREE.ColorRepresentation, width = 0.34) {
     const it = this.spawn('bolt', color, 0.34);
@@ -405,7 +573,7 @@ export function dropMesh(kind: 'gold' | 'jewel' | 'gear', color: string, id = ''
     // The piece itself, dropped where its owner fell.
     const wings = id.startsWith('wings'), m = new THREE.Mesh(relicGeometry(wings ? 'armor_4' : id), cached(rare ? 'rare' : 'gear', () => { const r = rigMaterial(); if (rare) r.u.uRare.value.fill(1); return r.mat; }));
     m.castShadow = true;
-    const weapon = id.startsWith('weapon'), helm = id.startsWith('helmet'), small = /^(ring|pendant)/.test(id), off = id.startsWith('offhand');
+    const weapon = id.startsWith('weapon'), helm = id.startsWith('helmet'), small = /^(ring|pendant|orb)/.test(id), off = id.startsWith('offhand');
     m.scale.setScalar(weapon ? 1.25 : small ? 0.34 : helm || /^(gloves|boots)/.test(id) ? 0.62 : 0.95);
     if (weapon) m.rotation.set(0, Math.random() * 6, id.includes('ranger') ? 0 : Math.PI / 2 - 0.08, 'YXZ'); else m.rotation.set(helm ? 0.35 : -Math.PI / 2 + 0.25, Math.random() * 6, helm ? 0.4 : 0, 'YXZ');
     if (weapon && id.includes('ranger')) m.rotation.x = Math.PI / 2;

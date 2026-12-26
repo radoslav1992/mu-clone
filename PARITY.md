@@ -10,8 +10,8 @@ Done means built, tested and in `NOTES.md`. The slices are worked through in ord
 | --- | --- | --- | --- |
 | World and play | Town, fields, snow country, auto-play, minimap, music, jewels, +11, wings, vault, shop, drops on the ground, chat, party, trade | All of it, in Haven, the Ashen Plains and Rimewold | Done |
 | Gear | Five-piece sets, shields, rings, pendants, luck, additional options, excellent items, Jewel of Life | Eleven places, set bonus, off-hands for each class, luck, bonus levels, exalted options, Vital Jewel | Done |
-| Skills | About ten skills per class, learned from orbs and scrolls, weapon skills, knight combos, summons | Three fixed skills per class | Next |
-| Growth | Level 400, a second class by quest, Magic Gladiator from level 220 | Level 100 and ascension | To do |
+| Skills | About ten skills per class, learned from orbs and scrolls, weapon skills, knight combos, summons | Ten per class: three from birth, six from orbs or scrolls, one from the weapon. A bar of five places, knight combo, songs, poison, blink and a called beast | Done |
+| Growth | Level 400, a second class by quest, Magic Gladiator from level 220 | Level 100 and ascension | Next |
 | Lands | Dungeon, Noria, Lost Tower, Atlans, Tarkan, Icarus | None of these | To do |
 | Monsters | About sixty kinds, golden invasions, the Red Dragon, Kundun's helpers | Fifteen kinds, three lords | To do |
 | Chaos machine | Chaos weapons, second wings, tickets, pets, fruits | Two wing recipes at the forge | To do |
@@ -36,5 +36,5 @@ Every slice brings its own look. These stand on their own:
 - [x] Separate armour, gloves, trousers, boots, helmet and off-hand on every hero
 - [x] A shifting sheen on exalted pieces
 - [ ] A look of its own for each new land, with weather
-- [ ] Effects for every new skill
+- [x] Effects for every new skill
 - [ ] Mounts that carry their rider

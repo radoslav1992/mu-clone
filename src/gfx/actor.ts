@@ -8,8 +8,8 @@ import { Clay, tube } from './sculpt';
 import { Skin } from './surfaces';
 import { Wings } from './wings';
 
-export type ActKind = 'swing' | 'shoot' | 'cast' | 'spin' | 'slam' | 'buff' | 'smash';
-const ACT_MS: Record<ActKind, number> = { swing: 520, shoot: 480, cast: 560, spin: 560, slam: 700, buff: 700, smash: 850 };
+export type ActKind = 'swing' | 'shoot' | 'cast' | 'spin' | 'slam' | 'buff' | 'smash' | 'thrust' | 'rise';
+const ACT_MS: Record<ActKind, number> = { swing: 520, shoot: 480, cast: 560, spin: 560, slam: 700, buff: 700, smash: 850, thrust: 460, rise: 600 };
 
 /** The colour a lord fights in: embers, blood or frost. */
 export const bossColor = (m: MobDef) => (m.model === 'queen' ? '#6fd4ff' : m.skin ? '#ff2a3a' : '#ff7a1e');
@@ -57,6 +57,8 @@ export class Actor {
   private flash = 0;
   private wings: Wings | null = null;
   private aura: THREE.Mesh | null = null;
+  /** The hero a beast belongs to. */
+  master = 0;
   private pet: THREE.Group | null = null;
   private bubble: THREE.Mesh | null = null;
   private lookKey = '';
@@ -79,6 +81,7 @@ export class Actor {
     } else {
       this.hero = null;
       this.mob = MOBS[s.m];
+      this.master = s.o ?? 0;
       this.name = this.mob.name;
       this.scale = this.mob.scale;
       this.rig = new Rig(mobGeometry(this.mob.model, this.mob.skin));
@@ -89,6 +92,8 @@ export class Actor {
     if (s.k === 'p') this.dress(s.a);
   }
   get cls(): ClassId | null { return this.hero?.c ?? null; }
+  /** A beast that fights for a hero is no foe, whatever it looks like. */
+  get foe() { return !!this.mob && !this.master; }
   get dead() { return this.dying >= 0 || (this.flags & F.DEAD) !== 0; }
 
   /** Applies a fresh spawn view: gear, level, and position after a teleport. */
@@ -168,6 +173,8 @@ export class Actor {
     const tint = this.rig.u.uTint.value.setRGB(0, 0, 0);
     if (this.flags & F.SLOW) tint.add(c.set('#2a6cff'));
     if (this.flags & F.STUN) tint.add(c.set('#6a5a10'));
+    if (this.flags & F.POISON) tint.add(c.set('#2f7a10').multiplyScalar(0.75 + Math.sin(now * 5) * 0.25));
+    if (this.flags & F.BROKEN) tint.add(c.set('#5a1010'));
     if (this.flags & F.RAGE) tint.add(c.set('#a01808').multiplyScalar(0.8 + Math.sin(now * 9) * 0.3));
 
     if (this.dead) {
@@ -265,6 +272,25 @@ export class Actor {
           fLx = kf(k, [[0, fLx], [0.35, -0.5], [0.55, -0.1], [1, fLx]]);
           lean += kf(k, [[0, 0], [0.35, -0.16], [0.55, 0.2], [1, 0]]);
           break;
+        case 'thrust':
+          // Draws the arm back to the hip, then puts the whole body behind the point.
+          aRx = kf(k, [[0, aRx], [0.3, 0.75], [0.48, -1.5], [0.72, -1.5], [1, aRx]]);
+          fRx = kf(k, [[0, fRx], [0.3, -1.9], [0.48, -0.04], [0.72, -0.04], [1, fRx]]);
+          mainX = kf(k, [[0, 0], [0.3, 1.15], [0.48, 1.5], [0.72, 1.5], [1, 0]]);
+          twist = kf(k, [[0, 0], [0.3, -0.8], [0.48, 0.55], [0.72, 0.5], [1, 0]]);
+          lean += kf(k, [[0, 0], [0.3, 0.05], [0.48, 0.42], [0.72, 0.38], [1, 0]]);
+          aLx = kf(k, [[0, aLx], [0.3, -1.1], [0.48, 0.7], [1, aLx]]);
+          hipY -= kf(k, [[0, 0], [0.48, 0.14], [0.72, 0.12], [1, 0]]);
+          break;
+        case 'rise':
+          // From a crouch, up through the target and off the ground.
+          aRx = kf(k, [[0, aRx], [0.25, 0.5], [0.5, -2.9], [0.7, -2.9], [1, aRx]]);
+          fRx = kf(k, [[0, fRx], [0.25, -0.3], [0.5, -0.1], [1, fRx]]);
+          mainX = kf(k, [[0, 0], [0.25, 0.9], [0.5, 0.3], [1, 0]]);
+          twist = kf(k, [[0, 0], [0.25, -0.5], [0.5, 0.35], [1, 0]]);
+          lean += kf(k, [[0, 0], [0.25, 0.4], [0.5, -0.22], [1, 0]]);
+          hipY += kf(k, [[0, 0], [0.25, -0.24], [0.52, 0.55], [0.8, 0], [1, 0]]);
+          break;
         case 'buff':
           aRx = kf(k, [[0, aRx], [0.35, -2.5], [0.7, -2.5], [1, aRx]]);
           aLx = kf(k, [[0, aLx], [0.35, -2.5], [0.7, -2.5], [1, aLx]]);
@@ -330,6 +356,12 @@ export class Actor {
         p.emit({ x: this.x + Math.cos(o) * 0.6, y: 0.2, z: this.z + Math.sin(o) * 0.6, vy: 1.8, life: 0.8, size: 0.16, color: c.set('#4dff9a') });
       }
       if (this.flags & F.RAGE && Math.random() < 0.6) p.emit({ x: this.x + (Math.random() - 0.5) * 0.7, y: 0.4 + Math.random(), z: this.z + (Math.random() - 0.5) * 0.7, vy: 1.6, life: 0.5, size: 0.26, color: c.set('#ff3a18') });
+      if (this.flags & F.POISON && Math.random() < 0.5) p.emit({ x: this.x + (Math.random() - 0.5) * 0.7, y: 0.5 + Math.random() * this.scale, z: this.z + (Math.random() - 0.5) * 0.7, vy: 0.9, life: 0.7, size: 0.15, color: c.set('#9be04a') });
+      // Songs that still ring: a few motes in their colour.
+      for (const [bit, hue] of [[F.VIGOR, '#ffb84a'], [F.WARD, '#6ab0ff'], [F.MIGHT, '#ff7a4a']] as const) if (this.flags & bit && Math.random() < 0.1) {
+        const o = Math.random() * 6.28;
+        p.emit({ x: this.x + Math.cos(o) * 0.62, y: 0.15, z: this.z + Math.sin(o) * 0.62, vy: 1.1, life: 1.1, size: 0.13, color: c.set(hue) });
+      }
       if (this.mob?.boss) p.emit({ x: this.x + (Math.random() - 0.5) * 2, y: Math.random() * 4, z: this.z + (Math.random() - 0.5) * 2, vy: 1.4, life: 0.9, size: 0.2, color: c.set(bossColor(this.mob)) });
     }
   }

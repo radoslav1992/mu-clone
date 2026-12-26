@@ -1,11 +1,12 @@
 import {
   ASCEND_BONUS_POINTS, ASTRAL_SHOP, BAG_COLS, BAG_MAX_ROWS, BUNDLES, CHARM_FROM, CLASSES, ENRICH, EQUIP_SLOTS, ITEMS, MAX_LEVEL, MAX_UPGRADE, RECIPES, UPGRADES,
-  SET_NAMES, SET_SLOTS, VAULT_ROWS, canTemper, goldShop, isJewel, sellPrice, type AstralItem, type EquipSlot, type ItemRow, type JewelId, type StatId, type Stats,
+  SET_NAMES, SET_SLOTS, VAULT_ROWS, canTemper, goldShop, isJewel, isSold, sellPrice, type AstralItem, type EquipSlot, type ItemBase, type ItemRow, type JewelId, type StatId, type Stats,
 } from '../../shared/data';
 import { afterMove, colOf, planMove, planTidy, rowOf, rowsUsed, sizeOf, wearProblem, type Loc, type Rows } from '../../shared/bag';
 import { PLACES, derive, expToNext, gearFrom, setBonus, upgradeMult, type Derived } from '../../shared/formulas';
 import { ADD_MAX, EXALTED, EXALTED_BASE, LUCK_FORGE, optLines, optWorth, pieceName, readOpts, takesOpts, writeOpts } from '../../shared/options';
 import type { CharacterView, ClientMsg, DealSide, DealView, ForgeResult } from '../../shared/protocol';
+import { BAR, CLASS_SKILLS, COMBO, SKILLS, buffPower, learned, type SkillDef } from '../../shared/skills';
 import { PARTY_BONUS, PARTY_MAX, SHARE_RANGE, TRADE_ROWS } from '../../shared/social';
 import { ZONES } from '../../shared/world';
 import { api, HttpError, type CharacterReply } from '../api';
@@ -44,11 +45,12 @@ const glowClass = (up: number) => (up >= 9 ? ' g9' : up >= 7 ? ' g7' : '');
 type Shown = Pick<ItemRow, 'base_id' | 'upgrade'> & { opts?: string };
 const nameColor = (i: Shown) => {
   const b = ITEMS[i.base_id];
-  return readOpts(i.opts).ex ? EXALTED : b.kind === 'jewel' || b.slot === 'wings' ? b.color : i.upgrade >= 9 ? '#ffb43c' : i.upgrade >= 7 ? '#ffe27a' : i.upgrade >= 5 ? '#8fb6ff' : i.upgrade >= 3 ? '#ff9a6a' : '#ece2cc';
+  return readOpts(i.opts).ex ? EXALTED : b.kind !== 'gear' || b.slot === 'wings' ? b.color : i.upgrade >= 9 ? '#ffb43c' : i.upgrade >= 7 ? '#ffe27a' : i.upgrade >= 5 ? '#8fb6ff' : i.upgrade >= 3 ? '#ff9a6a' : '#ece2cc';
 };
 const itemName = (i: Shown) => pieceName(i.base_id, i.upgrade, i.opts);
-const kindName = (id: string) => { const b = ITEMS[id]; return b.kind === 'jewel' ? 'Jewel' : b.slot === 'offhand' ? OFFHAND_NAME[b.cls!] : SLOT_NAME[b.slot!]; };
+const kindName = (id: string) => { const b = ITEMS[id]; return b.kind === 'jewel' ? 'Jewel' : b.kind === 'lesson' ? (b.cls === 'warlock' ? 'Scroll' : 'Orb') : b.slot === 'offhand' ? OFFHAND_NAME[b.cls!] : SLOT_NAME[b.slot!]; };
 const rareClass = (i: Shown) => (readOpts(i.opts).ex ? ' ex' : '');
+const cost = (s: SkillDef) => `${s.mana} mana, every ${s.cooldown / 1000} seconds`;
 const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 export interface WindowHooks {
@@ -94,6 +96,8 @@ export class Windows {
   private acceptedUntil = 0;
   private lastDeal: DealView | null = null;
   private goldTimer = 0;
+  /** The place on the bar that the next chosen skill goes to. */
+  private place = 0;
   private tip = h('div', { class: 'tip', role: 'tooltip', hidden: true });
 
   constructor(private hooks: WindowHooks) {
@@ -124,6 +128,11 @@ export class Windows {
     this.render();
     this.root.querySelector<HTMLElement>('.win')?.focus({ preventScroll: true });
     if (store.character) void this.refresh();
+  }
+  openSkills(place?: number) {
+    if (place === undefined && this.current === 'hero' && this.tab === 'skills') return this.close();
+    if (place !== undefined) this.place = place;
+    this.open('hero', 'skills');
   }
   close() {
     if (this.modal) return this.closeModal();
@@ -237,7 +246,7 @@ export class Windows {
     return el;
   }
   private piece(item: ItemRow, cls: string, src: string, o: PieceOptions) {
-    const b = ITEMS[item.base_id], no = b.kind === 'gear' && wearProblem(this.wearer, b.id, EQUIP_SLOTS.indexOf(b.slot!));
+    const b = ITEMS[item.base_id], no = b.kind === 'gear' ? wearProblem(this.wearer, b.id, EQUIP_SLOTS.indexOf(b.slot!)) : b.kind === 'lesson' && this.unlearnable(b);
     const el = h('button', {
       class: `${cls} full${glowClass(item.upgrade)}${rareClass(item)}${this.picked === item.id ? ' on' : ''}${no ? ' no' : ''}`,
       style: `--c:${b.color}`, 'data-k': `${o.tray ?? 'i'}-${item.id}`, 'aria-label': itemName(item),
@@ -261,7 +270,7 @@ export class Windows {
   /** The dark card that hangs beside an item while the mouse rests on it. */
   private showTip(el: HTMLElement, item: ItemRow, quick?: unknown, told?: string) {
     const b = ITEMS[item.base_id], kind = kindName(b.id);
-    const hint = told ? told : b.kind === 'jewel' || !quick ? null : this.current === 'vault' ? (item.location === 'vault' ? 'Double-click to take' : 'Double-click to store') : item.location === 'equip' ? 'Double-click to take off' : 'Double-click to wear';
+    const hint = told ? told : b.kind === 'jewel' || !quick ? null : this.current === 'vault' ? (item.location === 'vault' ? 'Double-click to take' : 'Double-click to store') : b.kind === 'lesson' ? 'Double-click to learn' : item.location === 'equip' ? 'Double-click to take off' : 'Double-click to wear';
     this.tip.replaceChildren(h('strong', { style: `color:${nameColor(item)}` }, itemName(item)), h('span', { class: 'dim' }, kind), h('div', null, this.lines(item)), hint ? h('span', { class: 'dim' }, hint) : '');
     this.tip.hidden = false;
     const r = el.getBoundingClientRect(), t = this.tip.getBoundingClientRect();
@@ -432,6 +441,10 @@ export class Windows {
   private lines(item: Shown) {
     const b = ITEMS[item.base_id], c = store.character!;
     if (b.kind === 'jewel') return [h('p', null, JEWEL_USE[b.id as JewelId])];
+    if (b.kind === 'lesson') {
+      const s = SKILLS[b.skill!], no = this.unlearnable(b);
+      return [h('p', null, s.text), h('p', { class: 'dim' }, cost(s)), h('p', { class: no ? 'bad' : 'dim' }, no || `Requires level ${b.level}`)];
+    }
     const out: Node[] = [], say = (t: string, cls: string | null = null) => out.push(h('p', { class: cls }, t)), grow = b.plain ? 0 : item.upgrade;
     const m = (b.plain ? 1 : upgradeMult(item.upgrade)) * (readOpts(item.opts).ex ? EXALTED_BASE : 1);
     if (b.atkMin) say(`Attack ${Math.round(b.atkMin * m)} to ${Math.round(b.atkMax! * m)}`);
@@ -460,12 +473,28 @@ export class Windows {
   private charmSlot(at: string, label: string, sku: string | null) {
     return h('button', { class: `cell at ${at}`, title: `${label} (Astral shop)`, 'aria-label': `${label}, open the Astral shop`, 'data-k': at, onclick: () => this.open('astral', 'goods') }, sku ? img(sku) : h('small', null, label));
   }
+  /** Why this hero cannot read an orb or scroll, or null when they can. */
+  private unlearnable(b: ItemBase) {
+    const c = store.character!, w = this.wearer;
+    if (b.cls !== c.class) return `${CLASSES[b.cls!].name} only`;
+    if (learned(c.skills, c.class).includes(b.skill!)) return 'You already know this skill';
+    return w.level < b.level && !w.resets ? `Requires level ${b.level}` : null;
+  }
+  private async learn(i: ItemRow) {
+    const b = ITEMS[i.base_id], no = this.unlearnable(b);
+    if (no) return this.hooks.toast(`${no}.`, 'bad');
+    if (!(await this.act('learn', { itemId: i.id }))) return;
+    audio.levelUp();
+    const at = store.bar.indexOf(b.skill!);
+    this.hooks.toast(`You learned ${SKILLS[b.skill!].name}.${at < 0 ? ' Put it on the bar in the Hero window.' : isTouch ? ' It is on the bar.' : ` It is on key ${at + 1}.`}`, 'rare');
+  }
   private find(c: CharacterView, id: string | null) { return c.items.find((i) => i.id === id); }
 
   // ================================================================ bag
 
   private bag(c: CharacterView) {
-    const quick = (i: ItemRow) => { if (!isJewel(i.base_id)) void this.move(i, i.location === 'equip' ? 'bag' : 'equip'); };
+    const lesson = (i: ItemRow) => ITEMS[i.base_id].kind === 'lesson';
+    const quick = (i: ItemRow) => { if (lesson(i)) void this.learn(i); else if (!isJewel(i.base_id)) void this.move(i, i.location === 'equip' ? 'bag' : 'equip'); };
     return [
       h('div', { class: 'doll' }, EQUIP_SLOTS.map((s, n) => {
         const ghost = s === 'weapon' || s === 'offhand' ? `${s}_${c.class}_1` : s === 'wings' ? 'wings_dusk' : s === 'ring' ? 'ring_rime' : s === 'pendant' ? 'pendant_tide' : `${s}_1`;
@@ -476,7 +505,7 @@ export class Windows {
       this.grid(c, 'bag', { quick }),
       this.parting && this.parting === this.picked && this.find(c, this.parting) ? this.farewell(this.find(c, this.parting)!)
         : this.detail(this.find(c, this.picked), isTouch ? 'Tap a piece to see what it does, twice to wear it. Hold it to move it.' : 'Drag a piece to move it, or out of the window to drop it. Double-click to wear it.', (i) => [
-          !isJewel(i.base_id) && (i.location === 'equip' ? this.button('Take off', () => quick(i)) : this.button('Wear', () => quick(i), { gold: true })),
+          lesson(i) ? this.button('Learn', () => quick(i), { gold: true, off: !!this.unlearnable(ITEMS[i.base_id]) }) : !isJewel(i.base_id) && (i.location === 'equip' ? this.button('Take off', () => quick(i)) : this.button('Wear', () => quick(i), { gold: true })),
           this.button('Drop', () => this.part(i), { k: 'drop' })]),
       h('div', { class: 'carry' }, h('span', null, img('gold'), num(store.me?.gold ?? c.gold), h('small', null, 'gold')), c.forge_charms > 0 && h('span', null, img('forge_charm'), c.forge_charms, h('small', null, c.forge_charms === 1 ? 'charm' : 'charms')), this.tidyButton('bag')),
     ];
@@ -625,6 +654,39 @@ export class Windows {
   // ================================================================ hero
 
   private hero(c: CharacterView) {
+    const tabs = this.tabs([['stats', 'Stats'], ['skills', 'Skills']]);
+    return [tabs, ...(this.tab === 'skills' ? this.skills(c) : this.stats(c))];
+  }
+  private skills(c: CharacterView): Node[] {
+    const bar = store.bar, open = this.place;
+    const set = async (id: string) => {
+      const next = [...bar], at = next.indexOf(id);
+      // Taking the skill from another place leaves behind whatever was in this one.
+      if (at === open) next[open] = ''; else { if (at >= 0) next[at] = next[open]; next[open] = id; }
+      if (!(await this.act('bar', { bar: next }))) return;
+      audio.click();
+      const free = next.indexOf('');
+      if (at !== open && free >= 0) { this.place = free; this.render(); }
+    };
+    const row = (s: SkillDef) => {
+      const can = store.can(s.id), at = bar.indexOf(s.id), weapon = s.from === 'weapon', b = ITEMS[Object.keys(ITEMS).find((k) => ITEMS[k].skill === s.id) ?? ''];
+      const how = weapon ? (can ? 'From the weapon in your hand.' : 'Some weapons carry it. You can use it while you hold one.') : can ? null : `${b.name}, level ${b.level}. ${isSold(b) ? 'Mirelle sells it, and monsters drop it.' : 'Monsters of about that level drop it.'}`;
+      const now = s.id === 'vigor' || s.id === 'ward' || s.id === 'might' ? `, now +${buffPower(s.id, c)}%` : '';
+      return h('li', { class: can ? '' : 'far' }, h('div', { class: 'pic', style: `--c:${s.color}` }, img(s.id)),
+        h('div', { class: 'info' }, h('h3', null, s.name), h('p', null, s.text), h('p', { class: 'dim' }, `${cost(s)}${now}`), how && h('p', { class: 'how' }, how)),
+        (can || at >= 0) && this.button(at === open ? 'Take off' : at >= 0 ? `Move to ${open + 1}` : `Put in ${open + 1}`, () => void set(s.id), { gold: at < 0, k: `sk-${s.id}` }));
+    };
+    return [
+      h('p', { class: 'dim' }, 'Choose a place on the bar, then the skill that goes there.'),
+      h('div', { class: 'bar', role: 'radiogroup', 'aria-label': 'Place on the bar' }, Array.from({ length: BAR }, (_, i) => h('button', {
+        class: `cell${i === open ? ' on' : ''}${bar[i] && !store.can(bar[i]) ? ' no' : ''}`, role: 'radio', 'aria-checked': String(i === open), 'aria-label': `Place ${i + 1}, ${SKILLS[bar[i]]?.name ?? 'empty'}`, 'data-k': `place-${i}`,
+        onclick: () => { this.place = i; this.render(); },
+      }, bar[i] && img(bar[i]), h('b', null, i + 1)))),
+      h('ul', { class: 'goods book' }, CLASS_SKILLS[c.class].map(row)),
+      c.class === 'knight' && h('p', { class: 'dim' }, `From level ${COMBO.level}, three different attacks that hit one after another end in a burst of ${Math.round(COMBO.mult * 100)}% damage around the last enemy.`),
+    ].filter(Boolean) as Node[];
+  }
+  private stats(c: CharacterView): Node[] {
     const lv = store.me?.lv ?? c.level, pts = store.me?.pts ?? c.stat_points;
     const spent = Object.values(this.alloc).reduce((a, b) => a + b, 0), left = Math.max(0, pts - spent);
     const gear = gearFrom(c.items.filter((i) => i.location === 'equip'));
@@ -703,7 +765,7 @@ export class Windows {
     const anvil = h('div', { class: `anvil${this.hammering ? ' hot' : ''}` }, h('div', { class: `pic big${glowClass(item.upgrade)}${rareClass(item)}`, style: `--c:${ITEMS[item.base_id].color}` }, img(item.base_id)),
       h('div', { class: 'info' }, h('h3', { style: `color:${nameColor(item)}` }, itemName(item)), this.lines(item)));
     if (enrich) {
-      const next = optLines(item.base_id, writeOpts({ luck: false, add: o.add + 1, ex: 0 }))[0]?.text;
+      const next = optLines(item.base_id, writeOpts({ luck: false, skill: false, add: o.add + 1, ex: 0 }))[0]?.text;
       if (o.add >= ADD_MAX) return [tabs, anvil, verdict || '', h('p', null, 'This bonus is as high as it goes.'), list] as Node[];
       const cost = this.cost(c, ENRICH.jewels, ENRICH.gold);
       return [tabs, anvil, h('div', { class: 'odds' }, h('span', null, next), h('strong', { class: 'gold' }, `${pct(ENRICH.chance)} chance`)),
@@ -755,10 +817,11 @@ export class Windows {
       const sell = async (i: ItemRow) => { const r = await this.act('sell', { itemId: i.id }); if (r) { audio.coin(); this.hooks.toast(`Sold for ${num(r.gold!)} gold`); } };
       return [tabs, purse, this.grid(c, 'bag'), this.detail(this.find(c, this.picked), 'Choose something from your bag to sell.', (i) => (i.location === 'bag' ? [this.button(`Sell for ${num(price(i))}`, () => void sell(i), { gold: true, k: 'sell' })] : []))];
     }
+    const known = (o: { item?: string }) => !!o.item && ITEMS[o.item].kind === 'lesson' && learned(c.skills, c.class).includes(ITEMS[o.item].skill!);
     return [tabs, purse, h('ul', { class: 'goods' }, goldShop(c.class).map((o) => h('li', null,
       h('div', { class: 'pic', style: `--c:${o.item ? ITEMS[o.item].color : '#8a8078'}` }, img(o.item ?? o.potions!)),
       h('div', { class: 'info' }, h('h3', null, o.potions ? `${o.name}, ${o.qty}` : o.name), o.item ? this.lines({ base_id: o.item, upgrade: 0 }) : h('p', null, `${o.text} You carry ${o.potions === 'hp' ? store.me?.hpp : store.me?.mpp}.`)),
-      this.button(`${num(o.price)} gold`, async () => { if (await this.act('buy', { sku: o.sku })) { audio.coin(); this.hooks.toast(`${o.name} bought`); } }, { gold: true, off: gold < o.price, k: o.sku }))))];
+      this.button(known(o) ? 'Known' : `${num(o.price)} gold`, async () => { if (await this.act('buy', { sku: o.sku })) { audio.coin(); this.hooks.toast(`${o.name} bought`); } }, { gold: true, off: gold < o.price || known(o), k: o.sku }))))];
   }
   private vault(c: CharacterView) {
     const quick = (i: ItemRow) => void this.move(i, i.location === 'vault' ? 'bag' : 'vault');

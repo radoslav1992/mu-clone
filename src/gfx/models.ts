@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ClassId, EquipSlot } from '../../shared/data';
 import type { Appearance } from '../../shared/protocol';
 import { B, P, Part, RigBuilder, type PartOpts, type Weights } from './rig';
+import { chamferBox } from './kit';
 import { Clay, blade, detail, drape, plate, skirt, tube, type ClayOpts, type PlateOpts, type Ring, type V3 } from './sculpt';
 import { boulder } from './nature';
 import { Skin } from './surfaces';
@@ -541,6 +542,38 @@ export function trinketGeometry(ring: boolean, stone: string, tier: number) {
     r.add(new THREE.IcosahedronGeometry(0.5, 0), B.torso, { ...gem, at: [0, -0.25, 0.012], scale: [0.19, 0.24, 0.1] });
     for (const q of [0.8, 2.34, 3.94, 5.48]) r.add(tube([[Math.cos(q) * 0.11, -0.25 + Math.sin(q) * 0.13, 0], [Math.cos(q) * 0.17, -0.25 + Math.sin(q) * 0.2, 0], [Math.cos(q + 0.25) * 0.215, -0.25 + Math.sin(q + 0.25) * 0.25, 0]], [0.018, 0.012, 0.002], { seg: 5, steps: 6 }), B.torso, gold);
     r.add(P.ball, B.torso, { ...gold, at: [0, -0.09, 0], scale: 0.05 });
+  }
+  return r.build();
+}
+
+/** What teaches a skill: for warlocks a rolled scroll with a seal, for the others a glass orb in a bronze claw. */
+export function lessonGeometry(scroll: boolean, hue: string) {
+  const r = new RigBuilder(), bronze = { c: '#a8834e', metal: 0.95, layer: Skin.plate }, light = { c: hue, glow: 0.3, layer: Skin.bone }, deep = `#${new THREE.Color(hue).multiplyScalar(0.16).getHexString()}`;
+  if (scroll) {
+    const page = { c: '#d3bd90', layer: Skin.cloth };
+    r.add(new THREE.CylinderGeometry(0.16, 0.16, 0.86, 22, 1), B.torso, page);
+    // The loose edge of the sheet, and the turns of the roll at each end.
+    r.add(tube([[0.13, -0.43, 0.1], [0.2, -0.43, 0.13], [0.26, -0.43, 0.08]], [0.008], { seg: 5 }), B.torso, page).add(chamferBox(0.13, 0.86, 0.014, 0.004), B.torso, { ...page, at: [0.19, 0, 0.115], rot: [0, 0.35, 0] });
+    for (const y of [-1, 1]) {
+      for (const q of [0.05, 0.085, 0.115, 0.145]) r.add(new THREE.TorusGeometry(q, 0.006, 5, 22), B.torso, { c: '#8a7146', layer: Skin.cloth, at: [0, y * 0.432, 0], rot: [PI / 2, 0, 0] });
+      r.add(P.cyl, B.torso, { ...bronze, at: [0, y * 0.47, 0], scale: [0.09, 0.09, 0.09] }).add(P.ball, B.torso, { ...bronze, at: [0, y * 0.545, 0], scale: [0.12, 0.1, 0.12] }).add(new THREE.TorusGeometry(0.052, 0.012, 6, 20), B.torso, { ...bronze, at: [0, y * 0.51, 0], rot: [PI / 2, 0, 0] });
+    }
+    r.add(new THREE.CylinderGeometry(0.17, 0.17, 0.2, 22, 1, true), B.torso, { c: hue, layer: Skin.cloth });
+    for (const x of [-1, 1]) r.add(chamferBox(0.08, 0.27, 0.01, 0.003), B.torso, { c: hue, layer: Skin.cloth, at: [x * 0.055, -0.2, 0.172], rot: [0.05, 0, x * 0.2] });
+    r.add(P.cyl, B.torso, { c: '#7a1f26', layer: Skin.bone, at: [0, 0, 0.18], rot: [PI / 2, 0, 0], scale: [0.21, 0.04, 0.21] }).add(new THREE.IcosahedronGeometry(0.5, 0), B.torso, { ...light, at: [0, 0, 0.205], scale: [0.1, 0.1, 0.04] });
+  } else {
+    r.add(new THREE.SphereGeometry(0.3, 28, 20), B.torso, { c: deep, metal: 0.55, glow: 0.05, layer: Skin.bone, at: [0, 0.08, 0] });
+    // The skill turns inside the glass: three arms that wind towards a bright heart.
+    for (let k = 0; k < 3; k++) {
+      const arm = Array.from({ length: 9 }, (_, i): V3 => { const q = (k / 3) * PI * 2 + i * 0.42, d = 0.05 + i * 0.03; return [Math.cos(q) * d, 0.08 + Math.sin(q) * d, Math.sqrt(Math.max(0, 0.302 * 0.302 - d * d))]; });
+      r.add(tube(arm, arm.map((_, i) => 0.026 * (1 - i / 10)), { seg: 6, steps: 24 }), B.torso, light);
+    }
+    r.add(P.ball, B.torso, { c: '#ffffff', glow: 0.6, layer: Skin.bone, at: [0, 0.08, 0.285], scale: 0.09 });
+    r.add(new THREE.TorusGeometry(0.2, 0.026, 8, 32), B.torso, { ...bronze, at: [0, -0.175, 0], rot: [PI / 2, 0, 0] }).add(P.cyl, B.torso, { ...bronze, at: [0, -0.29, 0], scale: [0.2, 0.06, 0.2] }).add(new THREE.CylinderGeometry(0.07, 0.17, 0.1, 18, 1), B.torso, { ...bronze, at: [0, -0.23, 0] });
+    for (let i = 0; i < 4; i++) {
+      const q = PI / 4 + (i * PI) / 2, c = Math.cos(q), n = Math.sin(q), at = (d: number, y: number): V3 => [c * d, y, n * d];
+      r.add(tube([at(0.1, -0.27), at(0.25, -0.2), at(0.335, -0.02), at(0.325, 0.16), at(0.25, 0.29)], [0.036, 0.034, 0.026, 0.018, 0.004], { seg: 7, steps: 14 }), B.torso, bronze);
+    }
   }
   return r.build();
 }

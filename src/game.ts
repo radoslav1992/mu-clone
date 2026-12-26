@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { CLASSES, ITEMS, SKILLS, isJewel, type ClassId } from '../shared/data';
-import { type AskView, type Appearance, type DropView, type GameEvent, type Personal, type ServerMsg } from '../shared/protocol';
+import { CLASSES, ITEMS, isJewel, type ClassId } from '../shared/data';
+import { type AskView, type Appearance, type DropView, type GameEvent, type Me, type Personal, type ServerMsg } from '../shared/protocol';
 import { EXALTED, pieceName, readOpts } from '../shared/options';
+import { CAST_GAP, SKILLS, needsAim } from '../shared/skills';
 import { LOOT_RADIUS, NPC_RANGE, PORTAL_RADIUS, ZONES, spireWindow, step, type Npc, type Portal, type ZoneId } from '../shared/world';
 import { Net } from './api';
 import { audio } from './audio';
@@ -9,6 +10,7 @@ import { music } from './music';
 import { Actor, bossColor } from './gfx/actor';
 import { Fx, Particles, dropMesh } from './gfx/fx';
 import { npcGeometry } from './gfx/models';
+import { blessed, comboBurst, perform, shoot, type Stage } from './gfx/spells';
 import { Contacts } from './gfx/ground';
 import { Post } from './gfx/post';
 import { environment } from './gfx/rig';
@@ -36,9 +38,10 @@ export interface GameHooks {
   asked(a: AskView): void;
   /** A player was clicked, at this point on the screen. */
   met(a: Actor, x: number, y: number): void;
+  /** An empty place on the bar was pressed. */
+  openSkills(place: number): void;
 }
 
-const SKILL_COLOR: Record<string, string> = { spin: '#ffd9a0', slam: '#ff9a4a', rage: '#ff4a2a', vortex: '#8a3cff', bolt: '#9ad0ff', shield: '#6a8aff', triple: '#d8ff9a', frost: '#8adcff', heal: '#5dffa0' };
 const v = new THREE.Vector3();
 
 export class Game {
@@ -87,7 +90,13 @@ export class Game {
   private errand: Interactable | null = null;
   private prompted: Interactable | null = null;
   private pausedAutoUntil = 0;
-  private queued: { i: number; until: number } | null = null;
+  private queued: { id: string; until: number } | null = null;
+  /** No skill can follow the last one before this. */
+  private busyUntil = 0;
+  /** Where the hero leaps to, while they are in the air. */
+  private dash: { x: number; z: number; t: number } | null = null;
+  /** Where the mouse last was, for skills that go to a place. */
+  private pointer: [number, number] | null = null;
 
   private last = performance.now();
   private time = 0;
@@ -195,7 +204,7 @@ export class Game {
     this.scenery?.dispose();
     this.scenery = null;
     this.targetId = this.hoverId = 0;
-    this.goal = this.errand = this.queued = null;
+    this.goal = this.errand = this.queued = this.dash = null;
   }
 
   /** Title and character screens: heroes on the plaza at night, seen from the front. */
@@ -248,7 +257,7 @@ export class Game {
         store.skew = m.now - Date.now();
         store.me = m.me;
         store.spire = m.spire;
-        store.ready = m.me.cd.map((c) => performance.now() + c);
+        this.timers(m.me);
         this.meId = m.you;
         m.ents.forEach((e) => this.spawn(e));
         m.drops.forEach((d) => this.addDrop(d, true));
@@ -259,7 +268,7 @@ export class Game {
         this.prime();
         // A trade never outlasts the connection it was made on. A party does, and the server says so in a moment.
         store.deal = null;
-        store.emit('zone', 'me', 'spire', 'cooldown', 'deal', 'people');
+        store.emit('zone', 'me', 'spire', 'cooldown', 'deal', 'people', 'buffs');
         if (fresh) this.hooks.banner(ZONES[m.zone].name, ZONE_TEXT[m.zone]);
         this.hooks.inventoryChanged();
         return;
@@ -309,16 +318,18 @@ export class Game {
     if (a.hero) store.emit('people');
   }
 
+  private timers({ cd, bf }: Partial<Me>) {
+    const now = performance.now();
+    if (cd) { store.ready = Object.fromEntries(Object.entries(cd).map(([id, ms]) => [id, now + ms])); store.emit('cooldown'); }
+    if (bf) { store.buffs = bf.map(([id, ms]) => ({ id, until: now + ms })); store.emit('buffs'); }
+  }
   private personal(p: Personal) {
     const me = this.me;
     if (p.me && store.me) {
       const wasDead = store.me.hp <= 0;
-      if (p.me.cd) {
-        const now = performance.now();
-        store.ready = p.me.cd.map((c) => now + c);
-        store.emit('cooldown');
-      }
+      this.timers(p.me);
       Object.assign(store.me, p.me);
+      this.overlay.combo = store.me.ch;
       if (wasDead && store.me.hp > 0) this.hooks.died(0);
       store.emit('me');
     }
@@ -329,7 +340,7 @@ export class Game {
     }
     p.got?.forEach((g) => {
       const b = ITEMS[g.b];
-      this.hooks.toast(`${pieceName(g.b, g.up, g.op)}${g.q > 1 ? ` x${g.q}` : ''}`, b.kind === 'jewel' || readOpts(g.op).ex ? 'rare' : 'good');
+      this.hooks.toast(`${pieceName(g.b, g.up, g.op)}${g.q > 1 ? ` x${g.q}` : ''}`, b.kind !== 'gear' || readOpts(g.op).ex ? 'rare' : 'good');
     });
     if (p.got) this.hooks.inventoryChanged();
     p.msg?.forEach((t) => this.hooks.toast(t, 'bad'));
@@ -380,12 +391,18 @@ export class Game {
         } else if (t) {
           const bow = a.cls === 'ranger';
           a.play(bow ? 'shoot' : 'cast');
-          setTimeout(() => this.shoot(a, t, bow ? 'arrow' : 'orb', bow ? '#ffe9b0' : '#b06aff', bow ? 0.85 : 0.3), 110);
+          setTimeout(() => shoot(this.fx, a, t, bow ? 'arrow' : 'orb', bow ? '#ffe9b0' : '#b06aff', bow ? 0.85 : 0.3), 110);
           if (bow) audio.bow(vol * 0.7); else audio.cast(vol * 0.6);
         }
         return;
       }
       case 'skill': return this.skill(e[1], e[2], e[3], e[4], e[5]);
+      case 'combo': {
+        const [, src, x, z] = e;
+        comboBurst(this.stage(this.vol(x, z), src === this.meId), x, z);
+        if (src === this.meId) this.overlay.float(x, 3, z, 'Combo', '#ffd23a', 25, 1.4);
+        return;
+      }
       case 'dmg': {
         const [, id, src, amount, how] = e, crit = how === 1, rare = how === 2;
         const t = this.actors.get(id);
@@ -394,6 +411,7 @@ export class Game {
         t.hit();
         const h = 1.7 * t.scale;
         if (id === this.meId) this.overlay.float(t.x, h, t.z, String(amount), how === 3 ? '#c8a890' : '#ff5a4a', how === 3 ? 13 : 15);
+        else if (how === 4 || this.actors.get(src)?.master === this.meId) { if (src === this.meId || how !== 4) this.overlay.float(t.x, h, t.z, String(amount), how === 4 ? '#a4e85a' : '#c8f0d4', 14); }
         else if (src === this.meId) {
           this.overlay.float(t.x, h, t.z, crit || rare ? `${amount}!` : String(amount), rare ? EXALTED : crit ? '#ffd23a' : '#ffffff', rare ? 23 : crit ? 21 : 16);
           if (crit || rare) this.shake = Math.max(this.shake, 0.12);
@@ -446,76 +464,30 @@ export class Game {
     }
   }
 
-  private shoot(a: Actor, t: Actor, kind: 'orb' | 'arrow', color: string, size: number, dur = 0.19) {
-    if (a.dead) return;
-    const from = a.weaponPoint(kind === 'orb' ? 1 : 0.5);
-    this.fx.projectile(kind, from, () => v.set(t.x, 1.1 * t.scale, t.z), color, size, dur, () => this.particles.burst(t.x, 1.1 * t.scale, t.z, 9, new THREE.Color(color), { speed: 2.6, life: 0.35, size: 0.18 }));
+  /** `own` effects shake the camera of the player who caused them. */
+  private stage(vol: number, own: boolean): Stage {
+    const zone = this.scenery;
+    return {
+      fx: this.fx, vol,
+      shake: (k) => { if (own) this.shake = Math.max(this.shake, k); },
+      // Whatever is still to come when the hero leaves a place stays behind.
+      hurry: (ms, run) => { setTimeout(() => { if (this.scenery === zone) run(); }, ms); },
+    };
   }
 
   private skill(src: number, id: string, x: number, z: number, ids: number[]) {
     const a = this.actors.get(src);
     if (!a) return;
-    const col = SKILL_COLOR[id], vol = this.vol(a.x, a.z);
-    const targets = ids.map((i) => this.actors.get(i)).filter((t): t is Actor => !!t);
-    if (targets[0]) a.face(targets[0].x, targets[0].z);
-    const color = new THREE.Color(col);
-    switch (id) {
-      case 'spin':
-        a.play('spin'); audio.slash(vol); setTimeout(() => audio.slash(vol), 170);
-        this.fx.spin(a.x, a.z, col);
-        this.fx.flash(a.x, 1.4, a.z, col, 60, 0.4);
-        this.particles.burst(a.x, 1, a.z, 26, color, { speed: 6, life: 0.4, size: 0.16, drag: 2 });
-        return;
-      case 'slam':
-        a.play('slam'); audio.slam(vol);
-        setTimeout(() => {
-          this.fx.shock(a.x, a.z, 5.2, col); this.fx.shock(a.x, a.z, 3.2, '#fff0d0', 0.35); this.fx.crack(a.x, a.z, 4.6, '#ff4a12'); this.fx.flash(a.x, 1.2, a.z, '#ff8a3a', 130, 0.7);
-          this.particles.burst(a.x, 0.2, a.z, 44, color, { speed: 5.5, life: 0.75, size: 0.22, up: 3, g: 11 });
-          if (src === this.meId) this.shake = 0.4;
-        }, 310);
-        return;
-      case 'rage': case 'shield': case 'heal':
-        a.play('buff'); audio.buff(vol);
-        this.fx.rune(a.x, a.z, id === 'heal' ? 7 : 2.2, col, 1.1);
-        this.fx.beam(a.x, a.z, 0.9, 4.5, col, 0.9);
-        this.fx.flash(a.x, 1.6, a.z, col, 60, 0.9);
-        return;
-      case 'vortex':
-        a.play('cast'); audio.vortex(vol);
-        this.fx.vortex(x, z, 4.4, col);
-        this.fx.flash(x, 1.3, z, col, 90, 1.4);
-        for (let i = 0; i < 46; i++) {
-          const o = Math.random() * 6.28, r = 2 + Math.random() * 2.4;
-          this.particles.emit({ x: x + Math.cos(o) * r, y: 0.1 + Math.random() * 1.6, z: z + Math.sin(o) * r, vx: -Math.cos(o) * r * 0.9 - Math.sin(o) * 3, vz: -Math.sin(o) * r * 0.9 + Math.cos(o) * 3, vy: 0.5, life: 0.7 + Math.random() * 0.6, size: 0.22, color });
-        }
-        return;
-      case 'bolt':
-        a.play('cast'); audio.thunder(vol);
-        setTimeout(() => {
-          let from = a.weaponPoint(1);
-          targets.forEach((t, i) => {
-            const to = new THREE.Vector3(t.x, 1.1 * t.scale, t.z);
-            if (i === 0) this.fx.bolt(new THREE.Vector3(t.x - 1.5, 11, t.z - 1.5), to, '#cfe6ff', 0.6);
-            this.fx.bolt(from, to, col, i ? 0.24 : 0.36);
-            if (i === 0) this.fx.flash(to.x, 2.2, to.z, '#a8ccff', 220, 0.35);
-            this.particles.burst(to.x, to.y, to.z, 18, color, { speed: 5, life: 0.35, size: 0.18 });
-            this.fx.shock(t.x, t.z, 1.7, col, 0.3);
-            from = to;
-          });
-        }, 60);
-        return;
-      case 'triple':
-        a.play('shoot'); audio.bow(vol);
-        setTimeout(() => targets.concat(targets.length < 3 && targets[0] ? [targets[0], targets[0]] : []).slice(0, 3).forEach((t, i) => setTimeout(() => this.shoot(a, t, 'arrow', col, 1), i * 35)), 90);
-        return;
-      case 'frost':
-        a.play('shoot'); audio.bow(vol); audio.frost(vol);
-        setTimeout(() => {
-          if (targets[0]) this.shoot(a, targets[0], 'arrow', col, 1.25);
-          setTimeout(() => { const t = targets[0]; if (t) { this.fx.shock(t.x, t.z, 2, col, 0.5); this.fx.flash(t.x, 1, t.z, col, 45, 0.5); this.particles.burst(t.x, 0.9, t.z, 26, color, { speed: 2.4, life: 0.8, size: 0.2, g: 3 }); } }, 190);
-        }, 80);
-        return;
+    const own = src === this.meId;
+    perform(this.stage(this.vol(a.x, a.z), own), a, id, x, z, ids.map((i) => this.actors.get(i)).filter((t): t is Actor => !!t));
+    const s = SKILLS[id];
+    if (s?.kind === 'buff' && s.radius) for (const o of this.actors.values()) if (o !== a && o.hero && !o.dead && Math.hypot(o.x - x, o.z - z) <= s.radius) blessed(this.fx, o, s.color);
+    if (id === 'blink') {
+      a.place(x, z);
+      a.play('cast');
+      if (own) { this.pos = { x, z }; this.srv = { x, z }; this.goal = this.errand = null; this.setTarget(0); }
     }
+    if (id === 'lunge' && own) { this.dash = { x, z, t: 0 }; this.goal = this.errand = null; }
   }
 
   // ================================================================ drops
@@ -532,8 +504,8 @@ export class Game {
 
   private addDrop(d: DropView, quiet: boolean) {
     const b = d.b ? ITEMS[d.b] : null;
-    const jewel = !!d.b && isJewel(d.b), rare = !!readOpts(d.op).ex, hue = rare ? EXALTED : b?.color ?? '#ffcf4a';
-    const mesh = dropMesh(d.k === 'gold' ? 'gold' : jewel ? 'jewel' : 'gear', hue, d.b, rare);
+    const jewel = !!d.b && isJewel(d.b), rare = !!readOpts(d.op).ex || b?.kind === 'lesson', hue = readOpts(d.op).ex ? EXALTED : b?.color ?? '#ffcf4a';
+    const mesh = dropMesh(d.k === 'gold' ? 'gold' : jewel ? 'jewel' : 'gear', hue, d.b, !!readOpts(d.op).ex);
     mesh.position.set(d.x, 0, d.z);
     this.scene.add(mesh);
     this.drops.set(d.id, { ...d, mesh, born: this.time });
@@ -629,7 +601,7 @@ export class Game {
   }
 
   attack(id: number) {
-    if (!this.canAct() || !this.actors.get(id)?.mob) return;
+    if (!this.canAct() || !this.actors.get(id)?.foe) return;
     this.setTarget(id);
     this.goal = null;
     this.net.send({ t: 'atk', id });
@@ -640,27 +612,38 @@ export class Game {
     if (n) this.attack(n.id);
     else this.hooks.toast(ZONES[store.zone].safe ? 'Haven is a safe zone. The Ashen Plains lie through the gate.' : 'No enemy in range.', 'bad');
   }
-  cast(i: number) {
+  cast(place: number) {
     if (!this.canAct()) return;
-    const cls = store.character?.class;
-    if (!cls) return;
-    const sk = SKILLS[cls][i], now = performance.now();
-    if (now < store.ready[i]) {
-      // Pressed a moment early: hold it until the cooldown ends.
-      if (store.ready[i] - now < 450) this.queued = { i, until: now + 500 };
+    const id = store.bar[place];
+    if (id) this.use(id); else this.hooks.openSkills(place);
+  }
+  private use(id: string) {
+    const sk = SKILLS[id], now = performance.now(), ready = Math.max(store.ready[id] ?? 0, this.busyUntil);
+    if (!store.can(id)) return this.hooks.toast(`${sk.name} needs a weapon that carries it.`, 'bad');
+    if (now < ready) {
+      // Pressed a moment early: hold it until the hero is ready.
+      if (ready - now < 450) this.queued = { id, until: now + 500 };
       return;
     }
     if (store.me!.mp < sk.mana) return this.hooks.toast('Not enough mana.', 'bad');
-    let id = this.targetId;
-    if (sk.kind !== 'buff' && sk.kind !== 'self-aoe' && !id) {
+    const send = (m: { id?: number; x?: number; z?: number } = {}) => { this.queued = null; this.busyUntil = now + CAST_GAP; this.net.send({ t: 'sk', s: id, ...m }); };
+    if (sk.kind === 'blink') return send(this.landing(sk.range));
+    let target = this.targetId;
+    if (needsAim(sk) && !target) {
       const near = this.nearestMob(sk.range + 4);
       if (!near) return this.hooks.toast('No enemy in range.', 'bad');
-      id = near.id;
-      this.setTarget(id);
+      target = near.id;
+      this.setTarget(target);
       this.goal = null;
     }
-    this.queued = null;
-    this.net.send(id ? { t: 'sk', i, id } : { t: 'sk', i });
+    send(target ? { id: target } : {});
+  }
+  /** Where a blink goes: to the mouse, or on a phone straight ahead. */
+  private landing(range: number) {
+    const half = ZONES[store.zone].half, hold = (n: number) => Math.max(-half, Math.min(half, n)), at = !isTouch && this.pointer && this.ground(...this.pointer);
+    if (at) return { x: hold(at.x), z: hold(at.z) };
+    const f = this.stick.on ? this.stickDir : this.me!.facing;
+    return { x: hold(this.pos.x + Math.sin(f) * range), z: hold(this.pos.z + Math.cos(f) * range) };
   }
   potion(k: 'hp' | 'mp') {
     if (!this.canAct()) return;
@@ -688,7 +671,7 @@ export class Game {
   private nearestMob(r: number) {
     let best: Actor | null = null;
     for (const a of this.actors.values()) {
-      if (!a.mob || a.dead) continue;
+      if (!a.foe || a.dead) continue;
       const d = Math.hypot(a.x - this.pos.x, a.z - this.pos.z);
       if (d < r) { r = d; best = a; }
     }
@@ -700,7 +683,7 @@ export class Game {
   private pickMob(cx: number, cy: number) {
     let best: Actor | null = null, bd = 1;
     for (const a of this.actors.values()) {
-      if (!a.mob || a.dead || !a.seen) continue;
+      if (!a.foe || a.dead || !a.seen) continue;
       const d = Math.hypot((cx - a.sx) * 1.25, cy - a.sy) / (a.sr * (isTouch ? 1.35 : 1));
       if (d < bd) { bd = d; best = a; }
     }
@@ -744,6 +727,7 @@ export class Game {
     return { x: origin.x + direction.x * t, z: origin.z + direction.z * t };
   }
   hover(cx: number, cy: number) {
+    this.pointer = [cx, cy];
     if (this.mode !== 'zone') return false;
     const m = this.pickMob(cx, cy);
     this.hoverId = m?.id ?? 0;
@@ -803,7 +787,7 @@ export class Game {
     const auto = !!store.me.auto && now > this.pausedAutoUntil && !this.stick.on;
 
     if (this.queued && now > this.queued.until) this.queued = null;
-    if (this.queued && now >= store.ready[this.queued.i]) this.cast(this.queued.i);
+    if (this.queued && now >= Math.max(store.ready[this.queued.id] ?? 0, this.busyUntil)) this.use(this.queued.id);
 
     if (this.stick.on && this.canAct()) {
       // The camera sits at 45 degrees, so screen-up is the world's (-x, -z) diagonal.
@@ -821,7 +805,13 @@ export class Game {
     const mob = this.actors.get(this.targetId);
     if (this.targetId && (!mob || mob.dead)) this.setTarget(0);
     const ox = this.pos.x, oz = this.pos.z;
-    if (!store.me.hp || auto) {
+    if (this.dash) {
+      const d = this.dash, left = 0.17 - d.t, k = Math.min(1, dt / Math.max(0.001, left));
+      this.pos.x += (d.x - this.pos.x) * k;
+      this.pos.z += (d.z - this.pos.z) * k;
+      d.t += dt;
+      if (k >= 1) this.dash = null;
+    } else if (!store.me.hp || auto) {
       // The server is driving: follow it as we follow everyone else.
       const k = Math.min(1, dt * 11);
       this.pos.x += (this.srv.x - this.pos.x) * k;

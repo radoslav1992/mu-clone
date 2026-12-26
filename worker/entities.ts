@@ -2,7 +2,9 @@ import {
   CLASSES, POINTS_PER_LEVEL, TIER_LEVEL, type ClassId, type ItemRow, type MobDef, type Stats,
 } from '../shared/data';
 import { derive, gearFrom, mobStats, type Derived, type Gear, type MobStats } from '../shared/formulas';
+import { readOpts } from '../shared/options';
 import { F, type Appearance, type DropView, type HeroSpawn, type Me, type MobSpawn, type Personal, type Update } from '../shared/protocol';
+import { CLASS_SKILLS, COMBO, SKILLS, isAttack, knows, readBar, type BuffId } from '../shared/skills';
 import type { Vec } from '../shared/world';
 import { appearance, bagRows, type CharacterRow } from './characters';
 import type { Party } from './party';
@@ -61,16 +63,23 @@ export class Hero extends Body {
 
   goal: Vec | null = null;
   target = 0;
-  queued = -1;
+  /** A skill that waits until its target is in reach. */
+  queued = '';
   lootGoal = 0;
-  cd: [number, number, number] = [0, 0, 0];
+  cd: Record<string, number> = {};
   cdDirty = true;
+  /** When the next skill may follow the last one. */
+  nextCast = 0;
+  skills = '';
+  bar: string[] = [];
+  buffs = new Map<BuffId, { until: number; k: number }>();
+  buffsDirty = false;
+  /** Different attacks that landed in a row, for a knight's combo. */
+  chain: string[] = [];
+  chainAt = 0;
+  beast: Beast | null = null;
   nextAttack = 0;
   potReady = 0;
-  rageUntil = 0;
-  shieldUntil = 0;
-  healUntil = 0;
-  healPerSec = 0;
   lastHurt = 0;
   respawnAt = 0;
   deaths: number[] = [];
@@ -122,6 +131,8 @@ export class Hero extends Body {
     this.bagRows = bagRows(row);
     this.bagFullUntil = 0; // The bag may have changed, so everything is worth another try.
     this.vipUntil = vipUntil;
+    this.skills = row.skills;
+    this.bar = readBar(row.bar, row.class);
     this.gear = gearFrom(equips);
     this.look = appearance(row, this.gear);
     this.recalc();
@@ -133,7 +144,24 @@ export class Hero extends Body {
     this.mp = Math.min(this.mp, this.d.maxMp);
   }
 
-  recalc() { this.d = derive(this.cls, this.level, this.stats, this.gear); }
+  recalc() {
+    const d = (this.d = derive(this.cls, this.level, this.stats, this.gear)), k = (id: BuffId) => this.buffs.get(id)?.k ?? 0;
+    d.maxHp = Math.round(d.maxHp * (1 + k('vigor') / 100));
+    d.def = Math.round(d.def * (1 + k('ward') / 100));
+    d.dmgPct += k('might');
+  }
+  /** Whether a skill can be used with what the hero knows and holds. */
+  can(id: string) { return this.bot ? SKILLS[id]?.cls === this.cls : knows(this.cls, this.skills, readOpts(this.gear.weapon?.opts).skill, id); }
+  has(id: BuffId, now: number) { return now < (this.buffs.get(id)?.until ?? 0); }
+  /** Ends what has run out. */
+  fade(now: number) {
+    let gone = false;
+    for (const [id, b] of this.buffs) if (now >= b.until) { this.buffs.delete(id); gone = true; }
+    if (!gone) return;
+    this.recalc();
+    this.hp = Math.min(this.hp, this.d.maxHp);
+    this.buffsDirty = true;
+  }
 
   takePending() {
     const p = this.pend;
@@ -151,8 +179,8 @@ export class Hero extends Body {
   }
 
   flags(now: number) {
-    return (this.moving ? F.MOVING : 0) | (this.dead ? F.DEAD : 0) | (now < this.rageUntil ? F.RAGE : 0) |
-      (now < this.shieldUntil ? F.SHIELD : 0) | (now < this.healUntil ? F.HEAL : 0);
+    return (this.moving ? F.MOVING : 0) | (this.dead ? F.DEAD : 0) | (this.has('rage', now) ? F.RAGE : 0) | (this.has('shield', now) ? F.SHIELD : 0) |
+      (this.has('heal', now) ? F.HEAL : 0) | (this.has('vigor', now) ? F.VIGOR : 0) | (this.has('ward', now) ? F.WARD : 0) | (this.has('might', now) ? F.MIGHT : 0);
   }
 
   spawnView(): HeroSpawn {
@@ -166,18 +194,20 @@ export class Hero extends Body {
     return {
       hp: Math.max(0, Math.round(this.hp)), mp: Math.round(this.mp), mhp: this.d.maxHp, mmp: this.d.maxMp,
       lv: this.level, exp: Math.floor(this.exp), gold: this.gold, pts: this.pts, hpp: this.hpPot, mpp: this.mpPot,
-      cd: this.cd.map((t) => Math.max(0, t - now)) as Me['cd'], auto: this.auto ? 1 : 0,
+      cd: Object.fromEntries(Object.entries(this.cd).filter(([, t]) => t > now).map(([id, t]) => [id, t - now])),
+      bf: [...this.buffs].filter(([, b]) => b.until > now).map(([id, b]) => [id, b.until - now]),
+      ch: this.chain.length && now - this.chainAt < COMBO.window ? this.chain.length : 0, auto: this.auto ? 1 : 0,
     };
   }
   /** Marks the current state as known to the client, after a full `me` went out in a welcome. */
   markSent(me: Me) {
-    this.sent = { ...me, cd: undefined };
-    this.cdDirty = false;
+    this.sent = { ...me, cd: undefined, bf: undefined };
+    this.cdDirty = this.buffsDirty = false;
   }
 
   /** Personal part of this tick's frame, or null when there is nothing to say. */
   personal(now: number): Personal | null {
-    const { cd, ...cur } = this.me(now);
+    const { cd, bf, ...cur } = this.me(now);
     const me: Partial<Me> = {};
     let changed = false;
     for (const k of Object.keys(cur) as (keyof typeof cur)[]) {
@@ -189,6 +219,11 @@ export class Hero extends Body {
     if (this.cdDirty) {
       me.cd = cd;
       this.cdDirty = false;
+      changed = true;
+    }
+    if (this.buffsDirty) {
+      me.bf = bf;
+      this.buffsDirty = false;
       changed = true;
     }
     if (changed) {
@@ -215,6 +250,9 @@ export class Mob extends Body {
   wanderAt = 0;
   stunUntil = 0;
   slowUntil = 0;
+  /** Until then its armour is broken. */
+  brokenUntil = 0;
+  poison: { by: number; per: number; left: number; next: number } | null = null;
   returning = false;
   damage = new Map<number, number>();
   constructor(id: number, public def: MobDef, public level: number, x: number, z: number, public camp: number) {
@@ -228,10 +266,34 @@ export class Mob extends Body {
   }
   maxHp() { return this.st.hp; }
   flags(now: number) {
-    return (this.moving ? F.MOVING : 0) | (now < this.stunUntil ? F.STUN : 0) | (now < this.slowUntil ? F.SLOW : 0);
+    return (this.moving ? F.MOVING : 0) | (now < this.stunUntil ? F.STUN : 0) | (now < this.slowUntil ? F.SLOW : 0) |
+      (this.poison ? F.POISON : 0) | (now < this.brokenUntil ? F.BROKEN : 0);
   }
   spawnView(): MobSpawn {
     return { k: 'm', id: this.id, m: this.def.id, l: this.level, x: r2(this.x), z: r2(this.z), h: Math.max(1, Math.round((this.hp / this.st.hp) * 100)), f: this.flags(Date.now()) };
+  }
+}
+
+/** A creature that fights for a ranger. It is seen as a monster with a master. */
+export class Beast extends Body {
+  st: MobStats;
+  target = 0;
+  nextAttack = 0;
+  thinkAt = 0;
+  lastHurt = 0;
+  constructor(id: number, public def: MobDef, public level: number, public master: Hero, x: number, z: number) {
+    super(id);
+    const st = mobStats(def, level);
+    this.st = { ...st, hp: Math.round(st.hp * 1.6) };
+    this.hp = this.st.hp;
+    this.x = x;
+    this.z = z;
+    this.radius = 0.4 * def.scale;
+  }
+  maxHp() { return this.st.hp; }
+  flags() { return this.moving ? F.MOVING : 0; }
+  spawnView(): MobSpawn {
+    return { k: 'm', id: this.id, m: this.def.id, l: this.level, x: r2(this.x), z: r2(this.z), h: Math.max(1, Math.round((this.hp / this.st.hp) * 100)), f: this.flags(), o: this.master.id };
   }
 }
 
@@ -268,6 +330,7 @@ export function makeBot(id: number, taken: Set<string>, level: number): Hero {
     offhand: level > 10 && Math.random() < 0.7 ? wear(`offhand_${h.cls}_${tier}`) : null,
     wings: level > 32 ? { base_id: level > 60 ? 'wings_seraph' : 'wings_dusk', upgrade: 0, opts: '' } : null,
   };
+  h.bar = botBar(h.cls, level);
   h.look = appearance({ wing_skin: null, aura_skin: null, pet_active: 0 }, h.gear);
   h.recalc();
   h.hp = h.d.maxHp;
@@ -275,3 +338,9 @@ export function makeBot(id: number, taken: Set<string>, level: number): Hero {
   return h;
 }
 
+/** What an adventurer of this level has on the bar: two attacks and two ways to help. No called beasts, which would take kills from players. */
+function botBar(cls: ClassId, level: number): string[] {
+  const can = CLASS_SKILLS[cls].filter((s) => s.kind !== 'blink' && s.kind !== 'call' && s.from !== 'weapon' && (s.from === 'birth' || s.level <= level)).sort((a, b) => b.level - a.level);
+  const calm = can.filter((s) => !isAttack(s));
+  return [...new Set([...can.filter(isAttack).slice(0, 2), ...calm.slice(0, 1), ...calm.slice(-1)])].map((s) => s.id);
+}

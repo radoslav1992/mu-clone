@@ -1,4 +1,4 @@
-import { CLASSES, ITEMS, TIER_LEVEL, type ClassId } from '../shared/data';
+import { CLASSES, ITEMS, TIER_LEVEL, isSold, type ClassId } from '../shared/data';
 import { takesOpts, writeOpts } from '../shared/options';
 import { secureRandom } from './http';
 
@@ -20,7 +20,7 @@ function rollOpts(base: string, exalted: number) {
       if (!(ex & bit)) { ex |= bit; left--; }
     }
   }
-  return writeOpts({ luck: secureRandom() < 0.22, add: a < 0.72 ? 0 : a < 0.9 ? 1 : a < 0.98 ? 2 : 3, ex });
+  return writeOpts({ luck: secureRandom() < 0.22, skill: ITEMS[base].slot === 'weapon' && (ex > 0 || secureRandom() < 0.35), add: a < 0.72 ? 0 : a < 0.9 ? 1 : a < 0.98 ? 2 : 3, ex });
 }
 
 /** A piece fit for a monster's level, more often than not for the hero it belongs to. */
@@ -40,4 +40,14 @@ export function rollGear(level: number, cls: ClassId, exalted: number, best: boo
   }
   const base = slot === 'weapon' || slot === 'offhand' ? `${slot}_${who}_${tier}` : `${slot}_${tier}`, r = secureRandom();
   return { base, up: r < 0.6 ? 0 : r < 0.85 ? 1 : r < 0.95 ? 2 : 3, opts: rollOpts(base, exalted) };
+}
+
+const LESSONS = Object.values(ITEMS).filter((i) => i.kind === 'lesson').sort((a, b) => b.level - a.level);
+/** An orb or scroll a monster of this level can carry. The ones nobody sells come up more often. */
+export function rollLesson(level: number, cls: ClassId): string | null {
+  const own = secureRandom() < 0.6, near = LESSONS.filter((i) => i.level <= level + 5 && (!own || i.cls === cls)).slice(0, own ? 3 : 9);
+  if (!near.length) return null;
+  const weight = (i: (typeof near)[number]) => (isSold(i) ? 1 : 3);
+  let at = secureRandom() * near.reduce((n, i) => n + weight(i), 0);
+  return (near.find((i) => (at -= weight(i)) < 0) ?? near[0]).id;
 }

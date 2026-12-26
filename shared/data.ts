@@ -1,5 +1,7 @@
 // Game rules shared by the Worker (authority) and the client (display and prediction).
 
+import { LESSONS, LESSON_SHOP_LEVEL, lessonId } from './skills';
+
 export const MAX_LEVEL = 100;
 export const POINTS_PER_LEVEL = 5;
 export const ASCEND_BONUS_POINTS = 120;
@@ -59,41 +61,6 @@ export const CLASSES: Record<ClassId, ClassDef> = {
   },
 };
 
-export type SkillKind = 'self-aoe' | 'target-aoe' | 'single' | 'multi' | 'buff';
-
-export interface SkillDef {
-  id: string;
-  name: string;
-  text: string;
-  kind: SkillKind;
-  cooldown: number;
-  mana: number;
-  mult: number;
-  range: number;
-  radius: number;
-  /** Milliseconds between the cast and the damage landing. */
-  delay: number;
-}
-
-export const SKILLS: Record<ClassId, [SkillDef, SkillDef, SkillDef]> = {
-  knight: [
-    { id: 'spin', name: 'Spinning Slash', text: 'Hits everything around you for 160% damage.', kind: 'self-aoe', cooldown: 2500, mana: 6, mult: 1.6, range: 0, radius: 3.6, delay: 180 },
-    { id: 'slam', name: 'Ground Slam', text: '240% damage in a wide circle. Stuns for 1.2 seconds.', kind: 'self-aoe', cooldown: 6500, mana: 14, mult: 2.4, range: 0, radius: 4.8, delay: 320 },
-    { id: 'rage', name: 'Rage', text: 'Deal 35% more damage for 12 seconds.', kind: 'buff', cooldown: 24000, mana: 18, mult: 1.35, range: 0, radius: 0, delay: 0 },
-  ],
-  warlock: [
-    { id: 'vortex', name: 'Shadow Vortex', text: 'Drags enemies together and hits three times for 70% damage.', kind: 'target-aoe', cooldown: 4000, mana: 14, mult: 0.7, range: 10, radius: 4.2, delay: 250 },
-    { id: 'bolt', name: 'Lightning Bolt', text: '230% damage to one target, arcing to two more for half.', kind: 'single', cooldown: 1900, mana: 8, mult: 2.3, range: 10.5, radius: 5, delay: 80 },
-    { id: 'shield', name: 'Mana Shield', text: 'For 15 seconds, half of all damage drains mana instead of health.', kind: 'buff', cooldown: 26000, mana: 20, mult: 0.5, range: 0, radius: 0, delay: 0 },
-  ],
-  ranger: [
-    { id: 'triple', name: 'Triple Shot', text: 'Three arrows at up to three targets, 130% damage each.', kind: 'multi', cooldown: 2200, mana: 7, mult: 1.3, range: 10.5, radius: 7, delay: 260 },
-    { id: 'frost', name: 'Frost Arrow', text: '210% damage and slows the target by half for 3 seconds.', kind: 'single', cooldown: 4500, mana: 11, mult: 2.1, range: 11, radius: 0, delay: 260 },
-    { id: 'heal', name: 'Healing Aura', text: 'Restores 35% health over 5 seconds to you and nearby allies.', kind: 'buff', cooldown: 18000, mana: 22, mult: 0.35, range: 0, radius: 7, delay: 0 },
-  ],
-};
-
-export const BUFF_MS = { rage: 12000, shield: 15000, heal: 5000 };
 export const POTION_COOLDOWN = 1500;
 export const POTION_HEAL = 0.4;
 
@@ -109,7 +76,10 @@ export type JewelId = 'jewel_ember' | 'jewel_umbral' | 'jewel_rift' | 'jewel_vit
 export interface ItemBase {
   id: string;
   name: string;
-  kind: 'gear' | 'jewel';
+  /** Lessons are the orbs and scrolls that teach a skill. */
+  kind: 'gear' | 'jewel' | 'lesson';
+  /** Lessons: the skill they teach. */
+  skill?: string;
   slot?: EquipSlot;
   cls?: ClassId;
   tier: number;
@@ -202,8 +172,12 @@ JEWELLERY.forEach(([id, name, level, color, gives]) => add({ id, name, kind: 'ge
 add({ id: 'jewel_ember', name: 'Ember Jewel', kind: 'jewel', tier: 1, level: 1, price: 900, color: '#ff8a2a', size: [1, 1] });
 add({ id: 'jewel_umbral', name: 'Umbral Jewel', kind: 'jewel', tier: 2, level: 1, price: 2400, color: '#8a5cff', size: [1, 1] });
 add({ id: 'jewel_rift', name: 'Rift Jewel', kind: 'jewel', tier: 3, level: 1, price: 6000, color: '#2ee6c8', size: [1, 1] });
-
 add({ id: 'jewel_vital', name: 'Vital Jewel', kind: 'jewel', tier: 4, level: 1, price: 4000, color: '#ff4f86', size: [1, 1] });
+
+for (const s of LESSONS) add({
+  id: lessonId(s.id), name: `${s.cls === 'warlock' ? 'Scroll' : 'Orb'} of ${s.name}`, kind: 'lesson', skill: s.id, cls: s.cls, tier: 1 + Math.floor(s.level / 20), level: s.level,
+  price: 400 + Math.round((s.level * s.level * 14) / 100) * 100, color: s.color, size: s.cls === 'warlock' ? [1, 2] : [1, 1],
+});
 
 /** Pieces with an upgrade level. */
 export const canTemper = (id: string) => ITEMS[id].kind === 'gear' && !ITEMS[id].plain;
@@ -261,6 +235,8 @@ export const RECIPES: Recipe[] = [
 // ---------------------------------------------------------------- gold shop
 
 export interface GoldOffer { sku: string; name: string; text: string; price: number; item?: string; potions?: 'hp' | 'mp'; qty: number }
+/** Whether a piece can be bought from Mirelle, or only be found. */
+export const isSold = (b: ItemBase) => b.kind === 'lesson' && b.level <= LESSON_SHOP_LEVEL;
 export function goldShop(cls: ClassId): GoldOffer[] {
   const out: GoldOffer[] = [
     { sku: 'hp10', name: 'Health Potion', text: 'Ten draughts. Each restores 40% health.', price: 150, potions: 'hp', qty: 10 },
@@ -272,6 +248,7 @@ export function goldShop(cls: ClassId): GoldOffer[] {
       out.push({ sku: id, name: b.name, text: `Requires level ${b.level}.`, price: b.price, item: id, qty: 1 });
     }
   }
+  for (const b of Object.values(ITEMS)) if (b.cls === cls && isSold(b)) out.push({ sku: b.id, name: b.name, text: `Requires level ${b.level}.`, price: b.price, item: b.id, qty: 1 });
   return out;
 }
 

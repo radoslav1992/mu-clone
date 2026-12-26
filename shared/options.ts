@@ -1,11 +1,12 @@
 import { ITEMS } from './data';
+import { weaponSkill } from './skills';
 
 /**
  * What a piece of gear can carry besides its upgrade level. It is stored and sent as a short string, so two
- * pieces are the same exactly when their strings are: `L` for luck, `a3` for bonus level 3, and `x` with the
- * exalted options as hexadecimal bits. An ordinary piece has an empty string.
+ * pieces are the same exactly when their strings are: `L` for luck, `S` for a weapon that carries a skill,
+ * `a3` for bonus level 3, and `x` with the exalted options as hexadecimal bits. An ordinary piece has an empty string.
  */
-export interface Opts { luck: boolean; add: number; ex: number }
+export interface Opts { luck: boolean; skill: boolean; add: number; ex: number }
 
 export const ADD_MAX = 4;
 export const LUCK_CRIT = 3;
@@ -19,13 +20,13 @@ export function readOpts(s: string | null | undefined): Opts {
   const key = s ?? '';
   let o = seen.get(key);
   if (!o) {
-    const m = /^(L?)(?:a([1-9]))?(?:x([0-9a-f]{1,2}))?$/.exec(key);
-    o = { luck: !!m?.[1], add: Math.min(ADD_MAX, Number(m?.[2] ?? 0)), ex: parseInt(m?.[3] ?? '0', 16) & 63 };
+    const m = /^(L?)(S?)(?:a([1-9]))?(?:x([0-9a-f]{1,2}))?$/.exec(key);
+    o = { luck: !!m?.[1], skill: !!m?.[2], add: Math.min(ADD_MAX, Number(m?.[3] ?? 0)), ex: parseInt(m?.[4] ?? '0', 16) & 63 };
     if (seen.size < 5000) seen.set(key, o);
   }
   return o;
 }
-export const writeOpts = (o: Opts) => `${o.luck ? 'L' : ''}${o.add ? `a${o.add}` : ''}${o.ex ? `x${o.ex.toString(16)}` : ''}`;
+export const writeOpts = (o: Opts) => `${o.luck ? 'L' : ''}${o.skill ? 'S' : ''}${o.add ? `a${o.add}` : ''}${o.ex ? `x${o.ex.toString(16)}` : ''}`;
 
 export const EX = {
   /** For weapons, off-hands that strike, and pendants. */
@@ -68,8 +69,9 @@ export function addStep(baseId: string) {
 export const takesOpts = (baseId: string) => ITEMS[baseId].kind === 'gear';
 
 /** One line for each option, in the order they are shown. */
-export function optLines(baseId: string, opts: string | null | undefined): { kind: 'luck' | 'add' | 'ex'; text: string }[] {
-  const o = readOpts(opts), out: { kind: 'luck' | 'add' | 'ex'; text: string }[] = [];
+export function optLines(baseId: string, opts: string | null | undefined): { kind: 'skill' | 'luck' | 'add' | 'ex'; text: string }[] {
+  const o = readOpts(opts), out: { kind: 'skill' | 'luck' | 'add' | 'ex'; text: string }[] = [], cls = ITEMS[baseId].cls;
+  if (o.skill && cls) out.push({ kind: 'skill', text: `Skill: ${weaponSkill(cls).name}` });
   if (o.luck) out.push({ kind: 'luck', text: `Luck: critical chance +${LUCK_CRIT}%${ITEMS[baseId].plain ? '' : `, upgrades +${Math.round(LUCK_FORGE * 100)}%`}` });
   if (o.add) {
     const n = addStep(baseId) * o.add, k = addKind(baseId);
@@ -88,5 +90,5 @@ export function optWorth(opts: string | null | undefined) {
   const o = readOpts(opts);
   let n = 0;
   for (let b = o.ex; b; b >>= 1) n += b & 1;
-  return (o.luck ? 1.4 : 1) * (1 + o.add * 0.3) * (1 + n * 2);
+  return (o.luck ? 1.4 : 1) * (o.skill ? 1.4 : 1) * (1 + o.add * 0.3) * (1 + n * 2);
 }

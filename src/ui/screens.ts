@@ -1,4 +1,5 @@
-import { CLASSES, MAX_CHARACTERS, SKILLS, type ClassId } from '../../shared/data';
+import { CLASSES, MAX_CHARACTERS, type ClassId } from '../../shared/data';
+import { CLASS_SKILLS } from '../../shared/skills';
 import type { Appearance } from '../../shared/protocol';
 import { ZONES } from '../../shared/world';
 import { api } from '../api';
@@ -80,7 +81,8 @@ export class Screens {
     this.put('panel make', h('h2', null, 'Create a hero'),
       h('div', { class: 'classes', role: 'radiogroup', 'aria-label': 'Class' }, (Object.keys(CLASSES) as ClassId[]).map((k) => h('button', { role: 'radio', 'aria-checked': String(k === this.cls), onclick: () => { this.cls = k; this.create(); } }, h('img', { src: icon(`weapon_${k}_4`), alt: '' }), CLASSES[k].name))),
       h('p', null, c.blurb),
-      h('ul', { class: 'skills' }, SKILLS[this.cls].map((s) => h('li', null, h('img', { src: icon(s.id), alt: '' }), h('div', null, h('b', null, s.name), h('small', null, s.text))))),
+      h('ul', { class: 'skills' }, CLASS_SKILLS[this.cls].filter((s) => s.from === 'birth').map((s) => h('li', null, h('img', { src: icon(s.id), alt: '' }), h('div', null, h('b', null, s.name), h('small', null, s.text))))),
+      h('p', { class: 'dim' }, 'Six more are learned from orbs and scrolls, and some weapons carry one of their own.'),
       h('form', { class: 'cred', onsubmit: async (e: Event) => {
         e.preventDefault();
         err.textContent = '';

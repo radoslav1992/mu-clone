@@ -31,7 +31,9 @@ To play from a phone on the same network, open the "Network" address that Vite p
 | --- | --- | --- |
 | Move | Click the ground | Drag on the left half of the screen, or tap the ground |
 | Attack | Click a monster | Tap a monster, or the large sword button |
-| Skills | `1` `2` `3` | The three skill buttons |
+| Skills | `1` to `5` | The five skill buttons |
+| Choose the skills on the bar | `K`, or right-click a place on the bar | Hero, then Skills, or press an empty place |
+| Learn from an orb or scroll | Double-click it | Tap it twice |
 | Health and mana potions | `Q` `W` | The two flask buttons |
 | Loot | `Space` | The chest button |
 | Auto-Hunt | `H` | The crossed swords button |
@@ -105,6 +107,7 @@ migrations/   D1 schema
 shared/       Rules used by both sides: items, formulas, maps, movement, wire protocol
 worker/       index.ts (REST routes), auth, characters, forge, shop, payments
               zone.ts (the authoritative Durable Object), entities.ts,
+              arts.ts (what every skill does),
               social.ts and trade.ts (chat, invitations, trades), party.ts (all parties)
 src/          game.ts (rendering loop, prediction, events), api, input, audio, music
   gfx/        Surfaces, sculpted models, lighting, scenery, effects, item pictures

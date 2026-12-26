@@ -61,6 +61,8 @@
   /* ------------------------------------------------------------ hud */
   #hud { @apply fixed inset-0; text-shadow: 0 1px 2px #000; }
   .top-left { @apply absolute flex flex-col items-start gap-1.5; left: calc(12px + var(--sl)); top: calc(10px + var(--st)); }
+  .buffs { @apply flex gap-1.5; &:empty { display: none; } }
+  .buff { @apply relative overflow-hidden; width: 32px; height: 32px; box-shadow: 0 0 0 1px #6b6055, 0 2px 5px rgb(0 0 0 / .8); img { @apply h-full w-full; } .cd { @apply absolute inset-0; background: conic-gradient(rgb(6 4 8 / .72) calc(var(--cd, 0) * 1turn), transparent 0); } span { @apply absolute bottom-0 right-0.5 tabular-nums; font-size: 11px; font-weight: bold; text-shadow: 0 0 3px #000, 0 1px 1px #000; } }
   .plate { b { @apply font-display font-normal; font-size: 21px; line-height: 1.1; color: #f3e4be; text-shadow: 0 1px 0 #000, 0 2px 8px #000; } }
   .place { @apply flex items-baseline gap-2.5; }
   .coords { @apply tabular-nums; color: #c9bfa8; }
@@ -100,12 +102,14 @@
     &::after { content: ""; @apply pointer-events-none absolute; inset: -5px; background: var(--rim) center / 100% 100%; }
     &::before { content: ""; @apply pointer-events-none absolute inset-0 z-1; box-shadow: inset 0 0 9px 1px rgb(0 0 0 / .85); }
     kbd { @apply absolute left-1 top-0.5 z-2 font-ui; font-size: 10px; color: #f5e8c8; text-shadow: 0 0 3px #000, 0 1px 1px #000; }
-    .n { @apply absolute bottom-0.5 right-1 z-2 tabular-nums; font-size: 12px; font-weight: bold; text-shadow: 0 0 3px #000, 0 1px 1px #000; }
+    .n { @apply pointer-events-none absolute bottom-0.5 right-1 z-2 tabular-nums; font-size: 12px; font-weight: bold; text-shadow: 0 0 3px #000, 0 1px 1px #000; }
     .cd { @apply absolute inset-0; background: conic-gradient(rgb(6 4 8 / .8) calc(var(--cd, 0) * 1turn), transparent 0); transform: scaleX(-1); }
     &:hover { filter: brightness(1.22); }
     &:active img { transform: scale(.92); }
     &.dry img { filter: saturate(.25) brightness(.55); }
     &.sk .n { @apply inset-0 grid place-items-center; right: 0; font-size: 18px; }
+    &.none .n::after { content: "+"; color: #8a7a5c; font-size: 22px; font-weight: normal; }
+    &.off img { filter: grayscale(1) brightness(.5); }
     &.auto.on { box-shadow: 0 0 0 3px var(--color-candle), 0 0 16px 4px var(--color-candle); animation: pulse 1.6s ease-in-out infinite; }
   }
   /* The three window buttons, cast as part of the bar. */
@@ -197,8 +201,10 @@
     .strike { --s: 78px; --r: 0px; --x: 0; --y: 0; background: radial-gradient(#5a4a40, #1c1719); img { padding: 12px; } }
     .sk { --s: 54px; --r: 82px; }
     .sk1 { --x: 1; --y: 0; } .sk2 { --x: .707; --y: .707; } .sk3 { --x: 0; --y: 1; }
-    .pot, .act { --s: 46px; --r: 142px; background: radial-gradient(#3a343c, #141116); img { padding: 5px; } }
-    .loot { --x: 1; --y: -.1; } .pmp { --x: .84; --y: .5; } .php { --x: .5; --y: .84; } .auto { --x: -.1; --y: 1; }
+    /* Two more skills share the outer ring with the potions: loot, 4, mana, health, 5, hunt. */
+    .sk4, .sk5 { --s: 48px; --r: 148px; } .sk4 { --x: .969; --y: .249; } .sk5 { --x: .249; --y: .969; }
+    .pot, .act { --s: 45px; --r: 148px; background: radial-gradient(#3a343c, #141116); img { padding: 5px; } }
+    .loot { --x: .994; --y: -.105; } .pmp { --x: .821; --y: .571; } .php { --x: .571; --y: .821; } .auto { --x: -.105; --y: .994; }
     .chat { @apply static; width: min(62vw, 300px); } .lines { max-height: 140px; font-size: 12px; li.old, li:nth-last-child(n+4) { display: none; } }
     .talk { @apply pointer-events-auto absolute gap-1.5 p-2; left: 0; right: 0; top: 0; padding: calc(8px + var(--st)) calc(8px + var(--sr)) 8px calc(8px + var(--sl)); background: rgb(12 9 13 / .94); input { height: 44px; font-size: 16px; } .btn { min-height: 44px; } }
     .doors { @apply mt-0.5; } .mates { @apply grid grid-cols-2; } .mate { width: 116px; font-size: 11.5px; } .mate small { font-size: 10px; }
@@ -314,6 +320,8 @@
   .note { @apply flex items-center gap-3 p-2; background: rgb(143 167 196 / .16); }
   .keys { @apply mt-1 flex flex-col gap-1; div { @apply flex gap-3; } dt { width: 92px; flex: none; color: #f0dfb6; } }
   .veil { @apply pointer-events-auto absolute inset-0 grid place-items-center; background: rgb(5 3 6 / .7); .win { @apply static; width: min(400px, calc(100% - 24px)); } }
+  .bar { @apply flex justify-center gap-2; .cell { @apply relative; b { @apply absolute left-1 top-0 z-2 font-normal; right: auto; bottom: auto; font-size: 12px; color: #f5e8c8; text-shadow: 0 0 3px #000, 0 1px 1px #000; } } }
+  .book { li { @apply gap-2.5; &.far { .pic img { filter: grayscale(.8) brightness(.6); } h3 { color: #a2968a; } } } .pic { @apply h-11 w-11; img { @apply p-0; } } .btn { min-width: 84px; padding-inline: 8px; } .how { color: #c9b48a; } }
   .folk { @apply flex flex-col gap-1; li { @apply flex items-center gap-1.5 py-1.5 pr-1.5 pl-2.5; background: rgb(0 0 0 / .26); } div { @apply mr-auto min-w-0; } b { @apply block truncate font-normal; font-size: 14px; } small { @apply block; color: #a2968a; } .btn { padding: 0 10px; } }
   .win.trade .detail { margin-bottom: 0; padding-bottom: 8px; }
   .win.trade {

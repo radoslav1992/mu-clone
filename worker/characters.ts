@@ -5,6 +5,7 @@ import {
 import { findRoom, isSound, pack, planMove, planTidy, type Loc } from '../shared/bag';
 import { gearFrom, type Gear, type Place } from '../shared/formulas';
 import { optWorth, readOpts } from '../shared/options';
+import { BAR, SKILLS, knows, learned, readBar } from '../shared/skills';
 import type { Appearance, CharacterSummary, CharacterView, Look, UserView } from '../shared/protocol';
 import { ZONES, isZone, type ZoneId } from '../shared/world';
 import type { UserRow } from './auth';
@@ -18,6 +19,7 @@ export interface CharacterRow {
   hp: number; mp: number; gold: number; hp_potions: number; mp_potions: number;
   forge_charms: number; bag_rows: number; wing_skin: string | null; aura_skin: string | null; pet_active: number;
   zone: ZoneId; x: number; z: number; session_nonce: string | null; kit: number;
+  skills: string; bar: string;
 }
 
 export const slotOf = (s: EquipSlot) => EQUIP_SLOTS.indexOf(s);
@@ -329,6 +331,45 @@ export async function ascend(env: Env, c: CharacterRow) {
      WHERE id = ? AND level >= ? AND resets = ?`,
   ).bind(b.str, b.agi, b.vit, b.ene, ASCEND_BONUS_POINTS, c.id, MAX_LEVEL, c.resets).run();
   if (!r.meta.changes) throw new ApiError(409, `Reach level ${MAX_LEVEL} to ascend.`);
+  await syncAfter(env, c);
+}
+
+// ---------------------------------------------------------------- skills
+
+/** Reads an orb or scroll. It is used up, and the skill takes the first empty place on the bar. */
+export async function learn(env: Env, c: CharacterRow, body: Record<string, unknown>) {
+  const db = env.DB, item = await db.prepare(`SELECT id, base_id FROM inventory_items WHERE id = ? AND character_id = ? AND location = 'bag'`)
+    .bind(str(body.itemId, 'itemId'), c.id).first<ItemRow>();
+  const b = item && ITEMS[item.base_id], skill = b?.skill && SKILLS[b.skill];
+  if (!item || !b || !skill) throw new ApiError(404, 'That item is not in your bag.');
+  if (skill.cls !== c.class) throw new ApiError(409, `Only ${skill.cls === 'ranger' ? 'a' : 'an'} ${CLASSES[skill.cls].name} can learn ${skill.name}.`);
+  const known = learned(c.skills, c.class);
+  if (known.includes(skill.id)) throw new ApiError(409, `You already know ${skill.name}.`);
+  // The room may be ahead of the stored level by up to ten seconds.
+  await syncBefore(env, c);
+  const bar = readBar(c.bar, c.class), free = bar.indexOf('');
+  if (free >= 0) bar[free] = skill.id;
+  try {
+    await db.batch([
+      assertSql(db, `EXISTS (SELECT 1 FROM inventory_items WHERE id = ? AND character_id = ? AND location = 'bag')`, item.id, c.id),
+      assertSql(db, 'EXISTS (SELECT 1 FROM characters WHERE id = ? AND skills = ? AND (level >= ? OR resets > 0))', c.id, c.skills, skill.level),
+      db.prepare('DELETE FROM inventory_items WHERE id = ?').bind(item.id),
+      db.prepare('UPDATE characters SET skills = ?, bar = ? WHERE id = ?').bind([...known, skill.id].join(), bar.join(), c.id),
+    ]);
+  } catch (e) {
+    if (isAssertFailure(e)) throw new ApiError(409, `${skill.name} requires level ${skill.level}.`);
+    throw e;
+  }
+  await syncAfter(env, c);
+}
+
+/** Puts skills on the bar. A skill lent by a weapon may stay there while another weapon is in hand. */
+export async function setBar(env: Env, c: CharacterRow, body: Record<string, unknown>) {
+  const want = body.bar;
+  if (!Array.isArray(want) || want.length !== BAR || want.some((id) => typeof id !== 'string')) throw new ApiError(400, 'Missing or invalid "bar".');
+  const ids = want as string[];
+  if (ids.some((id, i) => id && (!knows(c.class, c.skills, true, id) || ids.indexOf(id) !== i))) throw new ApiError(400, 'You do not know that skill.');
+  await env.DB.prepare('UPDATE characters SET bar = ? WHERE id = ?').bind(ids.join(), c.id).run();
   await syncAfter(env, c);
 }
 

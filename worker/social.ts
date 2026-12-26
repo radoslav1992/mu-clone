@@ -201,7 +201,7 @@ export class Social {
   private open(a: Hero, b: Hero) {
     const half = (h: Hero): Half => ({ h, items: [], gold: 0, ok: false });
     a.deal = b.deal = { rev: 1, halves: [half(a), half(b)], busy: false };
-    for (const h of [a, b]) { h.goal = null; h.target = 0; h.lootGoal = 0; h.queued = -1; }
+    for (const h of [a, b]) { h.goal = null; h.target = 0; h.lootGoal = 0; h.queued = ''; }
     this.show(a.deal);
   }
   private show(d: Deal) {

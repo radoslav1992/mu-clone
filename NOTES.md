@@ -8,7 +8,7 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 
 ## Who decides what
 
-- One Durable Object per zone (`haven`, `ashen`, `spire`) owns positions, health, cooldowns, spawns, damage and drops. Clients send intentions ("walk here", "cast skill 2 at that monster") and never results.
+- One Durable Object per zone (`haven`, `ashen`, `spire`) owns positions, health, cooldowns, spawns, damage and drops. Clients send intentions ("walk here", "cast Falling Star at that monster") and never results.
 - D1 owns everything of lasting value: gold, shards, items, upgrades, levels. The zone holds unsaved changes and writes them as deltas every 10 seconds, when a player leaves, and before the Worker spends anything.
 - Before a purchase, forge attempt or stat change, the Worker asks the zone to save the character. Afterwards it tells the zone to reload it. The D1 write is one transaction, and `CHECK` constraints and a unique index on bag cells stop overdrafts and duplicated items when requests race.
 - Each session stamps the character with a random value. A second window takes over cleanly, and a stale zone cannot overwrite newer data.
@@ -53,6 +53,22 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 - **Balance:** a full set lets a hero stand about 1.7 times as many blows as helmet and armor alone. To answer that, monsters hit up to 20% harder with level, and gear drops from 7.5% of kills instead of 5%.
 - **Heroes from before** get gloves, trousers and boots of the tier of the armor they wear, once, the next time their list of heroes is read (`kit` in `characters`).
 - **How options are stored:** a short string on the item, such as `La2x5` (`shared/options.ts`). Two pieces are the same exactly when their strings are, which keeps the checks in trades and drops simple.
+
+## Skills
+
+- **Ten for each class:** three from the start, six learned from orbs (knights and rangers) or scrolls (warlocks), and one that comes with the weapon. They are listed with their numbers in `shared/skills.ts`, which the client and the server both read.
+- **Learning** uses up the orb or scroll. Mirelle sells the ones up to level 32. The rest are found: 1.2% of kills and 60% of zone bosses leave one, more often than not for the hero it belongs to.
+- **Weapon skills:** 35% of the weapons that drop carry the skill of their class, and exalted ones always do. It can be cast only while that weapon is worn.
+- **The bar** has five places and is saved with the hero. A new skill takes the first free place. The skills page opens with `K`, by right-clicking a place, or by pressing an empty one.
+- **One at a time:** 0.42 seconds pass between two skills, whatever their own waiting times are.
+- **Combo:** from level 50, a knight who lands three different attack skills within 4 seconds of each other sets off a burst for 150% damage around the last target. Dots over the hero's name count the steps.
+- **Songs and vigor** last a minute, help every hero close by, and grow with the caster's stats. Two of the same do not add up; the stronger one stays.
+- **Poison** hurts once a second, and what it kills is credited to whoever cast it.
+- **Blink** goes to the pointer, or straight ahead on a touch screen, up to 9 paces. It passes over walls but never ends inside one, and it does not work in Haven.
+- **The called beast** is the kind of monster that suits the ranger's level. It follows, fights, draws attacks, and earns its master the experience and loot. It stays until it falls or its master leaves the area, and catches up at once if it is left far behind.
+- **Auto-Hunt** uses only what is on the bar, so the player decides what it spends mana on.
+- **Balance:** worked out for one enemy at a time, a full bar at level 80 does 1.5 to 2 times the damage of the three starting skills, and costs two to three times the mana. To answer that, monsters above level 30 have more health, up to 30% more from level 80. Heroes from about level 50 therefore level faster than before if they learn what they find, and slower if they do not.
+- **Adventurer bots** carry two attacks and one or two songs. They neither make combos nor call beasts, and they leave alone what a player is fighting.
 
 ## Playing together
 
@@ -102,6 +118,7 @@ Everything is still made in code at start-up. No model, texture or picture file 
 - **Grass** is one carpet of about 15,000 small cards (5,000 on touch) that wraps around whoever the camera follows (`lawn` in `gfx/nature.ts`). Each card looks up what lies beneath it, so paths and floors stay bare, and the cost is the same in any zone: one draw call.
 - **Characters.** Bodies and heads are sculpted from blended shapes and meshed at load. Plate, cloth and blades are swept from profiles (`gfx/sculpt.ts`, `gfx/models.ts`). A figure is one skinned mesh with one material, so it costs one draw call plus its shadow.
 - **Items and interface.** Bag icons, dropped gear, window frames, slot rims and the orb settings are rendered from those same models (`gfx/relics.ts`). Icons are painted a few at a time while the title screen is up.
+- **Skill effects** are made of a few pooled parts, such as rings, flames, falling rock, ice and mist, each with its own small shader (`gfx/fx.ts`). `gfx/spells.ts` puts them together for every skill.
 - **Speed.** About once a second the median frame time is checked. If it runs long, the resolution drops first, then bloom, then half the grass, then shadows, then resolution once more. The ground is drawn after what stands on it, so hidden ground is never shaded. Trees, rocks and grass are split into 26 m squares so only the visible ones are drawn. Touch devices use smaller textures, coarser models, fewer lights and less grass.
 - Measured with 3 heroes and 10 monsters in view, counting the shadow pass: about 160 draw calls and 0.9 million triangles in the Ashen Plains on desktop, 130 and 0.5 million on touch. The grass carpet, fences and lamps came later and add about 0.03 million triangles in the Ashen Plains and 0.08 million in Haven, with at most five more draw calls. Frame rate has not been measured on real hardware, because the build machine has no GPU. Each frame does clearly more pixel work than the first version did, so check a mid-range phone first.
 
@@ -109,5 +126,6 @@ Everything is still made in code at start-up. No model, texture or picture file 
 
 - `vaelmoor-db` was created in Eastern Europe (`EEUR`) and holds the schema from `0001_init.sql`. The migration is recorded in `d1_migrations`, so `npm run db:migrate:remote` will not apply it twice.
 - `0002_gear.sql` adds the options of items and the `kit` mark on heroes. It only adds columns, so the release before it keeps working on the new schema. The other way round does not work: **apply it before this version goes live**, or no hero can be loaded.
+- `0003_skills.sql` adds the learned skills and the bar to heroes. It only adds columns too, and the same rule holds: **apply it before this version goes live**. Heroes from before start with the three skills they had, in the same places.
 - Pieces that take several squares needed no migration. `slot` now means the top-left square, and `bag_rows` still counts from 4, with 4 more rows added in code (`BAG_EXTRA_ROWS`).
 - Bags filled before pieces had sizes are packed again the first time they are read. If everything no longer fits, the rest goes into shaded rows below the bag. Those pieces can be worn, sold, stored or moved up, and nothing is deleted.

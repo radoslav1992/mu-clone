@@ -1,4 +1,5 @@
 import type { ClassId, ItemRow } from './data';
+import type { BuffId } from './skills';
 import type { ZoneId } from './world';
 
 /** A worn piece as others see it. The third number is 1 on an exalted piece. */
@@ -32,21 +33,28 @@ export interface HeroSpawn {
   f: number;
   bot?: 1;
 }
-export interface MobSpawn { k: 'm'; id: number; m: string; l: number; x: number; z: number; h: number; f: number }
+export interface MobSpawn {
+  k: 'm'; id: number; m: string; l: number; x: number; z: number; h: number; f: number;
+  /** A beast that fights for this hero. */
+  o?: number;
+}
 export type Spawn = HeroSpawn | MobSpawn;
 
 /** [id, x, z, hp percent, flags] */
 export type Update = [number, number, number, number, number];
 
-export const F = { MOVING: 1, DEAD: 2, STUN: 4, SLOW: 8, RAGE: 16, SHIELD: 32, HEAL: 64 } as const;
+export const F = { MOVING: 1, DEAD: 2, STUN: 4, SLOW: 8, RAGE: 16, SHIELD: 32, HEAL: 64, VIGOR: 128, WARD: 256, MIGHT: 512, POISON: 1024, BROKEN: 2048 } as const;
 
 export interface DropView { id: number; k: 'gold' | 'item'; b?: string; up?: number; op?: string; q: number; x: number; z: number; o: number }
 
 export type GameEvent =
   | ['atk', src: number, target: number]
+  /** The place is where the skill lands. For a leap or a blink that is where the hero ends up. */
   | ['skill', src: number, skill: string, x: number, z: number, targets: number[]]
-  /** `how`: 0 plain, 1 critical, 2 exalted, 3 blocked. An amount of 0 is a miss. */
-  | ['dmg', target: number, src: number, amount: number, how: 0 | 1 | 2 | 3]
+  /** A knight's third attack in a row, bursting around this place. */
+  | ['combo', src: number, x: number, z: number]
+  /** `how`: 0 plain, 1 critical, 2 exalted, 3 blocked, 4 poison. An amount of 0 is a miss. */
+  | ['dmg', target: number, src: number, amount: number, how: 0 | 1 | 2 | 3 | 4]
   | ['die', id: number, killer: number]
   | ['level', id: number, level: number]
   | ['potion', id: number, kind: 'hp' | 'mp']
@@ -58,8 +66,12 @@ export interface Me {
   hp: number; mp: number; mhp: number; mmp: number;
   lv: number; exp: number; gold: number; pts: number;
   hpp: number; mpp: number;
-  /** Milliseconds left on each skill. Sent only when a skill is cast. */
-  cd: [number, number, number];
+  /** Milliseconds left on each skill that is not ready. Sent only when a skill is cast. */
+  cd: Record<string, number>;
+  /** Songs, shouts and shields at work on this hero, with the milliseconds each has left. Sent when they change. */
+  bf: [BuffId, number][];
+  /** How far a knight's combo has come: 0, 1 or 2 attacks. */
+  ch: number;
   auto: 0 | 1;
 }
 
@@ -118,7 +130,8 @@ export type ClientMsg =
   | { t: 'mv'; x: number; z: number }
   | { t: 'stop' }
   | { t: 'atk'; id: number }
-  | { t: 'sk'; i: number; id?: number; x?: number; z?: number }
+  /** The place is where to blink to. */
+  | { t: 'sk'; s: string; id?: number; x?: number; z?: number }
   | { t: 'pot'; k: 'hp' | 'mp' }
   | { t: 'loot'; id?: number }
   | { t: 'auto'; on: boolean }
@@ -145,6 +158,8 @@ export interface CharacterView {
   str: number; agi: number; vit: number; ene: number; stat_points: number;
   gold: number; hp_potions: number; mp_potions: number; forge_charms: number; bag_rows: number;
   wing_skin: string | null; aura_skin: string | null; pet_active: number; zone: ZoneId;
+  /** Skills learned, and the five on the bar. See skills.ts. */
+  skills: string; bar: string;
   items: ItemRow[];
 }
 export interface ServerConfig { sandbox: boolean; spirePeriodMs: number; spireOpenMs: number; now: number }

@@ -153,8 +153,10 @@ export class Overlay {
         if (a.hero.bot) this.text('Adventurer', '#7d8c7a', 10, head.x, head.y - 22);
         else if (a.hero.r > 0) this.text(`Ascended ${a.hero.r}`, '#d9a0ff', 10, head.x, head.y - 22);
         if (a.hpShown < 99.5 && !(a.flags & F.DEAD)) this.bar(head.x, head.y + 1, 44, a.hpShown, self ? '#5fbf6a' : '#6f9fd0');
+        if (self && this.combo) this.pips(head.x, head.y - (a.hero.r > 0 ? 40 : 27), this.combo);
       } else if (a.mob) {
         const hot = now - a.hurtAt < 5000;
+        if (a.master) { this.text(a.name, a.master === meId ? '#bff0c8' : '#8fae98', 10, head.x, head.y - 9); if (hot || a.hpShown < 99) this.bar(head.x, head.y, 40, a.hpShown, '#6fb8a0'); continue; }
         if (focusOn || a.mob.boss) this.text(`${a.name}  ${a.level}`, a.mob.boss ? '#ff9a5a' : '#ffb9a4', a.mob.boss ? 14 : 12, head.x, head.y - 11);
         if (focusOn || hot || a.mob.boss) this.bar(head.x, head.y, a.mob.boss ? 96 : 46, a.hpShown, '#c43a34');
       }
@@ -178,6 +180,17 @@ export class Overlay {
       if (!p.on) continue;
       const pop = k < 0.14 ? 0.6 + (k / 0.14) * 0.7 : 1.3 - Math.min(1, (k - 0.14) / 0.14) * 0.3;
       this.text(f.text, f.color, f.size, p.x + f.dx * k, p.y - f.rise * (1 - (1 - k) * (1 - k)), k > 0.65 ? (1 - k) / 0.35 : 1, pop, false);
+    }
+  }
+  /** How many attacks of a combo have landed. */
+  combo = 0;
+  private pips(x: number, y: number, n: number) {
+    const c = this.ctx;
+    for (let i = 0; i < 3; i++) {
+      const r = i < n ? 6 : 4.5, px = x + (i - 1) * 16;
+      c.beginPath(); c.moveTo(px, y - r); c.lineTo(px + r, y); c.lineTo(px, y + r); c.lineTo(px - r, y); c.closePath();
+      c.fillStyle = i < n ? '#ffd23a' : 'rgba(10,8,10,.7)'; c.fill();
+      c.lineWidth = 1.5; c.strokeStyle = i < n ? '#fff6d0' : '#a08456'; c.stroke();
     }
   }
   private bar(x: number, y: number, w: number, pct: number, color: string) {
