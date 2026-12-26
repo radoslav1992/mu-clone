@@ -10,6 +10,8 @@ export interface Env {
   PAYMENT_PROVIDER: string;
   SPIRE_PERIOD_MIN: string;
   SPIRE_OPEN_MIN: string;
+  RAID_PERIOD_MIN: string;
+  RAID_OPEN_MIN: string;
   JWT_SECRET?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
@@ -22,6 +24,12 @@ export interface Env {
 export const spireTiming = (env: Env) => ({
   periodMs: Math.max(1, Number(env.SPIRE_PERIOD_MIN) || 10) * 60_000,
   openMs: Math.max(0.5, Number(env.SPIRE_OPEN_MIN) || 3) * 60_000,
+});
+
+/** A period of 0 turns raids off. */
+export const raidTiming = (env: Env) => ({
+  periodMs: Math.max(0, Number(env.RAID_PERIOD_MIN ?? 12) || 0) * 60_000,
+  openMs: Math.max(0.5, Number(env.RAID_OPEN_MIN) || 6) * 60_000,
 });
 
 /**

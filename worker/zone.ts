@@ -1,9 +1,10 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  CLASSES, ITEMS, MAX_LEVEL, MOBS, POTION_COOLDOWN, POTION_HEAL, SPIRE_MOB, VIP_EXP, VIP_JEWEL, isMelee, type ItemRow,
+  CLASSES, ITEMS, MAX_LEVEL, MOBS, POTION_COOLDOWN, POTION_HEAL, SPIRE_MOB, VIP_EXP, VIP_JEWEL, casketOf, isMelee, type ItemRow,
 } from '../shared/data';
 import { sizeOf } from '../shared/bag';
 import { expFactor, expToNext, mitigate, spireLevel, toughness } from '../shared/formulas';
+import { WYRM } from '../shared/raids';
 import type { ClientMsg, GameEvent, ServerMsg, Spawn, SpireView, Update } from '../shared/protocol';
 import {
   LOOT_RADIUS, PET_LOOT_RADIUS, PORTAL_RADIUS, SPIRE_WAVES, ZONES, entryLevel, floorOf, isTown, isZone, needs, resolve, sameFloor, sees, spireWindow, step, type Portal, type Vec, type Zone, type ZoneId,
@@ -14,9 +15,11 @@ import { BEARERS, pointsPerLevel, proofs, trialOf } from '../shared/trials';
 import { Arts } from './arts';
 import { asHero, bagInsert, type CharacterRow } from './characters';
 import { Beast, Hero, Mob, dropView, makeBot, type Drop } from './entities';
-import { spireTiming, type Env } from './env';
+import { raidTiming, spireTiming, type Env } from './env';
 import { isAssertFailure, isUniqueFailure, secureRandom } from './http';
+import { command, dismiss } from './lords';
 import type { Party } from './party';
+import { Raids, type Field } from './raids';
 import { Social } from './social';
 import { rollGear, rollLesson } from './spoils';
 
@@ -78,6 +81,20 @@ export class ZoneRoom extends DurableObject<Env> {
     appear: (b) => { this.added.push(b); },
     vanish: (id) => { this.removed.push(id); },
   });
+
+  private field: Field = {
+    heroes: this.heroes, mobs: this.mobs, beasts: this.beasts,
+    zone: () => this.zone,
+    timing: () => raidTiming(this.env),
+    store: this.ctx.storage.kv,
+    tell: (e) => { this.events.push(e); },
+    wait: (ms, run) => this.wait(ms, run),
+    spawn: (id, level, x, z) => this.spawnMob(id, level, x, z, -1),
+    hurt: (h, m, mult) => this.hurt(h, m, mult),
+    hurtBeast: (b, m) => this.arts.hurtBeast(b, m),
+    vanish: (m) => { if (this.mobs.delete(m.id)) this.removed.push(m.id); },
+  };
+  private raids = new Raids(this.field);
 
   // Changes collected during a tick and sent as one frame.
   private added: (Hero | Mob | Beast)[] = [];
@@ -242,6 +259,7 @@ export class ZoneRoom extends DurableObject<Env> {
   private empty() {
     this.stop();
     this.later = [];
+    this.raids.forget();
     if (this.zone.id === 'spire') {
       this.mobs.clear();
       this.drops.clear();
@@ -522,7 +540,7 @@ export class ZoneRoom extends DurableObject<Env> {
   }
   /** Takes health from a monster in a hero's name. `src` is who is seen to do it: the hero, or their beast. */
   private harm(h: Hero, m: Mob, dmg: number, how: 0 | 1 | 2 | 4, src = h.id) {
-    if (!this.mobs.has(m.id)) return;
+    if (!this.mobs.has(m.id) || m.aloft) return;
     m.hp -= dmg;
     m.returning = false;
     if (!m.target) m.target = src;
@@ -540,6 +558,8 @@ export class ZoneRoom extends DurableObject<Env> {
       killer.mp = Math.min(killer.d.maxMp, killer.mp + (killer.d.maxMp * killer.d.killMp) / 100);
     }
     if (m.camp >= 0) this.respawns.push({ at: now + rnd(6000, 11_000), camp: m.camp });
+    if (m.def.calls) dismiss(this.field, m);
+    if (this.raids.owns(m)) this.raids.fell(m, killer.name);
     if (this.zone.lord?.mob === m.def.id) {
       this.bossAt = now + 180_000;
       this.events.push(['notice', this.zone.lord.falls]);
@@ -596,12 +616,24 @@ export class ZoneRoom extends DurableObject<Env> {
     if (h.party) this.social.enter(h);
   }
 
-  private hurt(h: Hero, m: Mob) {
+  /** The nearest hero in reach who has already drawn blood from this one. */
+  private nextFoe(m: Mob) {
+    let best = 0, bd = 16;
+    for (const id of m.damage.keys()) {
+      const h = this.heroes.get(id);
+      if (!h || h.dead || dist(h, this.zone.spawn) < this.zone.safeRadius || !sees(this.zone, m, h)) continue;
+      const d = dist(m, h);
+      if (d < bd) { bd = d; best = id; }
+    }
+    return best;
+  }
+
+  private hurt(h: Hero, m: Mob, mult = 1) {
     if (h.dead) return;
     const now = Date.now();
     h.lastHurt = now;
     if (Math.random() < h.d.dodge) { this.events.push(['dmg', h.id, m.id, 0, 0]); return; }
-    let dmg = mitigate(rnd(m.st.atkMin, m.st.atkMax), h.d.def) * (1 - h.d.absorbPct / 100);
+    let dmg = mitigate(rnd(m.st.atkMin, m.st.atkMax) * mult, h.d.def) * (1 - h.d.absorbPct / 100);
     const blocked = Math.random() < h.d.block;
     if (blocked) dmg /= 2;
     const thorns = Math.round(dmg * h.d.thorns);
@@ -662,8 +694,14 @@ export class ZoneRoom extends DurableObject<Env> {
     const spawn = (k: Drop['k'], q: number, b?: string, up = 0, op = '', to = k === 'item' ? this.social.turn(owner, m) : owner) => this.lay(m, k, q, b, up, op, to, now);
     const lv = m.level;
     const boss = !!m.def.boss;
+    // Those a lord called carry nothing: they came for the fight.
+    if (m.helper) return;
+    // Raiders carry off caskets. One lies here and there in the wilds too, where a raid has passed.
+    const lead = m.def.gilt === 'lead', caskets = m.def.id === WYRM ? 3 : lead ? 2 : secureRandom() < (m.def.gilt ? 0.35 : boss ? 0.25 : 0.002) ? 1 : 0;
+    for (let i = 0; i < caskets; i++) spawn('item', 1, casketOf(lv));
+    if (lead) spawn('item', 1, lv >= 20 && secureRandom() < 0.5 ? 'jewel_umbral' : 'jewel_ember');
     const jewelRate = (1 + lv / 150) * (now < owner.vipUntil ? VIP_JEWEL : 1) * (this.zone.id === 'spire' ? 2 : 1);
-    if (boss || secureRandom() < 0.65) spawn('gold', Math.round(m.st.gold * rnd(0.7, 1.3) * (1 + owner.d.goldPct / 100)));
+    if (boss || m.def.gilt || secureRandom() < 0.65) spawn('gold', Math.round(m.st.gold * rnd(0.7, 1.3) * (1 + owner.d.goldPct / 100)));
     if (boss) {
       for (const [id, n] of [['jewel_ember', 3], ['jewel_umbral', 2], ['jewel_rift', 1], ['jewel_vital', 1]] as const) for (let i = 0; i < n; i++) spawn('item', 1, id);
     } else {
@@ -776,7 +814,8 @@ export class ZoneRoom extends DurableObject<Env> {
     }
     for (const h of [...this.heroes.values()]) this.tickHero(h, dt, now);
     for (const b of [...this.beasts.values()]) this.arts.tickBeast(b, dt, now);
-    for (const m of [...this.mobs.values()]) this.tickMob(m, dt, now);
+    this.raids.tick(dt, now);
+    for (const m of [...this.mobs.values()]) if (!m.aloft) this.tickMob(m, dt, now);
     for (const d of this.drops.values()) if (now > d.expires && !d.claimed) this.removeDrop(d, 0);
     this.social.tick();
 
@@ -843,9 +882,11 @@ export class ZoneRoom extends DurableObject<Env> {
       const m = this.mobs.get(h.target);
       if (!m) { h.target = 0; h.queued = ''; } else {
         const d = dist(h, m) - m.radius;
-        const clear = d < 14 && sees(this.zone, h, m);
+        const clear = d < 14 && !m.aloft && sees(this.zone, h, m);
         if (h.queued && clear && d <= SKILLS[h.queued].range) this.arts.cast(h, h.queued, m.id, now);
-        if (d > c.range || !clear) h.goal = { x: m.x, z: m.z };
+        // Nobody can reach a wyrm on the wing. A hero waits for it to come down.
+        if (m.aloft) h.goal = null;
+        else if (d > c.range || !clear) h.goal = { x: m.x, z: m.z };
         else {
           h.goal = null;
           if (now >= h.nextAttack) {
@@ -896,9 +937,9 @@ export class ZoneRoom extends DurableObject<Env> {
     // Adventurers leave a player's prey alone, unless it has turned on them.
     const taken = (q: Mob) => h.bot && !q.def.boss && q.target !== h.id && (q.damage.size > 0 || this.players().some((p) => p.target === q.id));
     let m = this.mobs.get(h.target) ?? null;
-    if (m && taken(m)) { h.target = 0; m = null; }
+    if (m && (m.aloft || taken(m))) { h.target = 0; m = null; }
     if (!m) {
-      const strongEnough = (q: Mob) => !taken(q) && q.level <= h.level + 12 && (!q.def.boss || h.level >= q.level - 10 || this.zone.id === 'spire');
+      const strongEnough = (q: Mob) => !q.aloft && !taken(q) && q.level <= h.level + 12 && (!q.def.boss || h.level >= q.level - 10 || this.zone.id === 'spire');
       const leash = this.zone.id === 'spire' ? 999 : HUNT_LEASH;
       m = this.nearestMob(h, HUNT_RADIUS, (q) => strongEnough(q) && dist(q, anchor) < leash) ??
         this.nearestMob(anchor, leash, strongEnough);
@@ -991,11 +1032,16 @@ export class ZoneRoom extends DurableObject<Env> {
       const h = this.heroes.get(m.target) ?? this.beasts.get(m.target);
       const leash = spire ? 999 : m.def.boss ? 55 : 24;
       if (!h || h.dead || !sameFloor(this.zone, m, h) || dist(m, m.home) > leash || dist(h, this.zone.spawn) < this.zone.safeRadius) {
+        // A lord that has cut one hero down turns on the next, and does not send its helpers home while anyone still fights it.
+        const next = m.def.boss && dist(m, m.home) <= leash ? this.nextFoe(m) : 0;
+        if (next) { m.target = next; return; }
+        if (m.called) { m.called = 0; dismiss(this.field, m); }
         m.target = 0;
         m.returning = !spire;
         m.goal = null;
       } else {
         const d = dist(m, h);
+        if (m.def.boss) command(this.field, m, h, now);
         if (d > m.def.range || (m.def.range > 5 && !sees(this.zone, m, h))) {
           step(this.zone, m, h.x, h.z, m.def.speed * slow * dt, m.radius);
           m.moving = true;
@@ -1019,14 +1065,14 @@ export class ZoneRoom extends DurableObject<Env> {
     }
     if (m.goal) {
       m.moving = true;
-      if (step(this.zone, m, m.goal.x, m.goal.z, m.def.speed * 0.45 * dt, m.radius)) m.goal = null;
+      if (step(this.zone, m, m.goal.x, m.goal.z, m.def.speed * m.pace * dt, m.radius)) m.goal = null;
     } else if (now > m.wanderAt) {
       m.wanderAt = now + rnd(4000, 11_000);
       const r = m.def.boss ? 22 : 4;
       m.goal = { x: m.home.x + rnd(-r, r), z: m.home.z + rnd(-r, r) };
       // Bosses really roam: each stroll moves their territory.
       const roam = this.zone.lord?.roam;
-      if (m.def.boss && roam) m.home = { x: Math.max(roam.x[0], Math.min(roam.x[1], m.goal.x)), z: Math.max(roam.z[0], Math.min(roam.z[1], m.goal.z)) };
+      if (roam && this.zone.lord!.mob === m.def.id) m.home = { x: Math.max(roam.x[0], Math.min(roam.x[1], m.goal.x)), z: Math.max(roam.z[0], Math.min(roam.z[1], m.goal.z)) };
     }
   }
 

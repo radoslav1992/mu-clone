@@ -1,6 +1,8 @@
 import { expToNext } from '../../shared/formulas';
 import { BAR, BUFF_MS, SKILLS } from '../../shared/skills';
+import { RAID_NAME, raidAt, raidPlaces } from '../../shared/raids';
 import { ZONES, spireWindow } from '../../shared/world';
+import { audio } from '../audio';
 import type { Game, Interactable } from '../game';
 import { isTouch, store } from '../state';
 import { clock, h, num, press } from './dom';
@@ -27,6 +29,9 @@ export class Hud {
   private zone = h('b');
   private coords = h('span', { class: 'coords' });
   private spire = h('div', { class: 'spire', role: 'status' });
+  private raid = h('div', { class: 'spire raid', role: 'status' });
+  /** The raid that was still to come when we last looked, so its arrival can be announced. */
+  private coming = -1;
   private prompt = h('div', { class: 'prompt' });
   /** Mounted above the windows, so messages stay visible while one is open. */
   toasts = h('div', { class: 'toasts', 'aria-live': 'polite' });
@@ -71,7 +76,7 @@ export class Hud {
     this.map = new MiniMap(game);
     this.root = h('div', { id: 'hud', hidden: true },
       this.map.sheet,
-      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, h('div', { class: 'place' }, this.zone, this.coords), h('div', { class: 'purse' }, img('gold'), this.gold)), this.buffs, this.spire, isTouch && social.doors, social.mates, isTouch && social.chat),
+      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, h('div', { class: 'place' }, this.zone, this.coords), h('div', { class: 'purse' }, img('gold'), this.gold)), this.buffs, this.spire, this.raid, isTouch && social.doors, social.mates, isTouch && social.chat),
       !isTouch && social.chat,
       h('nav', { class: 'top-right', 'aria-label': 'Windows' },
         press(h('button', { class: 'nav shards', 'aria-label': 'Astral shop', title: isTouch ? null : 'Astral shop (B)' }, img('shard'), this.shards), () => open('astral')), isTouch && doors, this.map.el),
@@ -184,6 +189,27 @@ export class Hud {
     this.spire.hidden = !text;
     if (this.spire.textContent !== text) this.spire.textContent = text;
     this.spire.classList.toggle('hot', hot);
+    this.tickRaid(now);
+  }
+
+  private tickRaid(now: number) {
+    const { raidPeriodMs, raidOpenMs } = store.config, r = store.zone === 'spire' ? null : raidAt(now, raidPeriodMs, raidOpenMs);
+    let text = '';
+    if (r) {
+      const here = r.lands.includes(store.zone), left = here && r.open ? this.game.raiders : 0;
+      const name = r.kind === 'wyrm' ? 'Scaurn' : 'Gilded Host';
+      if (!r.open) text = `${name} in ${clock(r.from - now)}`;
+      else if (left) text = r.kind === 'wyrm' ? `Scaurn is here, ${clock(r.until - now)}` : `Gilded Host: ${left} left, ${clock(r.until - now)}`;
+      else text = here ? '' : `${name} raiding, ${clock(r.until - now)}`;
+      this.raid.classList.toggle('hot', left > 0);
+      if (r.open && this.coming === r.n) {
+        this.showBanner(r.kind === 'wyrm' ? 'Scaurn is on the wing' : `${RAID_NAME.host} marches`, `${r.kind === 'wyrm' ? 'He was seen over' : 'Gold was seen in'} ${raidPlaces(r.lands)}.`);
+        if (r.kind === 'wyrm') audio.roar(); else audio.horn();
+      }
+      this.coming = r.open ? -1 : r.n;
+    }
+    this.raid.hidden = !text;
+    if (this.raid.textContent !== text) this.raid.textContent = text;
   }
 
   setPrompt(i: Interactable | null) {

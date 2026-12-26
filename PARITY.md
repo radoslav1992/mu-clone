@@ -13,8 +13,8 @@ Done means built, tested and in `NOTES.md`. The slices are worked through in ord
 | Skills | About ten skills per class, learned from orbs and scrolls, weapon skills, knight combos, summons | Ten per class: three from birth, six from orbs or scrolls, one from the weapon, and an eleventh with the second class. A bar of five places, knight combo, songs, poison, blink and a called beast | Done |
 | Growth | Level 400, a second class by quest, Magic Gladiator from level 220 | Level 400, ascension from level 100, three trials with a second class, the Riftblade from level 100 | Done |
 | Lands | Dungeon, Noria, Lost Tower, Atlans, Tarkan, Icarus | A crypt (the Barrowdeep), a forest home for rangers (Elmhallow), a tower of seven floors (the Wyrmgaol), a drowned city (Thalmere), a desert (Sunscar Wastes) and a sky realm that needs wings (the Firmament). Monsters up to level 376, six lords, gear for levels 110, 170, 240 and 310, and a travel list | Done |
-| Monsters | About sixty kinds, golden invasions, the Red Dragon, Kundun's helpers | Forty-eight kinds, eight lords and the Crimson Warden | To do, next |
-| Chaos machine | Chaos weapons, second wings, tickets, pets, fruits | Two wing recipes at the forge | To do |
+| Monsters | About sixty kinds, golden invasions, the Red Dragon, Kundun's helpers | Seventy-four kinds, sixteen of them gilded. Eight lords who mark the ground and call for help, the Crimson Warden, the Gilded Host over three lands at a time, a red wyrm that hunts from the air, and caskets to open | Done |
+| Chaos machine | Chaos weapons, second wings, tickets, pets, fruits | Two wing recipes at the forge | To do, next |
 | Events | Devil Square, Blood Castle, Chaos Castle | The Crimson Spire, close to Devil Square | To do |
 | Companions | Guardian Angel, Imp, Uniria, Dinorant | A looting Imp | To do |
 | Rivalry | Player killing and outlaws, duels, guilds, guild war, Arena | None | To do |

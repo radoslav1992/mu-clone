@@ -284,9 +284,9 @@ export function harpy(r: RigBuilder) {
   plumes(r, { root: [0.15, 1.47, -0.03], wrist: [0.78, 1.66, -0.02], tip: [1.42, 1.56, -0.22], len: 0.86, c: ['#5a6a9c', '#e8f0ff', '#8a9ac0', '#c8d2e4'] });
 }
 
-/** Sky Drake, Elder Drake, and Vaerisyx the Storm Wyrm. */
+/** Sky Drake, Elder Drake, Vaerisyx the Storm Wyrm, and Scaurn the Red Raider. */
 export function drake(r: RigBuilder, skin: number) {
-  const lord = skin === 2, hide = ['#3a6a8a', '#7a2a26', '#2a2a4e'][skin], pale = ['#a8c8c8', '#d8a868', '#8a86c8'][skin], sheet = ['#5a94a8', '#a8482a', '#4a3a98'][skin], light = ['#9affe8', '#ffb03a', '#c8a8ff'][skin], horn = { c: ['#d8ccb0', '#2a1a16', '#e8e0ff'][skin], layer: Skin.bone }, H = ALOFT, o = { c: hide, layer: Skin.scale }, trim = { c: '#d8b86a', metal: 0.9, layer: Skin.plate };
+  const lord = skin >= 2, storm = skin === 2, hide = ['#3a6a8a', '#7a2a26', '#2a2a4e', '#7e0f0c'][skin], pale = ['#a8c8c8', '#d8a868', '#8a86c8', '#c8702e'][skin], sheet = ['#5a94a8', '#a8482a', '#4a3a98', '#a01c10'][skin], light = ['#9affe8', '#ffb03a', '#c8a8ff', '#ff9a2a'][skin], horn = { c: ['#d8ccb0', '#2a1a16', '#e8e0ff', '#221816'][skin], layer: Skin.bone }, H = ALOFT, o = { c: hide, layer: Skin.scale }, trim = { c: '#d8b86a', metal: 0.9, layer: Skin.plate };
   const neck: V3[] = [[0, H + 0.1, 0.42], [0, H + 0.26, 0.66], [0, H + 0.46, 0.82], [0, H + 0.58, 1.0]];
   r.bones = own({
     [B.hips]: [-1, 0, H, -0.1], [B.torso]: [0, 0, H + 0.02, 0.1], [B.skirt]: [B.torso, 0, H + 0.12, 0.44], [B.head]: [B.skirt, 0, H + 0.56, 0.98], [B.main]: [B.head, 0, H + 0.53, 1.06],
@@ -303,7 +303,7 @@ export function drake(r: RigBuilder, skin: number) {
   const y = H + 0.6;
   c.ball(B.head, [0, y + 0.02, 1.04], [0.105, 0.095, 0.13], { k: 0.04 }).limb(B.head, [0, y, 1.1], [0, y - 0.045, 1.34], 0.078, 0.05, { k: 0.03 }).limb(B.main, [0, y - 0.085, 1.06], [0, y - 0.115, 1.3], 0.048, 0.03, { c: pale, k: 0.012 }).pair(B.head, B.head, (n, q) => c.limb(n, [q * 0.045, y + 0.09, 1.1], [q * 0.085, y + 0.085, 1.02], 0.03, 0.034, { k: 0.02 }).ball(n, [q * 0.07, y + 0.045, 1.115], [0.028, 0.02, 0.032], { mode: 'cut', k: 0.012 }).ball(n, [q * 0.025, y - 0.015, 1.385], [0.012, 0.012, 0.018], { mode: 'cut', k: 0.008 }));
   r.clay(c);
-  r.pair(P.ball, B.head, { c: light, glow: 2.2, layer: Skin.bone, at: [0.066, y + 0.045, 1.115], scale: [0.034, 0.026, 0.04] }); r.add(P.ball, B.main, { c: lord ? '#5a3aa8' : '#6a1a1c', glow: lord ? 0.6 : 0.1, at: [0, y - 0.07, 1.16], scale: [0.09, 0.03, 0.26] });
+  r.pair(P.ball, B.head, { c: light, glow: 2.2, layer: Skin.bone, at: [0.066, y + 0.045, 1.115], scale: [0.034, 0.026, 0.04] }); r.add(P.ball, B.main, { c: storm ? '#5a3aa8' : lord ? '#ff6a1a' : '#6a1a1c', glow: storm ? 0.6 : lord ? 1.1 : 0.1, at: [0, y - 0.07, 1.16], scale: [0.09, 0.03, 0.26] });
   for (let i = 0; i < 6; i++) { const z = 1.17 + i * 0.036, w = 0.056 - i * 0.006; r.pair(P.cone, B.head, { c: '#efe6cc', layer: Skin.bone, at: [w, y - 0.065 - i * 0.003, z], rot: [PI, 0, 0], scale: [0.015, i === 4 ? 0.06 : 0.034, 0.015] }); if (i < 5) r.pair(P.cone, B.main, { c: '#efe6cc', layer: Skin.bone, at: [w * 0.75, y - 0.075, z + 0.012], scale: [0.012, 0.03, 0.012] }); }
   // Horns: two swept back on the young, four on the old, and a crown of them on the lord.
   r.pair(tube([[0.06, y + 0.08, 1.0], [0.12, y + 0.17, 0.86], [0.17, y + 0.2, 0.68], [0.18, y + (lord ? 0.34 : 0.27), 0.5]], [0.04, 0.034, 0.022, 0.002], { seg: 8, steps: 14 }), B.head, horn);
@@ -327,6 +327,17 @@ export function drake(r: RigBuilder, skin: number) {
   web(r, B.armL, [[W, [1.86, H + 0.3, 0.02]], [W, [1.78, H + 0.22, -0.42]], [W, [1.42, H + 0.16, -0.78]], [[0.66, H + 0.28, 0.22], [0.92, H + 0.1, -0.86]], [[0.44, H + 0.23, 0.14], [0.52, H + 0.06, -0.78]], [[0.17, H + 0.12, 0.06], [0.17, H + 0.02, -0.52]]], rib, sail, 0.026, true);
   if (skin === 1) for (let i = 0; i < 5; i++) r.pair(P.spike, B.armL, { ...horn, at: [0.26 + i * 0.12, H + 0.25 + i * 0.022, 0.19 - Math.sin(i * 0.8) * 0.05], rot: [0.2, 0, -0.25], scale: [0.035, 0.12, 0.035], skin: bend });
   if (!lord) return;
+  if (!storm) {
+    // Fire between his plates, and what is left of those who thought they had him: lances broken off in his shoulders, one with its banner still on.
+    for (let i = 0; i < 5; i++) r.pair(tube([[0.09, H - 0.02 - i * 0.012, 0.44 - i * 0.12], [0.17, H + 0.05, 0.4 - i * 0.12], [0.2, H + 0.12, 0.34 - i * 0.12]], [0.012, 0.016, 0.004], { seg: 5, steps: 8 }), i < 3 ? B.torso : B.hips, { c: light, glow: 1.2, layer: Skin.bone });
+    for (const [x, z, lx, lz, len] of [[0.1, 0.18, 0.35, -0.55, 0.62], [-0.13, 0.04, -0.5, -0.4, 0.5], [0.05, -0.12, 0.1, -0.8, 0.44]] as const) {
+      const d = new THREE.Vector3(lx, 0.75, lz).normalize(), at: V3 = [x, H + 0.2, z], end: V3 = [x + d.x * len, H + 0.2 + d.y * len, z + d.z * len];
+      r.add(tube([at, end], [0.017, 0.015], { seg: 6, steps: 3 }), B.torso, { c: '#5a4028', layer: Skin.leather }).add(P.cyl, B.torso, { c: '#8a8478', metal: 0.9, layer: Skin.plate, at: [x + d.x * 0.05, H + 0.2 + d.y * 0.05, z + d.z * 0.05], scale: [0.055, 0.07, 0.055] });
+      if (len > 0.6) r.add(aim(leaf(0.34, 0.2, 0.03, true, 6), end, [0.2, -0.35, -1], [1, 0, 0]), B.torso, { c: '#3a4a8a', layer: Skin.cloth });
+    }
+    r.pair(tube([[0.05, y - 0.03, 1.32], [0.075, y - 0.08, 1.4], [0.07, y + 0.03, 1.46]], [0.02, 0.016, 0.002], { seg: 5, steps: 7 }), B.head, horn);
+    return;
+  }
   // The storm sits under his scales: seams of light, a collar of gold somebody dared to fit, and stars in his wings.
   for (let i = 0; i < 4; i++) r.pair(tube([[0.05 + i * 0.02, H + 0.24 - i * 0.02, 0.36 - i * 0.16], [0.19, H + 0.12, 0.32 - i * 0.15], [0.225, H - 0.04, 0.24 - i * 0.13], [0.15, H - 0.17, 0.2 - i * 0.12]], [0.006, 0.013, 0.012, 0.003], { seg: 5, steps: 10 }), i < 2 ? B.torso : B.hips, { c: light, glow: 0.95, layer: Skin.bone });
   shell(r, B.skirt, [[H + 0.1, 0.185, 0.16, 0.42], [H + 0.18, 0.17, 0.15, 0.47], [H + 0.26, 0.14, 0.13, 0.55]], -PI, PI, { ...trim, trim: '#fff0c8' }, { seg: 22 }); r.add(P.gem, B.skirt, { c: light, glow: 1.6, at: [0, H + 0.1, 0.6], scale: [0.09, 0.14, 0.05] });

@@ -1,5 +1,6 @@
 import { ARMS, CLASSES, ITEMS, TIER_LEVEL, isSold, suits, type ClassId } from '../shared/data';
 import { takesOpts, writeOpts } from '../shared/options';
+import type { CasketResult } from '../shared/protocol';
 import { secureRandom } from './http';
 
 /** What a fallen monster leaves behind. Every roll that is worth something uses the secure generator. */
@@ -50,4 +51,20 @@ export function rollLesson(level: number, cls: ClassId): string | null {
   const weight = (i: (typeof near)[number]) => (isSold(i) ? 1 : 3);
   let at = secureRandom() * near.reduce((n, i) => n + weight(i), 0);
   return (near.find((i) => (at -= weight(i)) < 0) ?? near[0]).id;
+}
+
+const HOARD: [jewel: string, weight: number, most: number][] = [['jewel_ember', 40, 4], ['jewel_umbral', 28, 3], ['jewel_rift', 16, 2], ['jewel_vital', 16, 2]];
+/** What a casket holds: a good piece half the time, otherwise jewels, or a heap of gold. */
+export function rollCasket(level: number, cls: ClassId): CasketResult {
+  const r = secureRandom();
+  if (r < 0.5) {
+    const p = rollGear(level, cls, 0.3, true);
+    return { b: p.base, up: ITEMS[p.base].plain ? 0 : p.up + 1, op: p.opts, q: 1 };
+  }
+  if (r < 0.85) {
+    let at = secureRandom() * 100;
+    const [b, , most] = HOARD.find(([, w]) => (at -= w) < 0) ?? HOARD[0];
+    return { b, up: 0, op: '', q: 1 + Math.floor(secureRandom() * most) };
+  }
+  return { up: 0, op: '', q: Math.round((6 + level * 3.2) * (40 + secureRandom() * 60)) };
 }

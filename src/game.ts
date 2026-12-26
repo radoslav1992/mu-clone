@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { ASCEND_LEVEL, CLASSES, ITEMS, isJewel, isMelee, type ClassId } from '../shared/data';
-import { type AskView, type Appearance, type DropView, type GameEvent, type Me, type Personal, type ServerMsg } from '../shared/protocol';
+import { F, type AskView, type Appearance, type DropView, type GameEvent, type Me, type Personal, type ServerMsg } from '../shared/protocol';
 import { EXALTED, pieceName, readOpts } from '../shared/options';
+import { WYRM } from '../shared/raids';
 import { CAST_GAP, SKILLS, needsAim } from '../shared/skills';
 import { className, pointsPerLevel, trialOf } from '../shared/trials';
 import { LOOT_RADIUS, NPC_RANGE, PORTAL_RADIUS, TRAVEL, ZONES, entryLevel, isTown, sees, spireWindow, step, type Npc, type Portal, type ZoneId } from '../shared/world';
@@ -11,7 +12,7 @@ import { music } from './music';
 import { Actor, bossColor, setAloft } from './gfx/actor';
 import { Fx, Particles, dropMesh } from './gfx/fx';
 import { npcGeometry } from './gfx/models';
-import { blessed, comboBurst, perform, rise, shoot, type Stage } from './gfx/spells';
+import { blessed, comboBurst, doom, perform, rise, shoot, summons, type Stage } from './gfx/spells';
 import { Contacts } from './gfx/ground';
 import { Post } from './gfx/post';
 import { environment } from './gfx/rig';
@@ -317,10 +318,13 @@ export class Game {
       return;
     }
     const a = new Actor(e);
+    if (e.k === 'm' && performance.now() < this.called.until && this.called.at.some(([x, z]) => Math.hypot(x - e.x, z - e.z) < 1.5)) a.emerge = 1;
     this.actors.set(e.id, a);
     this.scene.add(a.group);
     if (e.k === 'p' && this.mode === 'zone') store.emit('people');
   }
+  /** Where a lord's helpers are about to climb out of the ground. */
+  private called: { at: [number, number][]; until: number } = { at: [], until: 0 };
   private remove(id: number) {
     const a = this.actors.get(id);
     if (!a) return;
@@ -385,6 +389,9 @@ export class Game {
     if (s.phase === 'victory') { audio.levelUp(); this.hooks.banner('The Spire is yours', 'Jewels and experience have been granted.'); }
     if (s.phase === 'failed') this.hooks.banner('The Spire holds', 'You will be returned to Haven Citadel.');
   }
+
+  /** How many of a raid are still standing in this land. */
+  get raiders() { let n = 0; for (const a of this.actors.values()) if (a.mob && !a.dead && (a.mob.gilt || a.mob.id === WYRM)) n++; return n; }
 
   private vol(x: number, z: number) { return Math.max(0.05, 1 - Math.hypot(x - this.pos.x, z - this.pos.z) / 24); }
 
@@ -478,11 +485,25 @@ export class Game {
         this.particles.burst(a.x, 0.7, a.z, 14, e[2] === 'hp' ? HEALTH : MANA, { speed: 0.9, life: 0.8, size: 0.17, up: 1.7 });
         return;
       }
+      case 'mark': {
+        const [, id, x, z, r, ms] = e, a = this.actors.get(id);
+        if (a?.mob) doom(this.stage(this.vol(x, z), Math.hypot(x - this.pos.x, z - this.pos.z) < r + 5), a, x, z, r, ms, bossColor(a.mob));
+        return;
+      }
+      case 'call': {
+        const a = this.actors.get(e[1]);
+        if (!a?.mob) return;
+        summons(this.stage(this.vol(a.x, a.z), true), a, e[2], bossColor(a.mob));
+        this.called = { at: e[2], until: performance.now() + 2500 };
+        return;
+      }
       case 'heal': return;
       case 'notice': return this.hooks.banner(e[1]);
       case 'say': {
         const a = this.actors.get(e[1]);
         if (!a) return;
+        // What a lord shouts hangs over its head. The chat is for people.
+        if (a.mob) return this.overlay.say(a.id, e[2], false);
         this.hooks.heard(a.name, e[2], 'all');
         return this.bubble(a, e[2]);
       }
@@ -529,7 +550,7 @@ export class Game {
 
   private addDrop(d: DropView, quiet: boolean) {
     const b = d.b ? ITEMS[d.b] : null;
-    const jewel = !!d.b && isJewel(d.b), rare = !!readOpts(d.op).ex || b?.kind === 'lesson', hue = readOpts(d.op).ex ? EXALTED : b?.color ?? '#ffcf4a';
+    const jewel = !!d.b && isJewel(d.b), rare = !!readOpts(d.op).ex || b?.kind === 'lesson' || b?.kind === 'casket', hue = readOpts(d.op).ex ? EXALTED : b?.color ?? '#ffcf4a';
     const mesh = dropMesh(d.k === 'gold' ? 'gold' : jewel ? 'jewel' : 'gear', hue, d.b, !!readOpts(d.op).ex);
     mesh.position.set(d.x, 0, d.z);
     this.scene.add(mesh);
@@ -846,7 +867,7 @@ export class Game {
     } else {
       if (mob && !this.goal) {
         const d = Math.hypot(mob.x - this.pos.x, mob.z - this.pos.z) - 0.4 * mob.scale;
-        if (d > cls.range) step(zone, this.pos, mob.x, mob.z, cls.speed * dt);
+        if (d > cls.range && !(mob.flags & F.ALOFT)) step(zone, this.pos, mob.x, mob.z, cls.speed * dt);
         else me.face(mob.x, mob.z);
       } else if (this.goal && step(zone, this.pos, this.goal.x, this.goal.z, cls.speed * dt)) this.goal = null;
       const moving = this.goal || Math.hypot(this.pos.x - ox, this.pos.z - oz) > 0.001;

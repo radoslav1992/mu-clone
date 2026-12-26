@@ -44,6 +44,7 @@ To play from a phone on the same network, open the "Network" address that Vite p
 | Drop a piece on the ground | Drag it out of the window, or pick it and press Drop | Pick it and press Drop, or drag it out where the ground shows |
 | Pack the bag or vault neatly | The Tidy button | The Tidy button |
 | Wear, store or take a piece | Double-click it | Tap it twice |
+| Open a casket | Double-click it in the bag | Tap it, then Open |
 | Chat | `Enter`, then `Tab` to switch between everyone and your party | The speech button on the left |
 | Party | `P` | The button with three heads |
 | Trade, invite or mute | Click another player | Tap another player |
@@ -68,6 +69,17 @@ Sound and music have separate switches in the menu. Browsers only allow sound af
 | Crimson Spire | Matched to the party | East gate of Haven, every 10 minutes |
 
 The travel list carries a hero to any land that is open to them, for gold. The ways to Haven and Elmhallow are free. A Riftblade gets into every land that opens at a level at two thirds of it.
+
+## Raids
+
+Every 12 minutes a raid comes and stays for 6. The timer is at the top left, and the travel list shows which lands it has come to.
+
+- **The Gilded Host** marches through three lands at a time. Its captain drops two caskets.
+- **Scaurn the Red Raider** hunts over two lands from the air. Step out of the rings his fire marks, and strike when he lands. He drops three.
+
+A casket holds gear, jewels or gold, and opens with a double-click in the bag. The lords of the lands mark the ground too, and call for help when they are losing.
+
+Set `RAID_PERIOD_MIN` and `RAID_OPEN_MIN` in `wrangler.jsonc` to change the times. A period of 0 turns raids off.
 
 ## Growing beyond the start
 
@@ -122,7 +134,7 @@ migrations/   D1 schema
 shared/       Rules used by both sides: items, formulas, maps, movement, wire protocol
 worker/       index.ts (REST routes), auth, characters, forge, shop, payments
               zone.ts (the authoritative Durable Object), entities.ts,
-              arts.ts (what every skill does),
+              arts.ts (what every skill does), raids.ts and lords.ts,
               social.ts and trade.ts (chat, invitations, trades), party.ts (all parties)
 src/          game.ts (rendering loop, prediction, events), api, input, audio, music
   gfx/        Surfaces, sculpted models, lighting, scenery, effects, item pictures

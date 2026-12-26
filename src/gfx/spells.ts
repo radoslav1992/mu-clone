@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { F } from '../../shared/protocol';
 import { SKILLS } from '../../shared/skills';
 import { audio } from '../audio';
 import type { Actor } from './actor';
@@ -484,4 +485,55 @@ export function rise({ fx, vol, shake, hurry }: Stage, a: Actor, grown: boolean)
 export function blessed(fx: Fx, a: Actor, color: string) {
   fx.beam(a.x, a.z, 0.7, 3.6, color, 0.8);
   fx.ring(a.x, a.z, 0.9, 0.6, 0.1, 2.1, color, 0.8);
+}
+
+const REAR = new THREE.Color('#ffd9a0');
+/** A marked place, and what comes down on it when the time is up. */
+export function doom(stage: Stage, a: Actor, x: number, z: number, r: number, ms: number, hue: string) {
+  const { fx, vol, shake, hurry } = stage, p = fx.particles, color = new THREE.Color(hue), model = a.mob?.model, fire = (a.flags & F.ALOFT) !== 0, own = Math.hypot(a.x - x, a.z - z) < 1;
+  fx.mark(x, z, r, hue, ms / 1000);
+  if (fire) {
+    // It breathes as it passes: a gout of fire from the jaws to the mark, on time.
+    audio.roar(vol * 0.8);
+    hurry(ms - 460, () => {
+      if (a.dead) return;
+      const f = a.facing, k = 1.05 * a.scale, x0 = a.x + Math.sin(f) * k, z0 = a.z + Math.cos(f) * k, y0 = a.heart + 0.5;
+      audio.fire(vol);
+      for (let i = 0; i < 4; i++) hurry(i * 55, () => fx.fall('fireball', x0, y0, z0, x + rnd(-0.8, 0.8), z + rnd(-0.8, 0.8), rnd(0.5, 0.9), i % 2 ? '#ffb040' : hue, 0.3, (q) => { p.emit({ x: q.x, y: q.y, z: q.z, vy: 0.5, life: 0.5, size: 0.6, color: i % 2 ? EMBER : color }); }));
+    });
+  } else {
+    a.play('buff');
+    if (!own) a.face(x, z);
+    hurry(Math.max(0, ms - 335), () => { if (!a.dead) a.play(own ? 'slam' : 'smash'); });
+  }
+  hurry(ms, () => {
+    if (a.dead) return;
+    audio.slam(vol);
+    fx.shock(x, z, r * 1.25, hue, 0.6);
+    fx.crack(x, z, r * 1.05, hue, 2);
+    fx.flash(x, 1.2, z, hue, 90, 0.5);
+    p.burst(x, 0.3, z, 34, color, { speed: 4.5, life: 0.8, size: 0.24, up: 3.2, g: 9 });
+    if (model === 'queen') for (let i = 0; i < 9; i++) { const [px, pz] = inside(x, z, r * 0.85); fx.spike(px, pz, rnd(0.9, 1.9), '#a8e4ff', rnd(0.8, 1.2), Math.atan2(pz - z, px - x)); }
+    else if (model === 'hydra' || model === 'wraith') { fx.mist(x, z, r * 1.1, 1.7, hue, 1.1); fx.ring(x, z, 0.4, r * 1.1, 0.2, 1.3, hue, 0.6); }
+    else if (model === 'treant') for (let i = 0; i < 8; i++) { const [px, pz] = inside(x, z, r * 0.8); fx.spike(px, pz, rnd(0.8, 1.6), '#7a5a2a', rnd(0.9, 1.3), Math.atan2(pz - z, px - x)); }
+    else if (model === 'drake' && !fire && a.mob!.skin === 2) fx.bolt(new THREE.Vector3(x + rnd(-2, 2), 11, z + rnd(-2, 2)), new THREE.Vector3(x, 0.1, z), hue, 0.7);
+    else {
+      fx.flames(x, z, r * 0.3, r * 0.95, 1.9, hue, 0.9);
+      for (let i = 0; i < 6; i++) { const [px, pz] = inside(x, z, r * 0.8); fx.flame(px, pz, rnd(0.6, 1.2), i % 2 ? hue : '#ffb040', rnd(0.9, 1.7)); }
+    }
+    shake(0.34);
+  });
+}
+
+/** A lord calls, and the ground opens where the answer comes from. */
+export function summons({ fx, vol, hurry }: Stage, a: Actor, spots: [number, number][], hue: string) {
+  a.play('buff');
+  audio.roar(vol);
+  fx.ring(a.x, a.z, 0.5, 6, 1.2, 0.3, hue, 0.8);
+  spots.forEach(([x, z], i) => hurry(i * 90, () => {
+    fx.rune(x, z, 1.5, hue, 1.7);
+    fx.crack(x, z, 1.5, hue, 2);
+    fx.beam(x, z, 0.75, 4.5, hue, 1.3);
+    hurry(700, () => fx.particles.burst(x, 0.2, z, 18, i % 2 ? DUST : REAR, { speed: 2.4, life: 0.7, size: 0.26, up: 2.6, g: 8 }));
+  }));
 }

@@ -48,7 +48,7 @@ export type Spawn = HeroSpawn | MobSpawn;
 /** [id, x, z, hp percent, flags] */
 export type Update = [number, number, number, number, number];
 
-export const F = { MOVING: 1, DEAD: 2, STUN: 4, SLOW: 8, RAGE: 16, SHIELD: 32, HEAL: 64, VIGOR: 128, WARD: 256, MIGHT: 512, POISON: 1024, BROKEN: 2048 } as const;
+export const F = { MOVING: 1, DEAD: 2, STUN: 4, SLOW: 8, RAGE: 16, SHIELD: 32, HEAL: 64, VIGOR: 128, WARD: 256, MIGHT: 512, POISON: 1024, BROKEN: 2048, ALOFT: 4096 } as const;
 
 export interface DropView { id: number; k: 'gold' | 'item'; b?: string; up?: number; op?: string; q: number; x: number; z: number; o: number }
 
@@ -67,6 +67,10 @@ export type GameEvent =
   | ['potion', id: number, kind: 'hp' | 'mp']
   | ['heal', id: number, amount: number]
   | ['notice', text: string]
+  /** The ground is marked: whoever stands within `r` of the place when the time is up is struck. */
+  | ['mark', src: number, x: number, z: number, r: number, ms: number]
+  /** A lord calls for help, which climbs out of the ground at these places after a moment. */
+  | ['call', src: number, at: [x: number, z: number][]]
   | ['say', id: number, text: string];
 
 export interface Me {
@@ -173,6 +177,8 @@ export interface CharacterView {
   trial: number; boon: number;
   items: ItemRow[];
 }
-export interface ServerConfig { sandbox: boolean; spirePeriodMs: number; spireOpenMs: number; now: number }
+export interface ServerConfig { sandbox: boolean; spirePeriodMs: number; spireOpenMs: number; raidPeriodMs: number; raidOpenMs: number; now: number }
 export interface Session { user: UserView; characters: CharacterSummary[]; config: ServerConfig }
+/** What was in a casket: a piece, some jewels, or gold when `b` is missing. */
+export interface CasketResult { b?: string; up: number; op: string; q: number }
 export interface ForgeResult { outcome: 'success' | 'downgrade' | 'break' | 'protected' | 'enriched' | 'spoiled'; upgrade: number }

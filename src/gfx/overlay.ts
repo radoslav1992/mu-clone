@@ -138,10 +138,10 @@ export class Overlay {
       this.text(l.text, l.color, l.size, p.x, p.y);
     }
     for (const a of actors.values()) {
-      const head = this.project(cam, a.x, a.tall * a.scale, a.z);
+      const head = this.project(cam, a.x, a.tall * a.scale + a.lift, a.z);
       // A lord can stand taller than the screen. Its name stays on it.
       if (a.mob?.boss) head.y = Math.max(head.y, 30);
-      const mid = this.project(cam, a.x, a.tall * 0.44 * a.scale, a.z);
+      const mid = this.project(cam, a.x, a.tall * 0.44 * a.scale + a.lift, a.z);
       a.seen = mid.on;
       a.sx = mid.x;
       a.sy = mid.y;
@@ -159,8 +159,9 @@ export class Overlay {
       } else if (a.mob) {
         const hot = now - a.hurtAt < 5000;
         if (a.master) { this.text(a.name, a.master === meId ? '#bff0c8' : '#8fae98', 10, head.x, head.y - 9); if (hot || a.hpShown < 99) this.bar(head.x, head.y, 40, a.hpShown, '#6fb8a0'); continue; }
-        if (focusOn || a.mob.boss) this.text(`${a.name}  ${a.level}`, a.mob.boss ? '#ff9a5a' : '#ffb9a4', a.mob.boss ? 14 : 12, head.x, head.y - 11);
-        if (focusOn || hot || a.mob.boss) this.bar(head.x, head.y, a.mob.boss ? 96 : 46, a.hpShown, '#c43a34');
+        const lead = a.mob.gilt === 'lead', big = a.mob.boss || lead;
+        if (focusOn || big) this.text(`${a.name}  ${a.level}`, a.mob.gilt ? '#ffd36a' : big ? '#ff9a5a' : '#ffb9a4', big ? 14 : 12, head.x, head.y - 11);
+        if (focusOn || hot || big) this.bar(head.x, head.y, big ? 96 : 46, a.hpShown, a.mob.gilt ? '#d8962a' : '#c43a34');
       }
     }
     // Words lie over every name, so a crowd does not hide what is said in it.

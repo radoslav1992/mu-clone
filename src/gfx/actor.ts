@@ -15,9 +15,12 @@ export type ActKind = 'swing' | 'shoot' | 'cast' | 'spin' | 'slam' | 'buff' | 's
 const ACT_MS: Record<ActKind, number> = { swing: 520, shoot: 480, cast: 560, spin: 560, slam: 700, buff: 700, smash: 850, thrust: 460, rise: 600 };
 
 /** The colour a lord fights in: embers, blood, frost, grave fire, deep water or the sun. */
-export const bossColor = (m: MobDef) => ({ queen: '#6fd4ff', wraith: '#5affc0', hydra: '#4fe8e0', sunlord: '#ffb02a', treant: '#b8ff4a', fiend: '#ff6a1e', drake: '#b69aff' } as Record<string, string>)[m.model] ?? (m.skin ? '#ff2a3a' : '#ff7a1e');
+export const bossColor = (m: MobDef) => ({ queen: '#6fd4ff', wraith: '#5affc0', hydra: '#4fe8e0', sunlord: '#ffb02a', treant: '#b8ff4a', fiend: '#ff6a1e', drake: m.skin === 3 ? '#ff5a1a' : '#b69aff' } as Record<string, string>)[m.model] ?? (m.skin ? '#ff2a3a' : '#ff7a1e');
 
 const v = new THREE.Vector3(), c = new THREE.Color(), stride: Stride = { phase: 0, walk: 0, strike: -1, fallen: 0, t: 0, clock: 0 };
+
+/** Drakes hang in the air as it is. A raiding wyrm goes a little higher on the wing, no more than the picture can hold, and comes down until its claws touch the ground. */
+const LIFT = 1, LOW_DOWN = -1.25;
 
 const LOW = new Set<string>(['spider', 'hound', 'worm', 'hydra', 'harpy', 'drake', 'roc', 'treant', 'fiend', 'thornling']);
 
@@ -47,6 +50,10 @@ export class Actor {
   sx = 0; sy = 0; sr = 0; top = 0; seen = false;
   hpShown: number;
   hurtAt = 0;
+  /** Metres off the ground, for what takes to its wings. */
+  lift = 0;
+  /** Falls from 1 to 0 while something climbs out of the ground. */
+  emerge = 0;
 
   private fx = 0; private fz = 0; private tx = 0; private tz = 0; private lt = 1;
   private act: ActKind | null = null;
@@ -85,6 +92,8 @@ export class Actor {
       this.scale = this.mob.scale;
       const g = mobGeometry(this.mob.model, this.mob.skin);
       this.rig = new Rig(g);
+      if (this.mob.gilt) this.rig.u.uGild.value = 1;
+      if (this.wyrm) this.lift = s.f & F.ALOFT ? LIFT : LOW_DOWN;
       if (LOW.has(this.mob.model)) { if (!g.boundingBox) g.computeBoundingBox(); this.tall = g.boundingBox!.max.y + (this.mob.model === 'harpy' ? 0.7 : 0.3); }
     }
     this.group.add(this.rig.mesh);
@@ -96,7 +105,8 @@ export class Actor {
   /** A beast that fights for a hero is no foe, whatever it looks like. */
   get foe() { return !!this.mob && !this.master; }
   /** Where a blow lands on it, in metres above the ground. */
-  get heart() { return this.tall * 0.49 * this.scale; }
+  get heart() { return this.tall * 0.49 * this.scale + this.lift; }
+  private get wyrm() { return this.mob?.model === 'drake' && this.mob.skin === 3; }
   get dead() { return this.dying >= 0 || (this.flags & F.DEAD) !== 0; }
 
   /** Applies a fresh spawn view: gear, level, and position after a teleport. */
@@ -168,7 +178,8 @@ export class Actor {
     const vx = driven ? this.x - g.position.x : this.x - ox, vz = driven ? this.z - g.position.z : this.z - oz;
     const moving = !this.dead && (driven ? Math.hypot(vx, vz) > dt * 0.8 : (this.flags & F.MOVING) !== 0);
     if (moving && Math.hypot(vx, vz) > 0.004) this.facing = Math.atan2(vx, vz);
-    g.position.set(this.x, 0, this.z);
+    this.lift += ((this.dead || !this.wyrm ? 0 : this.flags & F.ALOFT ? LIFT : LOW_DOWN) - this.lift) * Math.min(1, dt * 2.6);
+    g.position.set(this.x, this.lift, this.z);
     let turn = this.facing - g.rotation.y;
     turn = Math.atan2(Math.sin(turn), Math.cos(turn));
     g.rotation.y += turn * Math.min(1, dt * 14);
@@ -195,6 +206,7 @@ export class Actor {
       if (this.actT >= 1) this.act = null;
     }
     this.pose();
+    if (this.emerge > 0) { this.emerge = Math.max(0, this.emerge - dt / 0.55); this.rig.mesh.position.y -= this.emerge * this.tall; }
 
     if (this.wings) this.wings.update(dt, moving || (aloft && !this.dead));
     if (this.aura) this.aura.rotation.y += dt * 0.55;
@@ -398,6 +410,7 @@ export class Actor {
         p.emit({ x: this.x + Math.cos(o) * 0.62, y: 0.15, z: this.z + Math.sin(o) * 0.62, vy: 1.1, life: 1.1, size: 0.13, color: c.set(hue) });
       }
       if (this.mob?.model === 'wraith' && Math.random() < 0.5) p.emit({ x: this.x + (Math.random() - 0.5) * 0.8 * this.scale, y: 0.1 + Math.random() * 0.5, z: this.z + (Math.random() - 0.5) * 0.8 * this.scale, vy: 0.5, life: 1.1, size: 0.2 * this.scale, color: c.set(this.mob.bolt ?? bossColor(this.mob)).multiplyScalar(0.55) });
+      if (this.mob?.gilt && Math.random() < 0.12) p.emit({ x: this.x + (Math.random() - 0.5) * this.scale, y: this.heart * (0.4 + Math.random() * 1.6), z: this.z + (Math.random() - 0.5) * this.scale, vy: 0.25, life: 0.8, size: 0.13, color: c.set('#ffd884') });
       if (this.mob?.boss) p.emit({ x: this.x + (Math.random() - 0.5) * 2, y: Math.random() * 4, z: this.z + (Math.random() - 0.5) * 2, vy: 1.4, life: 0.9, size: 0.2, color: c.set(bossColor(this.mob)) });
     }
   }

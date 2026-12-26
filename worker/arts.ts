@@ -48,11 +48,11 @@ export class Arts {
     let aim: Mob | null = null;
     if (needsAim(sk)) {
       const wanted = this.at.mobs.get(targetId) ?? this.at.mobs.get(h.target);
-      if (wanted && dist(h, wanted) - wanted.radius <= sk.range && sees(this.at.zone(), h, wanted)) aim = wanted;
+      if (wanted && !wanted.aloft && dist(h, wanted) - wanted.radius <= sk.range && sees(this.at.zone(), h, wanted)) aim = wanted;
       else aim = this.nearest(h, sk.range);
       if (!aim) {
         // Out of reach: walk to the chosen target and cast on arrival.
-        if (wanted) { h.target = wanted.id; h.queued = id; h.goal = null; }
+        if (wanted && !wanted.aloft) { h.target = wanted.id; h.queued = id; h.goal = null; }
         return;
       }
     }
@@ -73,7 +73,7 @@ export class Arts {
     let best: Mob | null = null, bd = range;
     for (const m of this.at.mobs.values()) {
       const d = dist(at, m) - m.radius;
-      if (d < bd && sees(this.at.zone(), at, m)) { bd = d; best = m; }
+      if (d < bd && !m.aloft && sees(this.at.zone(), at, m)) { bd = d; best = m; }
     }
     return best;
   }
@@ -82,7 +82,7 @@ export class Arts {
 
   /** Lands a skill on everything in the list, and carries a knight's combo on if it struck at all. */
   private land(h: Hero, sk: SkillDef, list: Mob[], mult = sk.mult, before?: (m: Mob, now: number) => void) {
-    const now = Date.now(), live = list.filter((m) => this.at.mobs.has(m.id));
+    const now = Date.now(), live = list.filter((m) => this.at.mobs.has(m.id) && !m.aloft);
     if (!live.length || !this.at.heroes.has(h.id)) return;
     const spot = { x: live[0].x, z: live[0].z };
     for (const m of live) { before?.(m, now); this.at.hit(h, m, mult); }

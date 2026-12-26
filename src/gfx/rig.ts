@@ -217,6 +217,8 @@ export interface RigUniforms {
   uRare: { value: number[] };
   uFlash: { value: number };
   uTint: { value: THREE.Color };
+  /** 1 turns the whole figure to gold, whatever it is made of. */
+  uGild: { value: number };
 }
 
 const PARS = 'varying vec4 vMat; varying vec3 vRest; varying vec3 vRestN; varying float vOpen; varying mat3 vFrame;';
@@ -228,6 +230,7 @@ export function rigMaterial(): { mat: THREE.MeshStandardMaterial; u: RigUniforms
     uRare: { value: new Array(PARTS).fill(0) },
     uFlash: { value: 0 },
     uTint: { value: new THREE.Color(0, 0, 0) },
+    uGild: { value: 0 },
   };
   const mat = lit(new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: 1.5 }), 'rig', {
     uniforms: { ...u, uSkin: { value: skinLayers() } },
@@ -241,7 +244,7 @@ export function rigMaterial(): { mat: THREE.MeshStandardMaterial; u: RigUniforms
       #endif`,
     fPars: `precision mediump sampler2DArray;
       ${PARS}
-      uniform sampler2DArray uSkin; uniform float uGlow[8]; uniform vec3 uGlowCol[8]; uniform float uRare[8]; uniform float uFlash; uniform vec3 uTint;
+      uniform sampler2DArray uSkin; uniform float uGlow[8]; uniform vec3 uGlowCol[8]; uniform float uRare[8]; uniform float uFlash; uniform vec3 uTint; uniform float uGild;
       vec3 sRel; vec2 sTone;`,
     map: `{
         vec3 n = normalize(vRestN), w = pow(abs(n), vec3(5.0)); w /= w.x + w.y + w.z;
@@ -250,15 +253,27 @@ export function rigMaterial(): { mat: THREE.MeshStandardMaterial; u: RigUniforms
         vec2 a = x.xy * 2.0 - 1.0, b = y.xy * 2.0 - 1.0, c = z.xy * 2.0 - 1.0;
         sRel = normalize(n + (vec3(0.0, a.y, a.x) * w.x + vec3(b.x, 0.0, b.y) * w.y + vec3(c.xy, 0.0) * w.z) * (layer == 3.0 ? 0.35 : 0.85));
         sTone = x.zw * w.x + y.zw * w.y + z.zw * w.z; sTone.x *= 1.43;
+        if (uGild > 0.5) {
+          // Leaf over everything: pale things take it bright, dark things keep a brown shadow of what they were.
+          // The figure's own colour is multiplied in after this, so it is divided out here.
+          float l = dot(vColor.rgb, vec3(0.30, 0.59, 0.11));
+          diffuseColor.rgb = mix(vec3(0.50, 0.245, 0.045), vec3(1.0, 0.64, 0.18), smoothstep(0.0, 0.18, l)) / max(vColor.rgb, vec3(0.004));
+          sTone.y *= 0.55;
+        }
         diffuseColor.rgb *= sTone.x;
       }`,
     rough: 'float roughnessFactor = clamp(sTone.y, 0.12, 1.0);',
-    metal: 'float metalnessFactor = vMat.x;',
+    metal: 'float metalnessFactor = max(vMat.x, uGild * 0.93);',
     normal: 'normal = normalize(vFrame * sRel);',
     emissive: `
       vec3 eye = normalize(vViewPosition);
       float rim = pow(1.0 - clamp(dot(normal, eye), 0.0, 1.0), 2.6);
-      totalEmissiveRadiance += vColor.rgb * vMat.y * 3.2;
+      totalEmissiveRadiance += (uGild > 0.5 ? vec3(1.0, 0.80, 0.42) * max(vColor.r, max(vColor.g, vColor.b)) : vColor.rgb) * vMat.y * 3.2;
+      if (uGild > 0.5) {
+        // Gold is seen by what moves across it: a slow gleam from head to foot, and a warm line at every edge.
+        float gleam = pow(0.5 + 0.5 * sin(vRest.y * 3.2 + vRest.x * 1.6 - uTime * 1.9), 22.0);
+        totalEmissiveRadiance += vec3(1.0, 0.66, 0.22) * (rim * 0.36 + gleam * 0.42 * sTone.x + 0.045) * mix(0.5, 1.0, vOpen);
+      }
       // A thread of moonlight along every outline keeps figures clear of the dark behind them.
       totalEmissiveRadiance += vec3(0.30, 0.38, 0.55) * rim * (0.10 + 0.25 * max(0.0, (vec4(normal, 0.0) * viewMatrix).y)) * vOpen;
       if (vMat.z > 0.5) {

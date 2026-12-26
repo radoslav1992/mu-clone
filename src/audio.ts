@@ -168,6 +168,13 @@ class Audio {
     [330, 415, 494, 622].forEach((f, i) => { this.tone('sine', f, f * (i % 2 ? 0.7 : 1.5), i * 0.16, 0.12 * vol, 0.18, 0.95); this.tone('triangle', f * 2.01, f * 1.2, i * 0.16, 0.035 * vol, 0.2, 0.8); });
     this.hiss('bandpass', 700, 1700, 6, 0, 0.26 * vol, 0.4, 1.2);
   }
+  /** Something with a chest the size of a cart. */
+  roar(vol = 1) {
+    if (!this.ready('roar', 900)) return;
+    [54, 81, 109].forEach((f, i) => { this.tone('sawtooth', f * 1.5, f * 0.8, i * 0.02, 0.2 * vol, 0.16, 1.25); this.tone('square', f * 2.3, f * 1.1, 0.05 + i * 0.03, 0.045 * vol, 0.2, 0.9); });
+    this.hiss('bandpass', 520, 170, 1.1, 0, 0.5 * vol, 0.14, 1.35);
+    this.hiss('lowpass', 900, 200, 0.6, 0.1, 0.3 * vol, 0.2, 1.1);
+  }
   howl(vol = 1) {
     if (!this.ready('howl', 500)) return;
     [1, 1.505].forEach((m, i) => { this.tone('triangle', 240 * m, 470 * m, i * 0.03, 0.17 * vol, 0.25, 0.3); this.tone('triangle', 470 * m, 300 * m, 0.42 + i * 0.03, 0.17 * vol, 0.08, 0.9); });
@@ -250,6 +257,13 @@ class Audio {
   fall() {
     if (!this.ready('fall', 800)) return;
     [196, 185, 147].forEach((f, i) => this.tone('sawtooth', f, f * 0.98, i * 0.24, 0.13, 0.04, 0.6));
+  }
+  /** A lid thrown open on something that shines. */
+  chest() {
+    if (!this.ready('chest', 300)) return;
+    this.hiss('bandpass', 700, 260, 5, 0, 0.3, 0.01, 0.22);
+    this.tone('triangle', 130, 74, 0.02, 0.2, 0.004, 0.2);
+    [784, 988, 1175, 1568, 1976].forEach((f, i) => this.tone('sine', f, f * 1.003, 0.14 + i * 0.07, 0.09, 0.008, 0.8));
   }
   horn() {
     if (!this.ready('horn', 800)) return;

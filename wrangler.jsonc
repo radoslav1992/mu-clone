@@ -57,6 +57,10 @@
 
     // Crimson Spire schedule: opens every PERIOD minutes and accepts entrants for OPEN minutes.
     "SPIRE_PERIOD_MIN": "10",
-    "SPIRE_OPEN_MIN": "3"
+    "SPIRE_OPEN_MIN": "3",
+
+    // Raids: the Gilded Host and Scaurn take turns, one every PERIOD minutes for OPEN minutes. 0 turns them off.
+    "RAID_PERIOD_MIN": "12",
+    "RAID_OPEN_MIN": "6"
   }
 }

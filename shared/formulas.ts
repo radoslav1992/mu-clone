@@ -139,8 +139,8 @@ export function mobStats(def: MobDef, level = def.level): MobStats {
     atkMin: Math.round(atk * 0.8),
     atkMax: Math.round(atk * 1.2),
     def: Math.round(2 + 0.9 * level + 0.003 * level * level),
-    exp: Math.round(exp * (def.boss ? 25 : 1)),
-    gold: Math.round((6 + level * 3.2) * (def.boss ? 20 : 1)),
+    exp: Math.round(exp * (def.boss ? 25 : def.worth ?? 1)),
+    gold: Math.round((6 + level * 3.2) * (def.boss ? 20 : def.worth ?? 1)),
   };
 }
 

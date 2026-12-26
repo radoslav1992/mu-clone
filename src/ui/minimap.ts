@@ -232,7 +232,7 @@ export class MiniMap {
     for (const a of game.actors.values()) {
       if (a === game.self || a.dying >= 0) continue;
       if (a.master) { if (a.master === game.meId) dot(spot(a.x, a.z), 2.6, MARK.hero); }
-      else if (a.mob) dot(spot(a.x, a.z), a.mob.boss ? 5.5 + Math.sin(now / 260) : 2.9, a.mob.boss ? '#ff2a4a' : MARK.foe);
+      else if (a.mob) dot(spot(a.x, a.z), a.mob.boss ? 5.5 + Math.sin(now / 260) : a.mob.gilt === 'lead' ? 5 : a.mob.gilt ? 3.7 : 2.9, a.mob.boss ? '#ff2a4a' : a.mob.gilt ? '#ffc83a' : MARK.foe);
       else if (a.hero && !game.isMate(a)) dot(spot(a.x, a.z), 3.2, MARK.hero);
     }
     // Drawn last and held on the rim when far away, so a party can find each other.

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ITEMS, type ItemBase } from '../../shared/data';
 import { chamferBox } from './kit';
-import { gearGeometry, lessonGeometry, tokenGeometry, trinketGeometry } from './models';
+import { casketGeometry, gearGeometry, lessonGeometry, tokenGeometry, trinketGeometry } from './models';
 import { B, P, RigBuilder, environment, rigMaterial } from './rig';
 import { blade, tube, type V3 } from './sculpt';
 import { Skin, renderer } from './surfaces';
@@ -18,7 +18,7 @@ export function relicGeometry(id: string) {
   let g = gear.get(id);
   if (!g) {
     const b = ITEMS[id];
-    g = b.kind === 'token' ? tokenGeometry(id, b.color) : b.kind === 'lesson' ? lessonGeometry(b.cls === 'warlock', b.color) : b.plain ? trinketGeometry(b.slot === 'ring', b.color, b.tier) : gearGeometry(b.slot!, b.cls ?? 'knight', b.tier);
+    g = b.kind === 'casket' ? casketGeometry(b.tier, b.color) : b.kind === 'token' ? tokenGeometry(id, b.color) : b.kind === 'lesson' ? lessonGeometry(b.cls === 'warlock', b.color) : b.plain ? trinketGeometry(b.slot === 'ring', b.color, b.tier) : gearGeometry(b.slot!, b.cls ?? 'knight', b.tier);
     g.computeBoundingBox();
     const box = g.boundingBox!, c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
     g.translate(-c.x, -c.y, -c.z).scale(...(new THREE.Vector3().setScalar(1 / Math.max(s.x, s.y, s.z)).toArray() as V3));
@@ -112,7 +112,7 @@ function outline(src: HTMLCanvasElement, unit = src.width) {
 
 const PIC = 128;
 /** Which way a piece is turned to have its picture taken. Shields and books face out from the arm that holds them. */
-const stance = (b: ItemBase): V3 => (b.kind === 'token' ? [0.16, -0.3, 0] : b.kind === 'lesson' ? (b.cls === 'warlock' ? [0.12, -0.2, 0] : [0.24, 0.3, 0]) : b.slot === 'offhand' ? (b.cls === 'ranger' ? [0.05, Math.PI - 0.35, 0] : [0.08, -Math.PI / 2 + 0.42, 0]) : b.slot === 'ring' ? [0.35, 0.55, 0] : b.slot === 'pendant' ? [0, 0.18, 0] : b.slot === 'gloves' || b.slot === 'boots' ? [0.12, -0.6, 0] : [0.1, -0.5, 0]);
+const stance = (b: ItemBase): V3 => (b.kind === 'casket' ? [0.42, -0.55, 0] : b.kind === 'token' ? [0.16, -0.3, 0] : b.kind === 'lesson' ? (b.cls === 'warlock' ? [0.12, -0.2, 0] : [0.24, 0.3, 0]) : b.slot === 'offhand' ? (b.cls === 'ranger' ? [0.05, Math.PI - 0.35, 0] : [0.08, -Math.PI / 2 + 0.42, 0]) : b.slot === 'ring' ? [0.35, 0.55, 0] : b.slot === 'pendant' ? [0, 0.18, 0] : b.slot === 'gloves' || b.slot === 'boots' ? [0.12, -0.6, 0] : [0.1, -0.5, 0]);
 /** The same piece drawn to fill the block of squares it takes in a bag: blades stand upright, wings spread wide. */
 export function relicInBag(id: string): HTMLCanvasElement {
   const b = ITEMS[id], [w, h] = b.size, g = new THREE.Group();

@@ -104,7 +104,7 @@ export interface ItemBase {
   id: string;
   name: string;
   /** Lessons are the orbs and scrolls that teach a skill. Tokens are proof for a trial. */
-  kind: 'gear' | 'jewel' | 'lesson' | 'token';
+  kind: 'gear' | 'jewel' | 'lesson' | 'token' | 'casket';
   /** Lessons: the skill they teach. */
   skill?: string;
   slot?: EquipSlot;
@@ -208,6 +208,14 @@ const TOKENS: [id: string, name: string, color: string, cls?: ArmsId][] = [
   ['token_ranger', 'Frozen Moontear', '#9ae6ff', 'ranger'], ['token_crown', 'Shard of the Ashen Crown', '#ff7a3a'], ['token_heart', 'Heart of the Pale Queen', '#8fe0ff'],
 ];
 for (const [id, name, color, cls] of TOKENS) add({ id, name, kind: 'token', tier: 1, level: 1, price: 400, color, cls, size: [1, 1] });
+
+/** What raiders carry off. `level` is the strength of what is inside, whoever opens it. */
+export const CASKETS: [name: string, level: number, below: number, color: string][] = [
+  ['Tarnished Casket', 35, 40, '#c88a4a'], ['Silvered Casket', 75, 90, '#c8d4e8'], ['Gilded Casket', 130, 150, '#ffc84a'], ['Runed Casket', 215, 250, '#7ad8ff'], ['Starlit Casket', 340, 1e9, '#d0a8ff'],
+];
+CASKETS.forEach(([name, level, , color], i) => add({ id: `casket_${i + 1}`, name, kind: 'casket', tier: i + 1, level, price: 1200 + level * 60, color, size: [1, 1] }));
+/** The casket a raider of this level carries. */
+export const casketOf = (level: number) => `casket_${CASKETS.findIndex((c) => level < c[2]) + 1}`;
 
 for (const s of LESSONS) add({
   id: lessonId(s.id), name: `${s.cls === 'warlock' ? 'Scroll' : 'Orb'} of ${s.name}`, kind: 'lesson', skill: s.id, cls: s.cls as ArmsId, tier: 1 + Math.floor(s.level / 20), level: s.level,
@@ -345,6 +353,12 @@ export interface MobDef {
   /** Fights from afar, with a bolt of this colour. */
   bolt?: string;
   boss?: boolean;
+  /** One of the Gilded Host, plated in gold from head to foot. `lead` is its captain. */
+  gilt?: 'rank' | 'lead';
+  /** How much more it pays than others of its level, in experience and gold. */
+  worth?: number;
+  /** Whom a lord calls when the fight turns, and what it shouts. */
+  calls?: { mob: string; cry: [string, string] };
 }
 
 export const MOBS: Record<string, MobDef> = {
@@ -354,14 +368,14 @@ export const MOBS: Record<string, MobDef> = {
   reaver: { id: 'reaver', name: 'Goblin Reaver', model: 'goblin', level: 35, scale: 1.18, hpMult: 1, atkMult: 1.05, speed: 3.9, range: 1.9, attackMs: 1250, aggro: 8, skin: 1 },
   dread: { id: 'dread', name: 'Dread Knight', model: 'darkknight', level: 50, scale: 1.12, hpMult: 1.05, atkMult: 1.05, speed: 3.4, range: 2.3, attackMs: 1500, aggro: 8, skin: 0 },
   champion: { id: 'champion', name: 'Dread Champion', model: 'darkknight', level: 70, scale: 1.3, hpMult: 1.15, atkMult: 1.1, speed: 3.6, range: 2.5, attackMs: 1500, aggro: 8.5, skin: 1 },
-  morgrath: { id: 'morgrath', name: 'Morgrath the Ashen Tyrant', model: 'boss', level: 85, scale: 2.1, hpMult: 12, atkMult: 1.45, speed: 3.2, range: 3.6, attackMs: 1900, aggro: 11, skin: 0, boss: true },
+  morgrath: { id: 'morgrath', name: 'Morgrath the Ashen Tyrant', model: 'boss', level: 85, scale: 2.1, hpMult: 12, atkMult: 1.45, speed: 3.2, range: 3.6, attackMs: 1900, aggro: 11, skin: 0, boss: true, calls: { mob: 'dread', cry: ['Up, my knights! There is one more war in you.', 'Ashes, rise. Burn with me.'] } },
   rimeling: { id: 'rimeling', name: 'Rimeling', model: 'goblin', level: 15, scale: 0.92, hpMult: 0.95, atkMult: 1, speed: 3.6, range: 1.8, attackMs: 1250, aggro: 7, skin: 2 },
   frostmane: { id: 'frostmane', name: 'Frostmane', model: 'mane', level: 28, scale: 1.12, hpMult: 1.05, atkMult: 1, speed: 3.6, range: 2.1, attackMs: 1400, aggro: 7.5, skin: 0 },
   hoargolem: { id: 'hoargolem', name: 'Hoar Golem', model: 'golem', level: 42, scale: 1.2, hpMult: 1.2, atkMult: 1.05, speed: 2.8, range: 2.3, attackMs: 1700, aggro: 7.5, skin: 0 },
   eldermane: { id: 'eldermane', name: 'Elder Frostmane', model: 'mane', level: 55, scale: 1.34, hpMult: 1.1, atkMult: 1.05, speed: 3.8, range: 2.3, attackMs: 1400, aggro: 8.5, skin: 1 },
   glacier: { id: 'glacier', name: 'Glacier Knight', model: 'darkknight', level: 65, scale: 1.18, hpMult: 1.1, atkMult: 1.1, speed: 3.5, range: 2.4, attackMs: 1500, aggro: 8.5, skin: 2 },
   colossus: { id: 'colossus', name: 'Hoar Colossus', model: 'golem', level: 80, scale: 1.62, hpMult: 1.3, atkMult: 1.12, speed: 3, range: 2.8, attackMs: 1750, aggro: 8.5, skin: 1 },
-  ysmira: { id: 'ysmira', name: 'Ysmira the Pale Queen', model: 'queen', level: 92, scale: 1.75, hpMult: 12, atkMult: 1.45, speed: 3.4, range: 3.6, attackMs: 1800, aggro: 11, skin: 0, boss: true },
+  ysmira: { id: 'ysmira', name: 'Ysmira the Pale Queen', model: 'queen', level: 92, scale: 1.75, hpMult: 12, atkMult: 1.45, speed: 3.4, range: 3.6, attackMs: 1800, aggro: 11, skin: 0, boss: true, calls: { mob: 'rimeling', cry: ['Little ones, they have brought us warm blood.', 'Bury them where they stand.'] } },
   // Elmhallow.
   thornling: { id: 'thornling', name: 'Thornling', model: 'thornling', level: 3, scale: 0.82, hpMult: 1, atkMult: 1, speed: 2.9, range: 1.7, attackMs: 1450, aggro: 5.5, skin: 0 },
   barkback: { id: 'barkback', name: 'Barkback Beetle', model: 'spider', level: 10, scale: 0.86, hpMult: 1.1, atkMult: 1, speed: 2.8, range: 2, attackMs: 1500, aggro: 6.5, skin: 5 },
@@ -369,7 +383,7 @@ export const MOBS: Record<string, MobDef> = {
   mosswolf: { id: 'mosswolf', name: 'Mosswolf', model: 'hound', level: 26, scale: 1.02, hpMult: 0.9, atkMult: 1, speed: 4.4, range: 1.9, attackMs: 1200, aggro: 8.5, skin: 1 },
   treant: { id: 'treant', name: 'Woken Elm', model: 'treant', level: 38, scale: 1.18, hpMult: 1.25, atkMult: 1.05, speed: 2.7, range: 2.5, attackMs: 1750, aggro: 7.5, skin: 0 },
   mossgolem: { id: 'mossgolem', name: 'Moss Golem', model: 'golem', level: 50, scale: 1.36, hpMult: 1.25, atkMult: 1.05, speed: 2.9, range: 2.5, attackMs: 1700, aggro: 8, skin: 4 },
-  harrowroot: { id: 'harrowroot', name: 'Old Harrowroot', model: 'treant', level: 66, scale: 2.05, hpMult: 12, atkMult: 1.4, speed: 3, range: 4, attackMs: 1900, aggro: 11, skin: 1, boss: true },
+  harrowroot: { id: 'harrowroot', name: 'Old Harrowroot', model: 'treant', level: 66, scale: 2.05, hpMult: 12, atkMult: 1.4, speed: 3, range: 4, attackMs: 1900, aggro: 11, skin: 1, boss: true, calls: { mob: 'thornling', cry: ['Wake, saplings. There are axes in the wood.', 'Every root I have, come up!'] } },
   // The Wyrmgaol.
   shade: { id: 'shade', name: 'Gaol Shade', model: 'wraith', level: 56, scale: 1.05, hpMult: 0.95, atkMult: 1, speed: 3.6, range: 2, attackMs: 1400, aggro: 8, skin: 3 },
   hornbrute: { id: 'hornbrute', name: 'Hornbrute Gaoler', model: 'brute', level: 68, scale: 1.26, hpMult: 1.2, atkMult: 1.05, speed: 3.2, range: 2.4, attackMs: 1600, aggro: 8, skin: 0 },
@@ -377,7 +391,7 @@ export const MOBS: Record<string, MobDef> = {
   chainknight: { id: 'chainknight', name: 'Chainbound Knight', model: 'darkknight', level: 92, scale: 1.22, hpMult: 1.1, atkMult: 1.05, speed: 3.5, range: 2.4, attackMs: 1450, aggro: 8, skin: 5 },
   gargoyle: { id: 'gargoyle', name: 'Gargoyle', model: 'fiend', level: 105, scale: 1.16, hpMult: 1.05, atkMult: 1.05, speed: 4, range: 2.3, attackMs: 1350, aggro: 8.5, skin: 0 },
   flayer: { id: 'flayer', name: 'Pit Flayer', model: 'brute', level: 118, scale: 1.52, hpMult: 1.2, atkMult: 1.1, speed: 3.6, range: 2.8, attackMs: 1500, aggro: 8.5, skin: 1 },
-  baldrak: { id: 'baldrak', name: 'Baldrak the Chained', model: 'fiend', level: 132, scale: 2.05, hpMult: 12, atkMult: 1.4, speed: 3.6, range: 4, attackMs: 1800, aggro: 12, skin: 1, boss: true },
+  baldrak: { id: 'baldrak', name: 'Baldrak the Chained', model: 'fiend', level: 132, scale: 2.05, hpMult: 12, atkMult: 1.4, speed: 3.6, range: 4, attackMs: 1800, aggro: 12, skin: 1, boss: true, calls: { mob: 'shade', cry: ['Gaolers! Earn your eternity.', 'The chains come down with me!'] } },
   // The Barrowdeep.
   thrall: { id: 'thrall', name: 'Barrow Thrall', model: 'skeleton', level: 84, scale: 1.2, hpMult: 1, atkMult: 1, speed: 3.1, range: 2.1, attackMs: 1450, aggro: 7.5, skin: 2 },
   weaver: { id: 'weaver', name: 'Tomb Weaver', model: 'spider', level: 94, scale: 1.05, hpMult: 0.95, atkMult: 1, speed: 4.2, range: 2.2, attackMs: 1250, aggro: 8, skin: 0 },
@@ -385,7 +399,7 @@ export const MOBS: Record<string, MobDef> = {
   cryptknight: { id: 'cryptknight', name: 'Crypt Knight', model: 'darkknight', level: 114, scale: 1.24, hpMult: 1.1, atkMult: 1.05, speed: 3.6, range: 2.4, attackMs: 1450, aggro: 8.5, skin: 3 },
   matriarch: { id: 'matriarch', name: 'Widow Matriarch', model: 'spider', level: 124, scale: 1.55, hpMult: 1.15, atkMult: 1.05, speed: 4, range: 2.8, attackMs: 1400, aggro: 8.5, skin: 1 },
   revenant: { id: 'revenant', name: 'Revenant', model: 'wraith', level: 134, scale: 1.36, hpMult: 1.05, atkMult: 1, speed: 3.6, range: 6.5, attackMs: 1650, aggro: 9, skin: 1, bolt: '#b48aff' },
-  veshkar: { id: 'veshkar', name: 'Veshkar the Unburied', model: 'wraith', level: 145, scale: 2.05, hpMult: 12, atkMult: 1.4, speed: 3.4, range: 4, attackMs: 1800, aggro: 12, skin: 2, boss: true },
+  veshkar: { id: 'veshkar', name: 'Veshkar the Unburied', model: 'wraith', level: 145, scale: 2.05, hpMult: 12, atkMult: 1.4, speed: 3.4, range: 4, attackMs: 1800, aggro: 12, skin: 2, boss: true, calls: { mob: 'thrall', cry: ['You swore to serve me past death. Come and serve.', 'Dig them out. Dig them all out.'] } },
   // Thalmere.
   tidespawn: { id: 'tidespawn', name: 'Tidespawn', model: 'finned', level: 132, scale: 1.08, hpMult: 1, atkMult: 1, speed: 3.7, range: 2.2, attackMs: 1350, aggro: 7.5, skin: 0 },
   crawler: { id: 'crawler', name: 'Reef Crawler', model: 'spider', level: 145, scale: 1.3, hpMult: 1.2, atkMult: 1, speed: 3.2, range: 2.4, attackMs: 1600, aggro: 7.5, skin: 2 },
@@ -393,7 +407,7 @@ export const MOBS: Record<string, MobDef> = {
   tidereaver: { id: 'tidereaver', name: 'Tidespawn Reaver', model: 'finned', level: 171, scale: 1.34, hpMult: 1.1, atkMult: 1.05, speed: 3.9, range: 2.4, attackMs: 1350, aggro: 8.5, skin: 1 },
   nagaguard: { id: 'nagaguard', name: 'Naga Warden', model: 'naga', level: 184, scale: 1.4, hpMult: 1.1, atkMult: 1.05, speed: 3.7, range: 2.8, attackMs: 1450, aggro: 8.5, skin: 1 },
   coralgolem: { id: 'coralgolem', name: 'Coral Golem', model: 'golem', level: 198, scale: 1.6, hpMult: 1.3, atkMult: 1.1, speed: 3, range: 2.8, attackMs: 1750, aggro: 8.5, skin: 2 },
-  oruun: { id: 'oruun', name: 'Oruun the Deep Maw', model: 'hydra', level: 212, scale: 2.1, hpMult: 12, atkMult: 1.4, speed: 3.2, range: 4.4, attackMs: 1800, aggro: 12, skin: 0, boss: true },
+  oruun: { id: 'oruun', name: 'Oruun the Deep Maw', model: 'hydra', level: 212, scale: 2.1, hpMult: 12, atkMult: 1.4, speed: 3.2, range: 4.4, attackMs: 1800, aggro: 12, skin: 0, boss: true, calls: { mob: 'tidespawn', cry: ['The deep has other mouths.', 'Drown them. Drown them again.'] } },
   // The Sunscar Wastes.
   scorpion: { id: 'scorpion', name: 'Dune Scorpion', model: 'spider', level: 204, scale: 1.2, hpMult: 1, atkMult: 1, speed: 4.1, range: 2.5, attackMs: 1350, aggro: 8, skin: 3 },
   gravehound: { id: 'gravehound', name: 'Grave Hound', model: 'hound', level: 220, scale: 1.2, hpMult: 0.95, atkMult: 1, speed: 4.6, range: 2.1, attackMs: 1200, aggro: 9, skin: 0 },
@@ -401,7 +415,7 @@ export const MOBS: Record<string, MobDef> = {
   duelist: { id: 'duelist', name: 'Sunscar Duelist', model: 'darkknight', level: 252, scale: 1.26, hpMult: 1.05, atkMult: 1.1, speed: 4, range: 2.4, attackMs: 1300, aggro: 8.5, skin: 4 },
   dunemaw: { id: 'dunemaw', name: 'Dunemaw', model: 'worm', level: 268, scale: 1.5, hpMult: 1.15, atkMult: 1, speed: 3.2, range: 6.5, attackMs: 1700, aggro: 9, skin: 0, bolt: '#ffb84a' },
   emperor: { id: 'emperor', name: 'Emperor Scorpion', model: 'spider', level: 285, scale: 1.75, hpMult: 1.25, atkMult: 1.1, speed: 4, range: 3.1, attackMs: 1450, aggro: 9, skin: 4 },
-  khepraan: { id: 'khepraan', name: 'Khepraan the Sun-Eater', model: 'sunlord', level: 300, scale: 2.05, hpMult: 12, atkMult: 1.4, speed: 3.6, range: 4, attackMs: 1800, aggro: 12, skin: 0, boss: true },
+  khepraan: { id: 'khepraan', name: 'Khepraan the Sun-Eater', model: 'sunlord', level: 300, scale: 2.05, hpMult: 12, atkMult: 1.4, speed: 3.6, range: 4, attackMs: 1800, aggro: 12, skin: 0, boss: true, calls: { mob: 'gravehound', cry: ['Hounds! Your master is hungry.', 'I ate a sun. What are you?'] } },
   // The Firmament.
   harrier: { id: 'harrier', name: 'Gale Harrier', model: 'harpy', level: 290, scale: 1.1, hpMult: 0.95, atkMult: 1, speed: 4.6, range: 2.2, attackMs: 1250, aggro: 9, skin: 0 },
   skydrake: { id: 'skydrake', name: 'Sky Drake', model: 'drake', level: 306, scale: 1.05, hpMult: 1.05, atkMult: 1, speed: 4.2, range: 2.7, attackMs: 1450, aggro: 8.5, skin: 0 },
@@ -409,6 +423,22 @@ export const MOBS: Record<string, MobDef> = {
   stormroc: { id: 'stormroc', name: 'Storm Roc', model: 'roc', level: 340, scale: 1.2, hpMult: 0.95, atkMult: 0.95, speed: 4.4, range: 6.5, attackMs: 1650, aggro: 9, skin: 0, bolt: '#9ad8ff' },
   elderdrake: { id: 'elderdrake', name: 'Elder Drake', model: 'drake', level: 358, scale: 1.42, hpMult: 1.2, atkMult: 1.05, speed: 4, range: 3.1, attackMs: 1500, aggro: 9, skin: 1 },
   duskphoenix: { id: 'duskphoenix', name: 'Dusk Phoenix', model: 'roc', level: 376, scale: 1.5, hpMult: 1.15, atkMult: 1.05, speed: 4.4, range: 6.5, attackMs: 1650, aggro: 9.5, skin: 1, bolt: '#ff7a3a' },
-  vaerisyx: { id: 'vaerisyx', name: 'Vaerisyx the Storm Wyrm', model: 'drake', level: 392, scale: 2.2, hpMult: 12, atkMult: 1.4, speed: 3.9, range: 4.8, attackMs: 1800, aggro: 13, skin: 2, boss: true },
+  vaerisyx: { id: 'vaerisyx', name: 'Vaerisyx the Storm Wyrm', model: 'drake', level: 392, scale: 2.2, hpMult: 12, atkMult: 1.4, speed: 3.9, range: 4.8, attackMs: 1800, aggro: 13, skin: 2, boss: true, calls: { mob: 'harrier', cry: ['Storm, bring me your daughters.', 'The sky is mine to the last cloud!'] } },
+  // Comes on its own wings, over whichever land it likes. Its level is that of the land.
+  scaurn: { id: 'scaurn', name: 'Scaurn the Red Raider', model: 'drake', level: 46, scale: 2, hpMult: 11, atkMult: 1.35, speed: 4, range: 4.4, attackMs: 1800, aggro: 16, skin: 3, boss: true },
   crimson_warden: { id: 'crimson_warden', name: 'The Crimson Warden', model: 'boss', level: 60, scale: 1.9, hpMult: 7, atkMult: 1.25, speed: 3.3, range: 3.4, attackMs: 1800, aggro: 40, skin: 1, boss: true },
 };
+
+/** The Gilded Host: what walks the lands already, but plated, prouder and far better paid. */
+const gild = (id: string, of: string, name: string, lead = false) => {
+  const m = MOBS[of];
+  MOBS[id] = { ...m, id, name, scale: m.scale * (lead ? 1.4 : 1.1), hpMult: m.hpMult * (lead ? 8 : 2.2), atkMult: m.atkMult * (lead ? 1.3 : 1.12), aggro: 10, gilt: lead ? 'lead' : 'rank', worth: lead ? 9 : 2.5, ...(m.bolt ? { bolt: '#ffd36a' } : {}) };
+};
+gild('gilt_mosswolf', 'mosswolf', 'Gilded Wolf'); gild('gilt_treant', 'treant', 'Gilded Elm', true);
+gild('gilt_goblin', 'goblin', 'Gilded Goblin'); gild('gilt_reaver', 'reaver', 'Gilded Goblin Chief', true);
+gild('gilt_frostmane', 'frostmane', 'Gilded Frostmane'); gild('gilt_golem', 'hoargolem', 'Gilded Titan', true);
+gild('gilt_brute', 'hornbrute', 'Gilded Gaoler'); gild('gilt_magus', 'magus', 'Gilded Magus', true);
+gild('gilt_crypt', 'cryptknight', 'Gilded Crypt Knight'); gild('gilt_revenant', 'revenant', 'Gilded Revenant', true);
+gild('gilt_tide', 'tidereaver', 'Gilded Tidespawn'); gild('gilt_naga', 'nagaguard', 'Gilded Naga', true);
+gild('gilt_duelist', 'duelist', 'Gilded Duelist'); gild('gilt_emperor', 'emperor', 'Gilded Emperor', true);
+gild('gilt_star', 'starknight', 'Gilded Star Knight'); gild('gilt_drake', 'elderdrake', 'Gilded Elder Drake', true);

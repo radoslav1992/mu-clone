@@ -19,7 +19,7 @@ function remembered(): string[] {
 class Store {
   user: UserView | null = null;
   characters: Session['characters'] = [];
-  config: ServerConfig = { sandbox: false, spirePeriodMs: 600_000, spireOpenMs: 180_000, now: Date.now() };
+  config: ServerConfig = { sandbox: false, spirePeriodMs: 600_000, spireOpenMs: 180_000, raidPeriodMs: 720_000, raidOpenMs: 360_000, now: Date.now() };
   character: CharacterView | null = null;
   me: Me | null = null;
   zone: ZoneId = 'haven';

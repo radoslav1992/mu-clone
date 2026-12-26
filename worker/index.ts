@@ -2,9 +2,9 @@ import type { ServerConfig, Session } from '../shared/protocol';
 import { spireWindow } from '../shared/world';
 import { clearCookie, createGuest, login, register, requireUser, sessionCookie, sessionUserId, upgradeGuest } from './auth';
 import {
-  allocate, ascend, buyWithGold, characterList, characterView, createCharacter, dropItem, learn, loadCharacter, moveItem, sellItem, setBar, setCosmetics, swear, tidyItems, userView, zoneOf,
+  allocate, ascend, buyWithGold, characterList, characterView, createCharacter, dropItem, learn, openCasket, loadCharacter, moveItem, sellItem, setBar, setCosmetics, swear, tidyItems, userView, zoneOf,
 } from './characters';
-import { sandboxEnabled, spireTiming, type Env } from './env';
+import { raidTiming, sandboxEnabled, spireTiming, type Env } from './env';
 import { craft, enrichItem, upgradeItem } from './forge';
 import { ApiError, json, readJson } from './http';
 import { checkoutStatus, createCheckout, paymentWebhook, sandboxComplete } from './payments';
@@ -76,6 +76,7 @@ async function characterPost(env: Env, url: URL, req: Request, path: string[]) {
     case 'sell': extra = await sellItem(env, c, body); break;
     case 'buy': await buyWithGold(env, c, body); break;
     case 'learn': await learn(env, c, body); break;
+    case 'open': extra = { found: await openCasket(env, c, body) }; break;
     case 'bar': await setBar(env, c, body); break;
     case 'stats': await allocate(env, c, body); break;
     case 'ascend': await ascend(env, c); break;
@@ -92,8 +93,8 @@ async function characterPost(env: Env, url: URL, req: Request, path: string[]) {
 }
 
 async function session(env: Env, url: URL, userId: string | null, headers?: HeadersInit) {
-  const timing = spireTiming(env);
-  const config: ServerConfig = { sandbox: sandboxEnabled(env, url), spirePeriodMs: timing.periodMs, spireOpenMs: timing.openMs, now: Date.now() };
+  const timing = spireTiming(env), raids = raidTiming(env);
+  const config: ServerConfig = { sandbox: sandboxEnabled(env, url), spirePeriodMs: timing.periodMs, spireOpenMs: timing.openMs, raidPeriodMs: raids.periodMs, raidOpenMs: raids.openMs, now: Date.now() };
   const exists = userId && (await env.DB.prepare('SELECT 1 FROM users WHERE id = ?').bind(userId).first());
   if (!exists) return json({ user: null, characters: [], config });
   const [user, characters] = await Promise.all([userView(env, userId), characterList(env, userId)]);

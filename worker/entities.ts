@@ -266,6 +266,14 @@ export class Mob extends Body {
   brokenUntil = 0;
   poison: { by: number; per: number; left: number; next: number } | null = null;
   returning = false;
+  /** Out of reach on its wings. */
+  aloft = false;
+  /** Share of its speed at which it strolls. */
+  pace = 0.45;
+  /** The lord that called it, and how often this one has called. */
+  helper = 0;
+  called = 0;
+  nextStrike = 0;
   damage = new Map<number, number>();
   constructor(id: number, public def: MobDef, public level: number, x: number, z: number, public camp: number) {
     super(id);
@@ -279,7 +287,7 @@ export class Mob extends Body {
   maxHp() { return this.st.hp; }
   flags(now: number) {
     return (this.moving ? F.MOVING : 0) | (now < this.stunUntil ? F.STUN : 0) | (now < this.slowUntil ? F.SLOW : 0) |
-      (this.poison ? F.POISON : 0) | (now < this.brokenUntil ? F.BROKEN : 0);
+      (this.poison ? F.POISON : 0) | (now < this.brokenUntil ? F.BROKEN : 0) | (this.aloft ? F.ALOFT : 0);
   }
   spawnView(): MobSpawn {
     return { k: 'm', id: this.id, m: this.def.id, l: this.level, x: r2(this.x), z: r2(this.z), h: Math.max(1, Math.round((this.hp / this.st.hp) * 100)), f: this.flags(Date.now()) };

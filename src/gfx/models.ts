@@ -627,3 +627,33 @@ export function npcGeometry(id: string) {
   }
   return g;
 }
+
+/** What raiders carry off: a chest with a barrel lid, plainer or prouder by the land it was filled in. */
+export function casketGeometry(tier: number, hue: string) {
+  const r = new RigBuilder(), i = tier - 1, W = 0.86, D = 0.54, H = 0.36, L = 0.27, NZ = 0.0;
+  const wood = [{ c: '#4a3222', layer: Skin.leather }, { c: '#3a4454', metal: 0.7, layer: Skin.plate }, { c: '#8a5a1e', metal: 0.95, layer: Skin.plate }, { c: '#2a2c36', metal: 0.85, layer: Skin.plate }, { c: '#1e1c4a', metal: 0.6, layer: Skin.plate }][i];
+  const band = { c: ['#a8683a', '#c8d2e0', '#ffd070', '#7a8498', '#e0c890'][i], metal: 0.95, layer: Skin.plate }, light = { c: hue, glow: tier > 3 ? 0.42 : 0.16, layer: Skin.bone };
+  // The box, and a lid turned on a lathe and cut in half.
+  r.add(chamferBox(W, H, D, 0.02), B.torso, { ...wood, at: [0, -0.18, NZ] });
+  r.add(new THREE.CylinderGeometry(D / 2, D / 2, W - 0.02, 26, 1, false, 0, PI).rotateZ(PI / 2), B.torso, { ...wood, at: [0, 0.015, 0], rot: [-PI / 2, 0, 0], scale: [1, L / (D / 2), 1] });
+  for (const x of [-0.4, -0.2, 0.2, 0.4]) {
+    const w = Math.abs(x) > 0.3 ? 0.075 : 0.05;
+    r.add(chamferBox(w, H + 0.02, D + 0.035, 0.008), B.torso, { ...band, at: [x, -0.18, 0] });
+    r.add(tube(Array.from({ length: 13 }, (_, k): V3 => { const q = (k / 12) * PI; return [x, 0.01 + Math.sin(q) * (L + 0.008), Math.cos(q) * (D / 2 + 0.012)]; }), [w * 0.34], { seg: 6, steps: 22 }), B.torso, band);
+    for (const y of [-0.3, -0.18, -0.06]) for (const z of [-1, 1]) r.add(P.ball, B.torso, { ...band, at: [x, y, z * (D / 2 + 0.02)], scale: 0.034 });
+  }
+  for (const y of [-0.345, -0.012]) r.add(chamferBox(W + 0.03, 0.045, D + 0.04, 0.01), B.torso, { ...band, at: [0, y, 0] });
+  for (const x of [-1, 1]) for (const z of [-1, 1]) r.add(P.ball, B.torso, { ...band, at: [x * 0.38, -0.4, z * 0.22], scale: [0.11, 0.09, 0.11] });
+  for (const x of [-1, 1]) r.add(tube([[x * 0.44, -0.1, 0.1], [x * 0.52, -0.16, 0.08], [x * 0.52, -0.16, -0.08], [x * 0.44, -0.1, -0.1]], [0.016], { seg: 6, steps: 14 }), B.torso, band);
+  // The lock: a boss with a stone in it, and a hasp over the lip of the lid.
+  r.add(P.cyl, B.torso, { ...band, at: [0, -0.07, D / 2 + 0.03], rot: [PI / 2, 0, 0], scale: [0.25, 0.05, 0.25] }).add(new THREE.TorusGeometry(0.1, 0.018, 7, 26), B.torso, { ...band, at: [0, -0.07, D / 2 + 0.055] }).add(P.gem, B.torso, { ...light, at: [0, -0.07, D / 2 + 0.06], scale: [0.13, 0.17, 0.08] });
+  r.add(chamferBox(0.1, 0.17, 0.03, 0.01), B.torso, { ...band, at: [0, 0.07, D / 2 + 0.012], rot: [-0.18, 0, 0] });
+  if (tier === 3) for (let k = 0; k < 9; k++) { const q = (k / 9) * PI * 2; for (const x of [-0.3, 0.3]) r.add(P.spike, B.torso, { ...band, at: [x + Math.sin(q) * 0.055, -0.18 + Math.cos(q) * 0.055, D / 2 + 0.012], rot: [0, 0, -q], scale: [0.02, 0.05, 0.02] }); }
+  // Runes cut into the iron, lit from inside.
+  if (tier === 4) for (const x of [-0.3, 0.3]) for (const [a, b] of [[[-0.035, -0.28], [0.0, -0.1]], [[0.0, -0.1], [0.035, -0.2]], [[-0.04, -0.2], [0.04, -0.27]]] as const) r.add(tube([[x + a[0], a[1], D / 2 + 0.006], [x + b[0], b[1], D / 2 + 0.006]], [0.011], { seg: 5, steps: 3 }), B.torso, light);
+  if (tier === 5) {
+    for (const [x, y] of [[-0.31, -0.1], [-0.27, -0.27], [0.3, -0.13], [0.33, -0.28], [0.26, -0.24], [-0.34, -0.2]]) r.add(P.gem, B.torso, { ...light, at: [x, y, D / 2 + 0.004], scale: [0.036, 0.05, 0.016] });
+    r.add(tube(Array.from({ length: 13 }, (_, k): V3 => { const q = PI * 1.5 + ((k / 12) * 2 - 1) * 2.0; return [Math.cos(q) * 0.13, 0.42 + Math.sin(q) * 0.13, 0]; }), [0.003, 0.026, 0.036, 0.026, 0.003], { seg: 7, steps: 26 }), B.torso, band).add(P.gem, B.torso, { ...light, at: [0, 0.42, 0], scale: [0.08, 0.11, 0.06] });
+  }
+  return r.build();
+}

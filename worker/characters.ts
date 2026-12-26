@@ -1,15 +1,16 @@
 import {
   ASCEND_BONUS_POINTS, ASCEND_LEVEL, BAG_COLS, BAG_EXTRA_ROWS, CLASSES, EQUIP_SLOTS, ITEMS, MAX_CHARACTERS, MAX_LEVEL, MAX_POTIONS, VAULT_ROWS,
-  RIFTBLADE_LEVEL, ascendExtra, goldShop, sellPrice, usersOf, type ClassId, type EquipSlot, type ItemRow,
+  CASKETS, RIFTBLADE_LEVEL, ascendExtra, goldShop, sellPrice, usersOf, type ClassId, type EquipSlot, type ItemRow,
 } from '../shared/data';
 import { findRoom, isSound, pack, planMove, planTidy, type Loc } from '../shared/bag';
 import { gearFrom, type Gear, type Place } from '../shared/formulas';
 import { optWorth, readOpts } from '../shared/options';
 import { BAR, SKILLS, knows, learned, rankSkill, readBar, uses } from '../shared/skills';
-import type { Appearance, CharacterSummary, CharacterView, Look, UserView } from '../shared/protocol';
+import type { Appearance, CasketResult, CharacterSummary, CharacterView, Look, UserView } from '../shared/protocol';
 import { className, isGrown, proofs, trialOf } from '../shared/trials';
 import { ZONES, homeOf, isTown, isZone, type ZoneId } from '../shared/world';
 import type { UserRow } from './auth';
+import { rollCasket } from './spoils';
 import type { Env } from './env';
 import { ApiError, assertSql, int, isAssertFailure, isCheckFailure, isUniqueFailure, str } from './http';
 
@@ -411,6 +412,37 @@ export async function learn(env: Env, c: CharacterRow, body: Record<string, unkn
     throw e;
   }
   await syncAfter(env, c);
+}
+
+/** The largest thing a casket can hold. Room for it is asked for before anything is rolled, so nobody can turn down what they are given. */
+const LARGEST = 'weapon_knight_9';
+/** Breaks the seal. What was inside takes the casket's place in the bag. */
+export async function openCasket(env: Env, c: CharacterRow, body: Record<string, unknown>): Promise<CasketResult> {
+  const db = env.DB, id = str(body.itemId, 'itemId');
+  let found: CasketResult | null = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const items = await loadItems(db, c.id), item = items.find((i) => i.id === id && i.location === 'bag'), b = item && ITEMS[item.base_id];
+    if (b?.kind !== 'casket') throw new ApiError(404, 'That item is not in your bag.');
+    const rest = items.filter((i) => i.location === 'bag' && i.id !== id), rows = bagRows(c);
+    if (findRoom(rest, LARGEST, rows) < 0) throw new ApiError(409, 'Something large may be inside. Clear a space two squares wide and four high first.');
+    found ??= rollCasket(CASKETS[b.tier - 1][1], c.class);
+    const { b: base, q, up, op } = found, stack = base && ITEMS[base].kind === 'jewel' && rest.find((i) => i.base_id === base);
+    try {
+      await db.batch([
+        settled(db, c.id, 'bag', items),
+        db.prepare('DELETE FROM inventory_items WHERE id = ?').bind(id),
+        !base ? db.prepare('UPDATE characters SET gold = gold + ? WHERE id = ?').bind(q, c.id)
+          : stack ? db.prepare('UPDATE inventory_items SET quantity = quantity + ? WHERE id = ?').bind(q, stack.id)
+            : db.prepare(`INSERT INTO inventory_items (id, character_id, base_id, location, slot, upgrade, quantity, opts, created_at) VALUES (?, ?, ?, 'bag', ?, ?, ?, ?, ?)`)
+              .bind(crypto.randomUUID(), c.id, base, findRoom(rest, base, rows), up, q, op, Date.now()),
+      ]);
+      await syncAfter(env, c);
+      return found;
+    } catch (e) {
+      if (!isUniqueFailure(e) && !isAssertFailure(e)) throw e; // Something else reached the bag first. Look again.
+    }
+  }
+  throw new ApiError(409, 'Your inventory just changed. Try again.');
 }
 
 /** Puts skills on the bar. A skill lent by a weapon may stay there while another weapon is in hand. */

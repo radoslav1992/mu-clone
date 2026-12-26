@@ -7,6 +7,7 @@ import { PLACES, derive, expToNext, gearFrom, mainStat, setBonus, setSlots, upgr
 import { ADD_MAX, EXALTED, EXALTED_BASE, LUCK_FORGE, optLines, optWorth, pieceName, readOpts, takesOpts, writeOpts } from '../../shared/options';
 import type { CharacterView, ClientMsg, DealSide, DealView, ForgeResult } from '../../shared/protocol';
 import { BAR, CLASS_SKILLS, COMBO, SKILLS, buffPower, learned, rankSkill, type SkillDef } from '../../shared/skills';
+import { RAID_NAME, raidAt } from '../../shared/raids';
 import { PARTY_BONUS, PARTY_MAX, SHARE_RANGE, TRADE_ROWS } from '../../shared/social';
 import { BEARERS, TRIALS, canSwear, className, isGrown, pointsPerLevel, proofs, trialOf } from '../../shared/trials';
 import { TRAVEL, ZONES, entryLevel, isTown } from '../../shared/world';
@@ -52,7 +53,7 @@ const nameColor = (i: Shown) => {
   return readOpts(i.opts).ex ? EXALTED : b.kind !== 'gear' || b.slot === 'wings' ? b.color : i.upgrade >= 9 ? '#ffb43c' : i.upgrade >= 7 ? '#ffe27a' : i.upgrade >= 5 ? '#8fb6ff' : i.upgrade >= 3 ? '#ff9a6a' : '#ece2cc';
 };
 const itemName = (i: Shown) => pieceName(i.base_id, i.upgrade, i.opts);
-const kindName = (id: string) => { const b = ITEMS[id]; return b.kind === 'jewel' ? 'Jewel' : b.kind === 'token' ? 'Proof' : b.kind === 'lesson' ? (b.cls === 'warlock' ? 'Scroll' : 'Orb') : b.slot === 'offhand' ? OFFHAND_NAME[b.cls!] : SLOT_NAME[b.slot!]; };
+const kindName = (id: string) => { const b = ITEMS[id]; return b.kind === 'jewel' ? 'Jewel' : b.kind === 'token' ? 'Proof' : b.kind === 'casket' ? 'Casket' : b.kind === 'lesson' ? (b.cls === 'warlock' ? 'Scroll' : 'Orb') : b.slot === 'offhand' ? OFFHAND_NAME[b.cls!] : SLOT_NAME[b.slot!]; };
 const rareClass = (i: Shown) => (readOpts(i.opts).ex ? ' ex' : '');
 const cost = (s: SkillDef) => `${s.mana} mana, every ${s.cooldown / 1000} seconds`;
 const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -278,7 +279,7 @@ export class Windows {
   /** The dark card that hangs beside an item while the mouse rests on it. */
   private showTip(el: HTMLElement, item: ItemRow, quick?: unknown, told?: string) {
     const b = ITEMS[item.base_id], kind = kindName(b.id);
-    const hint = told ? told : b.kind === 'jewel' || !quick ? null : this.current === 'vault' ? (item.location === 'vault' ? 'Double-click to take' : 'Double-click to store') : b.kind === 'lesson' ? 'Double-click to learn' : item.location === 'equip' ? 'Double-click to take off' : 'Double-click to wear';
+    const hint = told ? told : b.kind === 'jewel' || !quick ? null : this.current === 'vault' ? (item.location === 'vault' ? 'Double-click to take' : 'Double-click to store') : b.kind === 'lesson' ? 'Double-click to learn' : b.kind === 'casket' ? 'Double-click to open' : item.location === 'equip' ? 'Double-click to take off' : 'Double-click to wear';
     this.tip.replaceChildren(h('strong', { style: `color:${nameColor(item)}` }, itemName(item)), h('span', { class: 'dim' }, kind), h('div', null, this.lines(item)), hint ? h('span', { class: 'dim' }, hint) : '');
     this.tip.hidden = false;
     const r = el.getBoundingClientRect(), t = this.tip.getBoundingClientRect();
@@ -449,6 +450,7 @@ export class Windows {
   private lines(item: Shown) {
     const b = ITEMS[item.base_id], c = store.character!;
     if (b.kind === 'jewel') return [h('p', null, JEWEL_USE[b.id as JewelId])];
+    if (b.kind === 'casket') return [h('p', null, 'Sealed by raiders. It may hold a piece of gear, jewels or a heap of gold.'), h('p', { class: 'dim' }, `Filled for heroes of about level ${b.level}`)];
     if (b.kind === 'token') return [h('p', null, 'Proof for Sister Averil in Haven Citadel.'), b.cls && h('p', { class: c.class === b.cls ? 'dim' : 'bad' }, `It belonged to ${/^[AEIOU]/.test(CLASSES[b.cls].name) ? 'an' : 'a'} ${CLASSES[b.cls].name}.`)].filter(Boolean) as Node[];
     if (b.kind === 'lesson') {
       const s = SKILLS[b.skill!], no = this.unlearnable(b);
@@ -497,13 +499,25 @@ export class Windows {
     const at = store.bar.indexOf(b.skill!);
     this.hooks.toast(`You learned ${SKILLS[b.skill!].name}.${at < 0 ? ' Put it on the bar in the Hero window.' : isTouch ? ' It is on the bar.' : ` It is on key ${at + 1}.`}`, 'rare');
   }
+  private async unseal(i: ItemRow) {
+    const had = new Map(store.character!.items.map((x) => [x.id, x.quantity])), r = await this.act('open', { itemId: i.id });
+    if (!r?.found) return;
+    const { b, up, op, q } = r.found, got = b ? r.character.items.find((x) => x.base_id === b && had.get(x.id) !== x.quantity) : null;
+    audio.chest();
+    this.hooks.toast(b ? `Inside: ${pieceName(b, up, op)}${q > 1 ? ` x${q}` : ''}` : `Inside: ${num(q)} gold`, 'rare');
+    if (!got || this.current !== 'bag') return;
+    this.picked = got.id;
+    this.render();
+    this.root.querySelector(`[data-k="i-${got.id}"]`)?.classList.add('found');
+  }
   private find(c: CharacterView, id: string | null) { return c.items.find((i) => i.id === id); }
 
   // ================================================================ bag
 
   private bag(c: CharacterView) {
     const lesson = (i: ItemRow) => ITEMS[i.base_id].kind === 'lesson', wearable = (i: ItemRow) => ITEMS[i.base_id].kind === 'gear';
-    const quick = (i: ItemRow) => { if (lesson(i)) void this.learn(i); else if (wearable(i)) void this.move(i, i.location === 'equip' ? 'bag' : 'equip'); };
+    const sealed = (i: ItemRow) => ITEMS[i.base_id].kind === 'casket';
+    const quick = (i: ItemRow) => { if (sealed(i)) void this.unseal(i); else if (lesson(i)) void this.learn(i); else if (wearable(i)) void this.move(i, i.location === 'equip' ? 'bag' : 'equip'); };
     return [
       h('div', { class: 'doll' }, EQUIP_SLOTS.map((s, n) => {
         const ghost = s === 'weapon' || s === 'offhand' ? `${s}_${CLASSES[c.class].arms[0]}_1` : s === 'wings' ? 'wings_dusk' : s === 'ring' ? 'ring_rime' : s === 'pendant' ? 'pendant_tide' : `${s}_1`;
@@ -514,7 +528,7 @@ export class Windows {
       this.grid(c, 'bag', { quick }),
       this.parting && this.parting === this.picked && this.find(c, this.parting) ? this.farewell(this.find(c, this.parting)!)
         : this.detail(this.find(c, this.picked), isTouch ? 'Tap a piece to see what it does, twice to wear it. Hold it to move it.' : 'Drag a piece to move it, or out of the window to drop it. Double-click to wear it.', (i) => [
-          lesson(i) ? this.button('Learn', () => quick(i), { gold: true, off: !!this.unlearnable(ITEMS[i.base_id]) }) : wearable(i) && (i.location === 'equip' ? this.button('Take off', () => quick(i)) : this.button('Wear', () => quick(i), { gold: true })),
+          sealed(i) ? this.button('Open', () => quick(i), { gold: true }) : lesson(i) ? this.button('Learn', () => quick(i), { gold: true, off: !!this.unlearnable(ITEMS[i.base_id]) }) : wearable(i) && (i.location === 'equip' ? this.button('Take off', () => quick(i)) : this.button('Wear', () => quick(i), { gold: true })),
           this.button('Drop', () => this.part(i), { k: 'drop' })]),
       h('div', { class: 'carry' }, h('span', null, img('gold'), num(store.me?.gold ?? c.gold), h('small', null, 'gold')), c.forge_charms > 0 && h('span', null, img('forge_charm'), c.forge_charms, h('small', null, c.forge_charms === 1 ? 'charm' : 'charms')), this.tidyButton('bag')),
     ];
@@ -961,13 +975,14 @@ export class Windows {
 
   /** Every land a hero can be carried to, from the first to the last. */
   private travel(c: CharacterView): Node[] {
-    const lv = store.me?.lv ?? c.level, gold = store.me?.gold ?? c.gold;
+    const lv = store.me?.lv ?? c.level, gold = store.me?.gold ?? c.gold, raid = raidAt(store.serverNow(), store.config.raidPeriodMs, store.config.raidOpenMs);
     return [
       h('ul', { class: 'lands' }, TRAVEL.map((z) => {
         const from = entryLevel(z.id, c.class), fee = z.fee ?? 0, here = z.id === store.zone, shut = lv < from, levels = z.camps.map((k) => MOBS[k.mob].level);
         return h('li', { class: here ? 'here' : shut ? 'far' : '' }, landPicture(z.id, 62), h('div', null,
           h('h3', null, z.name),
           h('p', { class: 'dim' }, [isTown(z.id) && 'Forge, shop and vault', levels.length && `Levels ${Math.min(...levels)} to ${Math.max(...levels)}`, z.wings && 'Wings needed'].filter(Boolean).join('. ')),
+          raid?.lands.includes(z.id) && h('p', { class: 'raid' }, `${raid.kind === 'wyrm' ? 'Scaurn' : RAID_NAME.host} ${raid.open ? 'is here now' : 'comes here next'}`),
           here ? h('p', { class: 'good' }, 'You are here') : shut ? h('p', { class: 'bad' }, `Opens at level ${from}`)
             : this.button(fee ? `Go for ${num(fee)} gold` : 'Go for free', () => { this.hooks.send({ t: 'ride', to: z.id }); this.close(); }, { gold: gold >= fee, off: gold < fee, k: `ride-${z.id}` })));
       })),
