@@ -22,6 +22,8 @@ export interface Ground {
   pay(h: Hero, at: Vec, gold: number): void;
   /** Takes from a marked hero what they lose to the one who brought them down. */
   forfeit(v: Hero, by: Hero): void;
+  /** The game of hollowball, which has the pit to itself while it lasts. */
+  readonly ball: { readonly closed: boolean; odds(h: Hero, o: Hero): boolean };
   /** One guild has struck another in their war. */
   warKill(by: Hero, v: Hero): void;
 }
@@ -69,6 +71,7 @@ export class Rivalry {
   odds(h: Hero, o: Hero, now: number): boolean {
     if (h === o || h.dead || o.dead || this.at.event()) return false;
     if (h.duel || o.duel) return h.duel === o.duel && h.duel!.phase === 'on';
+    if (this.at.ball.closed) return now >= o.graceUntil && this.at.ball.odds(h, o);
     if (!(this.at.zone().pit || h.quarrels.size || h.guild?.war)) return false;
     if (now < o.graceUntil || kin(h, o) || this.shielded(o, now) || this.shielded(h, now)) return false;
     return this.pitted(h, now) || (h.quarrels.get(o.id) ?? 0) > now || atWar(h, o);
@@ -78,6 +81,7 @@ export class Rivalry {
     if (this.at.event()) return 'Nobody here is your enemy.';
     if (h.duel) return h.duel === o.duel ? null : 'Finish your duel first.';
     if (o.duel) return `${o.name} is in a duel. Leave them to it.`;
+    if (this.at.ball.closed && !this.at.ball.odds(h, o)) return 'The pit belongs to the players until the game is over.';
     if (h.level < RIVAL_LEVEL) return `You can fight other heroes from level ${RIVAL_LEVEL} on.`;
     if (sameGuild(h, o)) return `${o.name} is in your guild.`;
     if (kin(h, o)) return `${o.name} is in your party.`;
@@ -125,6 +129,8 @@ export class Rivalry {
     if (!by || by === v) return;
     by.quarrels.delete(v.id);
     v.quarrels.delete(by.id);
+    // The crowd has come for the ball.
+    if (this.at.ball.closed) return;
     if (this.at.zone().pit) {
       by.streak++;
       const last = `${by.charId || by.name}>${v.charId || v.name}`;
@@ -284,7 +290,7 @@ export class Rivalry {
     const pit = this.at.zone().pit;
     if (!pit || h.duel || h.goal || now < h.waitUntil) return;
     // In for a few rounds, then out to the rail to watch for a while.
-    const a = Math.random() * 6.283, inside = inPit(this.at.zone(), h) ? Math.random() < 0.85 : Math.random() < 0.6, r = inside ? Math.random() * (pit.r - 4) : pit.r + 3 + Math.random() * 4;
+    const a = Math.random() * 6.283, inside = !pit.shut && (inPit(this.at.zone(), h) ? Math.random() < 0.85 : Math.random() < 0.6), r = inside ? Math.random() * (pit.r - 4) : pit.r + 3 + Math.random() * 4;
     h.goal = { x: pit.x + Math.cos(a) * r, z: pit.z + Math.sin(a) * r };
     h.waitUntil = now + (inside ? 1500 : 4000) + Math.random() * 5000;
   }

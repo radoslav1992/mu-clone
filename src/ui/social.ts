@@ -1,3 +1,4 @@
+import { BALL } from '../../shared/ball';
 import { className } from '../../shared/trials';
 import type { AskView, PartyView } from '../../shared/protocol';
 import { DUEL, RIVAL_LEVEL, STANDING, STANDING_COLOR, WAR } from '../../shared/rivalry';
@@ -24,6 +25,7 @@ const ASKS: Record<AskView['k'], { text: (a: AskView) => string; yes: string; ms
   trade: { text: () => ' would like to trade.', yes: 'Trade', ms: ASK_MS },
   duel: { text: () => ` challenges you to a duel. ${DUEL.falls} falls win it, and nobody loses anything.`, yes: 'Fight', ms: ASK_MS },
   guild: { text: (a) => ` invites you to join ${a.of}.`, yes: 'Join', ms: ASK_MS },
+  ball: { text: (a) => (a.vs ? ` of ${a.of} looks for a guild to play hollowball. Will yours take it up?` : ` calls you to a game of hollowball for ${a.of}.`), yes: 'Play', ms: BALL.callMs },
   war: { text: (a) => ` of ${a.of} declares war on your guild. The first to ${WAR.points} points wins.`, yes: 'Accept the war', ms: WAR.askMs },
 };
 const img = (id: string) => h('img', { src: icon(id), alt: '', draggable: 'false' });

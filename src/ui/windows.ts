@@ -72,6 +72,9 @@ export interface WindowHooks {
   send(m: ClientMsg): void;
   /** The other players in this zone. */
   players(): Actor[];
+  /** The hero's number in this land, and whether they are on the field at hollowball. */
+  me(): number;
+  playing(): boolean;
   mute(name: string): void;
   /** Opens the line for chat, which a window covers on a phone. */
   speak(): void;
@@ -115,7 +118,7 @@ export class Windows {
   private tip = h('div', { class: 'tip', role: 'tooltip', hidden: true });
   private hall = new GuildHall({
     button: (label, fn, o) => this.button(label, fn, o), tabs: (names) => this.tabs(names), tab: () => this.tab, render: () => this.render(),
-    toast: (t, tone) => this.hooks.toast(t, tone), send: (m) => this.hooks.send(m), players: () => this.hooks.players(),
+    toast: (t, tone) => this.hooks.toast(t, tone), send: (m) => this.hooks.send(m), players: () => this.hooks.players(), me: () => this.hooks.me(),
     found: async (name, crest) => { const ok = !!(await this.act('found', { name, crest })); if (ok) audio.forgeWin(); return ok; },
   });
 
@@ -138,8 +141,10 @@ export class Windows {
     for (const t of ['party', 'people'] as const) store.on(t, () => { if (this.current === 'party') this.render(); });
     for (const t of ['guild', 'people'] as const) store.on(t, () => { if (this.current === 'guild') this.render(); });
     store.on('zone', () => { if (this.current && TOWN.includes(this.current) && !ZONES[store.zone].npcs.some((n) => n.id === this.current)) this.close(); else if (this.current === 'travel' || this.current === 'events' || this.current === 'menu' || this.current === 'guild') this.render(); });
+    store.on('ball', () => { if (this.current === 'pit') this.render(); });
+    for (const t of ['guild', 'people'] as const) store.on(t, () => { if (this.current === 'pit') this.render(); });
     store.on('event', () => { if (this.current === 'events') this.render(); });
-    setInterval(() => { this.tickHalls(); if (this.current === 'guild') this.hall.tick(this.root); }, 500);
+    setInterval(() => { this.tickHalls(); if (this.current === 'guild' || this.current === 'pit') this.hall.tick(this.root); }, 500);
   }
 
   /** Forge, shop and vault are only for those who stand in front of them. */
@@ -1170,6 +1175,7 @@ export class Windows {
     return [
       h('div', { class: 'who' }, h('strong', null, u.guest ? 'Guest' : u.email), u.guest && h('span', { class: 'dim' }, 'Progress lives in this browser until you create an account.')),
       u.guest ? this.button('Create account', () => this.open('account'), { gold: true, cls: 'wide' }) : '',
+      this.hooks.playing() ? this.button('Give up your place in the game', () => { this.hooks.send({ t: 'ball', do: 'leave' }); this.close(); }, { cls: 'wide', k: 'bench' }) : '',
       ...(isEvent(store.zone) ? [this.button('Leave for Haven Citadel', () => { this.hooks.send({ t: 'portal', to: 'haven' }); this.close(); }, { cls: 'wide', k: 'leave' })]
         : [this.button('Travel', () => this.open('travel'), { cls: 'wide' }), this.button('Events', () => this.open('events'), { cls: 'wide' }), ...(store.zone === 'haven' ? [this.button('Your stall', () => this.open('stall'), { cls: 'wide' })] : [])]),
       this.button(audio.muted ? 'Turn sound on' : 'Turn sound off', () => { audio.toggle(); this.render(); }, { cls: 'wide', k: 'sound' }),

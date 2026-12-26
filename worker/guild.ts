@@ -9,8 +9,10 @@ import type { Who } from './party';
 
 export interface GuildMate extends Who { rank: Rank; /** The name of the room they are in, or null while they are away. */ room: string | null }
 export interface GuildWar { foe: { id: string; name: string; crest: string }; mine: number; theirs: number; until: number }
+/** Games of hollowball against other guilds. */
+export interface Played { won: number; lost: number }
 /** The master comes first, then the officers. A guild without members has been disbanded. */
-export interface Guild { id: string; name: string; crest: string; won: number; lost: number; rev: number; members: GuildMate[]; war: GuildWar | null }
+export interface Guild { id: string; name: string; crest: string; won: number; lost: number; ball: Played; rev: number; members: GuildMate[]; war: GuildWar | null }
 
 /** One war as it is stored, seen from neither side. */
 interface War { id: string; sides: [string, string]; score: [number, number]; until: number }
@@ -26,14 +28,16 @@ export class GuildHall extends DurableObject<Env> {
   private loading = new Map<string, Promise<Guild | null>>();
   private rooms = new Map<string, string>();
   private wars = new Map<string, War>();
+  private games = new Map<string, Played>();
   /** Declarations of war that wait for an answer, by the guild that was challenged. */
   private declared = new Map<string, Declared>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
-      for (const [k, v] of await ctx.storage.list<string | War>()) {
+      for (const [k, v] of await ctx.storage.list<string | War | Played>()) {
         if (k.startsWith('at:')) this.rooms.set(k.slice(3), v as string);
+        else if (k.startsWith('ball:')) this.games.set(k.slice(5), v as Played);
         else if (k.startsWith('war:')) this.wars.set((v as War).id, v as War);
       }
     });
@@ -56,7 +60,7 @@ export class GuildHall extends DurableObject<Env> {
     const row = head.results[0] as { id: string; name: string; crest: string; won: number; lost: number } | undefined;
     if (!row || !list.results.length) return null;
     const g: Guild = {
-      id, name: row.name, crest: row.crest, won: row.won, lost: row.lost, rev: Date.now(), war: null,
+      id, name: row.name, crest: row.crest, won: row.won, lost: row.lost, ball: this.games.get(id) ?? { won: 0, lost: 0 }, rev: Date.now(), war: null,
       members: list.results.map((m) => ({
         charId: m.character_id as string, name: m.name as string, cls: (CLASSES[m.cls as ClassId] ? m.cls : 'knight') as ClassId, level: m.level as number, rank: m.rank as Rank, room: this.rooms.get(m.character_id as string) ?? null,
         ...(isGrown(m.cls as ClassId, m.trial as number) ? { grown: 1 as const } : {}),
@@ -172,6 +176,7 @@ export class GuildHall extends DurableObject<Env> {
     for (const m of g.members) this.move(m, null);
     g.members = [];
     this.declared.delete(g.id);
+    if (this.games.delete(g.id)) await this.ctx.storage.delete(`ball:${g.id}`);
     this.changed(g, null, `${g.name} is no more.`, all);
     this.guilds.delete(g.id);
     return null;
@@ -182,6 +187,28 @@ export class GuildHall extends DurableObject<Env> {
     const g = await this.get(guildId), m = g?.members.find((k) => k.charId === charId);
     if (!g || !m) return;
     for (const z of new Set(g.members.map((k) => k.room))) if (z && z !== from) this.ctx.waitUntil(this.room(z).guildSay(g.id, m.name, text));
+  }
+
+  // ================================================================ hollowball
+
+  /** Tells members in other lands that someone has called them to a game. */
+  async rally(guildId: string, charId: string, from: string) {
+    const g = await this.get(guildId), m = g?.members.find((k) => k.charId === charId);
+    if (!g || !m) return;
+    const copy = structuredClone(g);
+    for (const z of new Set(g.members.map((k) => k.room))) if (z && z !== from) this.ctx.waitUntil(this.tell(g, copy, z, `${m.name} calls you to a game of hollowball at the Hollowring.`));
+  }
+  /** Writes down how a game between two guilds went. */
+  async played(ids: [string, string], winner: 0 | 1) {
+    for (const i of [0, 1] as const) {
+      const g = await this.get(ids[i]);
+      if (!g) continue;
+      const { won, lost } = g.ball;
+      g.ball = i === winner ? { won: won + 1, lost } : { won, lost: lost + 1 };
+      this.games.set(g.id, g.ball);
+      await this.ctx.storage.put(`ball:${g.id}`, g.ball);
+      this.changed(g, null);
+    }
   }
 
   // ================================================================ war

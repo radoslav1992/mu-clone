@@ -16,8 +16,8 @@ import { Skin } from './surfaces';
 import { RIFT_LOOK } from './riftwork';
 import { Wings, wingStep } from './wings';
 
-export type ActKind = 'swing' | 'shoot' | 'cast' | 'spin' | 'slam' | 'buff' | 'smash' | 'thrust' | 'rise';
-const ACT_MS: Record<ActKind, number> = { swing: 520, shoot: 480, cast: 560, spin: 560, slam: 700, buff: 700, smash: 850, thrust: 460, rise: 600 };
+export type ActKind = 'swing' | 'shoot' | 'cast' | 'spin' | 'slam' | 'buff' | 'smash' | 'thrust' | 'rise' | 'kick';
+const ACT_MS: Record<ActKind, number> = { swing: 520, shoot: 480, cast: 560, spin: 560, slam: 700, buff: 700, smash: 850, thrust: 460, rise: 600, kick: 430 };
 
 /** The colour a lord fights in: embers, blood, frost, grave fire, deep water or the sun. */
 export const bossColor = (m: MobDef) => ({ queen: '#6fd4ff', wraith: '#5affc0', hydra: '#4fe8e0', sunlord: '#ffb02a', treant: '#b8ff4a', fiend: '#ff6a1e', drake: m.skin === 3 ? '#ff5a1a' : '#b69aff' } as Record<string, string>)[m.model] ?? (m.skin === 2 ? '#8fb0ff' : m.skin ? '#ff2a3a' : '#ff7a1e');
@@ -403,6 +403,17 @@ export class Actor {
           twist = kf(k, [[0, 0], [0.25, -0.5], [0.5, 0.35], [1, 0]]);
           lean += kf(k, [[0, 0], [0.25, 0.4], [0.5, -0.22], [1, 0]]);
           hipY += kf(k, [[0, 0], [0.25, -0.24], [0.52, 0.55], [0.8, 0], [1, 0]]);
+          break;
+        case 'kick':
+          // The leg comes through from behind, and the arms and the body swing against it.
+          set(B.legR, kf(k, [[0, 0], [0.28, 0.95], [0.5, -1.35], [0.68, -1.05], [1, 0]]), 0, -0.03);
+          set(B.shinR, kf(k, [[0, 0.2], [0.28, 1.35], [0.48, 0.05], [0.68, 0.1], [1, 0.1]]));
+          set(B.legL, kf(k, [[0, 0], [0.4, 0.12], [1, 0]]), 0, 0.03);
+          set(B.shinL, 0.28);
+          twist = kf(k, [[0, 0], [0.28, 0.4], [0.5, -0.45], [1, 0]]);
+          lean += kf(k, [[0, 0], [0.28, 0.16], [0.52, -0.24], [1, 0]]);
+          aLx = kf(k, [[0, aLx], [0.28, 0.7], [0.5, -1.0], [1, aLx]]); aLz = 0.42;
+          hipY -= 0.05;
           break;
         case 'buff':
           aRx = kf(k, [[0, aRx], [0.35, -2.5], [0.7, -2.5], [1, aRx]]);

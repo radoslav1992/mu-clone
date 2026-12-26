@@ -210,7 +210,10 @@
       right: calc(var(--cx) + var(--r) * var(--x) - var(--s) / 2); bottom: calc(var(--cy) + var(--r) * var(--y) - var(--s) / 2);
       touch-action: none; box-shadow: 0 3px 12px rgb(0 0 0 / .7); .cd, img, &::before { @apply rounded-full; } &::after { inset: -8%; background-image: var(--hoop); }
     }
-    .strike { --s: 78px; --r: 0px; --x: 0; --y: 0; background: radial-gradient(#5a4a40, #1c1719); img { padding: 12px; } }
+    .strike { --s: 78px; --r: 0px; --x: 0; --y: 0; background: radial-gradient(#5a4a40, #1c1719); img { padding: 12px; }
+      /* The ball is at the hero's feet, and the button kicks it. */
+      &.ball { box-shadow: 0 0 0 2px #e0a64b, 0 0 16px rgb(224 166 75 / .55);
+        img { object-position: 200px; scale: .6; box-shadow: inset -7px -9px 15px rgb(30 14 6 / .8), 0 3px 8px #000; background: radial-gradient(circle at 48% 46%, #7a1f26 0 19%, transparent 21%), radial-gradient(circle at 10% 26%, #7a1f26 0 15%, transparent 17%), radial-gradient(circle at 80% 14%, #7a1f26 0 15%, transparent 17%), radial-gradient(circle at 92% 74%, #7a1f26 0 15%, transparent 17%), radial-gradient(circle at 34% 94%, #7a1f26 0 16%, transparent 18%), #e2d2ae; } } }
     .sk { --s: 54px; --r: 82px; }
     .sk1 { --x: 1; --y: 0; } .sk2 { --x: .707; --y: .707; } .sk3 { --x: 0; --y: 1; }
     /* Two more skills share the outer ring with the potions: loot, 4, mana, health, 5, hunt. */
@@ -397,6 +400,7 @@
   .folk { @apply flex flex-col gap-1; li { @apply flex items-center gap-1.5 py-1.5 pr-1.5 pl-2.5; background: rgb(0 0 0 / .26); } div { @apply mr-auto min-w-0; } b { @apply block truncate font-normal; font-size: 14px; } small { @apply block; color: #a2968a; } .btn { padding: 0 10px; } }
   .roll { li { @apply flex-wrap; border-left: 3px solid #6f9a55; &.away { border-color: #453f42; b { color: #a2968a; } } &.open { background: rgb(0 0 0 / .42); } } .deeds { @apply mt-1 mr-0 flex w-full flex-wrap gap-1.5; p { @apply w-full; } .btn { @apply flex-1; } } }
   .house { @apply flex items-center gap-3.5; > div { @apply flex min-w-0 flex-col; } strong { @apply font-display font-normal; font-size: 22px; line-height: 1.2; } }
+  .field .none { width: 56px; height: 56px; border: 1px dashed #6b6055; }
   .field { @apply grid items-center gap-2 px-2 py-3; grid-template-columns: 1fr auto 1fr; background: radial-gradient(ellipse at 50% 100%, rgb(140 30 30 / .4), rgb(0 0 0 / .3) 75%); > div { @apply flex min-w-0 flex-col items-center gap-1 text-center; } b { @apply max-w-full truncate font-normal; } strong { @apply font-display font-normal tabular-nums; font-size: 38px; line-height: 1; color: #ffd36a; } > span { @apply tabular-nums; color: #c9bfa8; } }
   .paint { @apply flex gap-3.5; } .founding > div { @apply flex flex-col gap-1; }
   .cloth { @apply grid shrink-0 gap-px self-start p-1; grid-template-columns: repeat(8, 1fr); width: 178px; height: 178px; touch-action: none; background: #0a080b; box-shadow: 0 0 0 1px #6b6055; button { background: #17141a; cursor: crosshair; &:focus-visible { @apply relative z-1; } } }

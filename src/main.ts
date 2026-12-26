@@ -34,6 +34,8 @@ const hud: Hud = new Hud(game, social, (w) => windows.open(w), (place) => window
 const windows = new Windows({
   toast: (t, tone) => hud.toast(t, tone),
   send: (m) => game.net.send(m),
+  me: () => game.meId,
+  playing: () => game.playing >= 0,
   players: () => [...game.actors.values()].filter((a) => a.hero && !a.hero.bot && a !== game.self),
   mute: (n) => social.mute(n),
   speak: () => social.speak(),

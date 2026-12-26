@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ASCEND_LEVEL, CLASSES, ITEMS, isJewel, isMelee, type ClassId } from '../shared/data';
-import { F, type AskView, type Appearance, type DropView, type DuelView, type EventView, type GameEvent, type Me, type Personal, type ServerMsg } from '../shared/protocol';
+import { BALL, pitched } from '../shared/ball';
+import { F, type AskView, type BallView, type Appearance, type DropView, type DuelView, type EventView, type GameEvent, type Me, type Personal, type ServerMsg } from '../shared/protocol';
 import { EXALTED, pieceName, readOpts } from '../shared/options';
 import { DUEL } from '../shared/rivalry';
 import { MATES } from '../shared/companions';
@@ -13,6 +14,7 @@ import { Net } from './api';
 import { audio } from './audio';
 import { music } from './music';
 import { Actor, bossColor, setAloft } from './gfx/actor';
+import { BallField } from './gfx/ballfield';
 import { Bout } from './gfx/bout';
 import { Fx, Particles, dropMesh } from './gfx/fx';
 import { Steed, isSteed } from './gfx/mates';
@@ -86,6 +88,8 @@ export class Game {
   private npcs: { npc: Npc; actor: Actor }[] = [];
   private drops = new Map<number, DropActor>();
   private bouts = new Map<number, Bout>();
+  /** The pit while a game of hollowball is on. */
+  field: BallField | null = null;
   private ring: THREE.Mesh;
   private fire = new THREE.Color();
   private mode: 'lobby' | 'zone' = 'lobby';
@@ -304,6 +308,9 @@ export class Game {
         m.drops.forEach((d) => this.addDrop(d, true));
         this.clearRivals();
         this.fights(m.duels ?? [], true);
+        ZONES.arena.pit!.shut = false;
+        this.pitch(m.ball ?? null, true);
+        if (m.at) this.field?.spot(m.at, true);
         const me = this.me!;
         this.pos = { x: me.x, z: me.z };
         this.srv = { ...this.pos };
@@ -311,7 +318,7 @@ export class Game {
         this.prime();
         // A trade never outlasts the connection it was made on. A party does, and the server says so in a moment.
         store.deal = store.stall = store.own = null;
-        store.emit('zone', 'me', 'event', 'cooldown', 'deal', 'people', 'buffs', 'duel', 'stall');
+        store.emit('zone', 'me', 'event', 'cooldown', 'deal', 'people', 'buffs', 'duel', 'stall', 'ball');
         if (fresh) this.hooks.banner(ZONES[m.zone].name, ZONE_TEXT[m.zone]);
         this.hooks.inventoryChanged();
         if (this.farewell) this.hooks.toast(this.farewell, 'bad');
@@ -335,6 +342,8 @@ export class Game {
         m.c.dg?.forEach(([id, by]) => this.takeDrop(id, by));
         if (m.c.sp) this.contest(m.c.sp);
         if (m.c.du) this.fights(m.c.du);
+        if (m.c.bv !== undefined) this.pitch(m.c.bv);
+        if (m.c.b) this.field?.spot(m.c.b);
         if (m.p) this.personal(m.p);
         return;
       case 'zone':
@@ -457,7 +466,124 @@ export class Game {
     this.wish = null;
     for (const b of this.bouts.values()) b.dispose();
     this.bouts.clear();
+    this.field?.dispose();
+    this.field = this.run = store.ball = null;
   }
+
+  // ================================================================ hollowball
+
+  /** Which side this hero plays on, or -1 when they do not. */
+  get playing(): 0 | 1 | -1 { const b = store.ball; return (b && pitched(b.p) ? b.a.findIndex((t) => t?.m.includes(this.meId)) : -1) as 0 | 1 | -1; }
+  /** The colour of the side somebody plays on. */
+  sideColor(id: number) { const s = this.field?.sideOf(id); return s === undefined ? undefined : this.field!.dyes[s]; }
+  /** What the hero means to do with the ball once they reach it: shoot at the goal, kick it to the pointer, or straight on. */
+  private run: { aim: 'goal' | 'pointer' | 'ahead'; until: number; sent: number } | null = null;
+  private booted = 0;
+  private told = false;
+  private pitch(v: BallView | null, quiet = false) {
+    const was = store.ball, pit = ZONES[store.zone].pit, shut = pitched(v?.p);
+    store.ball = v;
+    if (pit) pit.shut = shut;
+    if (v && pit && shut) {
+      if (this.field?.closing) { this.field.dispose(); this.field = null; }
+      if (!this.field) { this.field = new BallField(v, pit.r, quiet); this.scene.add(this.field.group); }
+      this.field.set(v);
+    } else this.field?.sink();
+    if (v && this.field && !quiet && v.p !== was?.p) this.turn(v, was?.p, this.field);
+    store.emit('ball');
+  }
+  /** The game has come to its next part. */
+  private turn(v: BallView, was: BallView['p'] | undefined, f: BallField) {
+    const side = this.playing, [a, b] = v.a, names = [a.n, b!.n];
+    if (v.p === 'ready') {
+      this.run = null;
+      if (side >= 0) { this.goal = this.errand = null; this.setTarget(0); }
+      if (was !== 'goal') this.hooks.banner(`${a.n} against ${b!.n}`, side < 0 ? `The first side with ${BALL.goals} goals wins.` : `You play for ${names[side]}. Shoot at the ${side ? 'west' : 'east'} goal.`);
+      audio.ding();
+      // Told while everyone waits, so that it is gone from over the ball by the time of the horn.
+      if (side >= 0 && !this.told) {
+        this.told = true;
+        this.hooks.toast(isTouch ? 'Tap the ball to run up and shoot. The large button kicks it the way you are going.' : 'Click the ball to run up and shoot. Space kicks it to the pointer.');
+      }
+    }
+    if (v.p === 'on') {
+      audio.horn();
+      if (side >= 0) { const t = f.target(side as 0 | 1); this.overlay.float(t.x * 0.86, 2.2, 0, 'Shoot here', '#ffe9b0', 19, 2.6); }
+    }
+    if (v.p === 'goal' && v.g) {
+      const { n, side: s, own } = v.g, to = f.at, c = new THREE.Color(f.dyes[s]);
+      this.run = null;
+      f.net((1 - s) as 0 | 1);
+      this.scenery?.crowd?.cheer(1.6);
+      audio.crowd(1.4);
+      this.particles.burst(to.x * 0.93, 1.2, to.z, 60, c.clone().multiplyScalar(1.5), { speed: 5.5, life: 1.2, size: 0.24, up: 4, g: 7 });
+      this.fx.shock(to.x * 0.9, to.z, 5, f.dyes[s], 0.9);
+      this.fx.beam(to.x, to.z, 0.7, 8, f.dyes[s], 1.3);
+      this.hooks.banner(`Goal for ${names[s]}`, `${own ? `${n} put it into their own goal` : n ? `${n} scored` : 'It rolled in'}. It is ${v.s[0]} to ${v.s[1]}.`);
+      if (side === s) audio.forgeWin();
+    }
+    if (v.p === 'over' && v.w !== undefined) {
+      this.run = null;
+      const [p, q] = v.w === 1 ? [v.s[1], v.s[0]] : v.s;
+      this.hooks.banner(v.w === -1 ? 'Nobody wins' : side === v.w ? 'You have won' : `${names[v.w]} wins`, v.w === -1 ? `It ends ${p} all.` : `${p} to ${q}.`);
+      this.scenery?.crowd?.cheer(1.6);
+      audio.crowd(1.3);
+      if (side === v.w) audio.levelUp();
+    }
+  }
+  /** Makes for the ball and kicks it on arrival. */
+  private boot(aim: 'goal' | 'pointer' | 'ahead') {
+    if (!this.canAct() || store.ball?.p !== 'on') return;
+    this.setTarget(0);
+    this.errand = null;
+    this.run = { aim, until: performance.now() + (aim === 'goal' ? 6000 : 2500), sent: 0 };
+    this.chase(performance.now());
+  }
+  private chase(now: number) {
+    const r = this.run, f = this.field, side = this.playing;
+    if (!r || !f) return;
+    if (now > r.until || side < 0 || store.ball?.p !== 'on' || !this.canAct()) { this.run = null; return; }
+    if (now < this.booted) return;
+    if (Math.hypot(f.at.x - this.pos.x, f.at.z - this.pos.z) <= BALL.reach && f.at.y < 1.7) {
+      const to = this.aimed(r.aim, side as 0 | 1);
+      this.net.send({ t: 'kick', x: Math.round(to.x * 100) / 100, z: Math.round(to.z * 100) / 100 });
+      this.booted = now + BALL.kickMs;
+      this.run = null;
+      if (!this.stick.on) { this.goal = null; this.net.send({ t: 'stop' }); }
+      this.me!.face(to.x, to.z);
+      return;
+    }
+    // A thumb on the stick steers. Without one, the hero runs to where the ball is.
+    if (this.stick.on) return;
+    this.goal = { x: f.at.x, z: f.at.z };
+    if (now - r.sent > 140) { r.sent = now; this.net.send({ t: 'mv', x: Math.round(f.at.x * 100) / 100, z: Math.round(f.at.z * 100) / 100 }); }
+  }
+  private aimed(aim: 'goal' | 'pointer' | 'ahead', side: 0 | 1) {
+    const f = this.field!, t = f.target(side), corner = () => ({ x: t.x * 1.2, z: (Math.random() < 0.5 ? -1 : 1) * 1.15 });
+    if (aim === 'goal') return corner();
+    const at = aim === 'pointer' && !isTouch && this.pointer && this.ground(...this.pointer);
+    if (at) return at;
+    const dir = this.stick.on && this.stickDir < 9 ? this.stickDir : this.me!.facing, goal = Math.atan2(t.x - f.at.x, t.z - f.at.z);
+    // Thumbs are not that exact. Whoever means the goal gets it.
+    if (Math.abs(Math.atan2(Math.sin(dir - goal), Math.cos(dir - goal))) < 0.4) return corner();
+    return { x: f.at.x + Math.sin(dir) * 12, z: f.at.z + Math.cos(dir) * 12 };
+  }
+  private onBall(cx: number, cy: number) {
+    const f = this.field;
+    if (!f || this.playing < 0 || store.ball?.p !== 'on') return false;
+    v.set(f.at.x, f.at.y + BALL.r, f.at.z).project(this.camera);
+    const x = (v.x * 0.5 + 0.5) * innerWidth, y = (-v.y * 0.5 + 0.5) * innerHeight;
+    v.set(f.at.x, f.at.y + BALL.r * 2, f.at.z).project(this.camera);
+    return Math.hypot(cx - x, cy - y) < Math.abs((-v.y * 0.5 + 0.5) * innerHeight - y) * (isTouch ? 2.6 : 1.9) + 4;
+  }
+  /** The ball is close enough for the large button on a phone to kick it. */
+  get kicks() { const f = this.field; return !!f && this.playing >= 0 && store.ball?.p === 'on' && Math.hypot(f.at.x - this.pos.x, f.at.z - this.pos.z) < 5; }
+  /** The large button on a phone: it kicks the ball when that is near, and strikes otherwise. */
+  strike() {
+    if (this.kicks) return this.boot('ahead');
+    this.attackNearest();
+  }
+
   private fights(list: DuelView[], quiet = false) {
     const old = new Map(store.duels.map((d) => [d.id, d]));
     store.duels = list;
@@ -608,7 +734,7 @@ export class Game {
           audio.fall();
           this.goal = this.errand = null;
           this.setTarget(0);
-          this.hooks.died(performance.now() + (this.dueling ? DUEL.restMs : 4000), this.dueling);
+          this.hooks.died(performance.now() + (this.dueling ? DUEL.restMs : 4000), this.dueling || this.playing >= 0);
         }
         return;
       }
@@ -674,6 +800,15 @@ export class Game {
         audio.crowd(Math.min(1.3, k));
         if (a && streak > 1) this.overlay.float(a.x, 2.9, a.z, `${streak} in a row`, '#ffd23a', id === this.meId ? 21 : 15, 1.6);
         if (a && streak > 2) this.fx.beam(a.x, a.z, 0.5, 5, '#ffcf6a', 1);
+        return;
+      }
+      case 'boot': {
+        const a = this.actors.get(e[1]), f = this.field;
+        if (!a || !f) return;
+        a.play('kick');
+        audio.boot(e[2], this.vol(a.x, a.z));
+        this.particles.burst(f.at.x, 0.25, f.at.z, 5 + Math.round(e[2] * 9), SAND, { speed: 2 + e[2] * 2, life: 0.5, size: 0.2, up: 1 });
+        if (a.id === this.meId) this.shake = Math.max(this.shake, e[2] * 0.22);
         return;
       }
       case 'news': return this.hooks.news(e[1]);
@@ -782,7 +917,8 @@ export class Game {
   /** Left click or tap on the world. Returns true when a drag should keep steering. With `force`, a click on another hero is a blow. */
   click(cx: number, cy: number, force = false): boolean {
     if (!this.canAct()) return false;
-    this.errand = null;
+    this.errand = this.run = null;
+    if (!force && this.onBall(cx, cy)) { this.boot('goal'); return false; }
     const victim = force && this.pickHero(cx, cy);
     if (victim) { this.turnOn(victim); return false; }
     const mob = this.pickMob(cx, cy);
@@ -900,7 +1036,10 @@ export class Game {
     if ((k === 'hp' ? store.me!.hpp : store.me!.mpp) < 1) return this.hooks.toast(`No ${k === 'hp' ? 'health' : 'mana'} potions left. The shopkeepers in Haven Citadel and Elmhallow sell them.`, 'bad');
     this.net.send({ t: 'pot', k });
   }
-  loot() { if (this.canAct()) this.net.send({ t: 'loot' }); }
+  loot() {
+    if (this.playing >= 0) return this.boot('pointer');
+    if (this.canAct()) this.net.send({ t: 'loot' });
+  }
   toggleAuto() {
     if (!store.me || this.mode !== 'zone') return;
     this.goal = this.errand = null;
@@ -992,7 +1131,7 @@ export class Game {
     if (this.mode !== 'zone') return false;
     const m = this.pickMob(cx, cy);
     this.hoverId = m?.id ?? 0;
-    return !!m || !!this.pickDrop(cx, cy) || !!this.pickNpc(cx, cy) || !!this.pickStall(cx, cy) || !!this.pickHero(cx, cy);
+    return !!m || this.onBall(cx, cy) || !!this.pickDrop(cx, cy) || !!this.pickNpc(cx, cy) || !!this.pickStall(cx, cy) || !!this.pickHero(cx, cy);
   }
 
   // ================================================================ frame
@@ -1015,6 +1154,7 @@ export class Game {
     for (const a of this.lobby.actors) a.update(dt, this.time, this.particles, false, true);
     for (const n of this.npcs) n.actor.update(dt, this.time, this.particles, false, false);
     for (const b of this.bouts.values()) b.update(dt);
+    if (this.field) { this.field.update(dt, this.actors, this.meId, this.particles); if (this.field.gone) { this.field.dispose(); this.field = null; } }
     if (this.tied) { const at = this.tied.group.position; if ((this.tied.group.visible = Math.hypot(at.x - this.focus.x, at.z - this.focus.z) < 32)) this.tied.update(dt, false, false, 0); }
     for (const d of this.drops.values()) {
       const gem = d.mesh.getObjectByName('spin');
@@ -1048,6 +1188,7 @@ export class Game {
     for (const a of this.lobby.actors) c.put(a.x, a.z, 1.35);
     if (this.tied) c.put(this.tied.group.position.x, this.tied.group.position.z, 2.1);
     for (const d of this.drops.values()) c.put(d.x, d.z, 0.8);
+    if (this.field) { const { x, z, y } = this.field.at; c.put(x, z, 1.25 * (1 - Math.min(0.5, y * 0.25))); }
     c.end();
   }
 
@@ -1072,6 +1213,8 @@ export class Game {
         this.walkTo(g.x, g.z);
       } else this.goal = g;
     }
+
+    this.chase(now);
 
     const mob = this.actors.get(this.targetId);
     if (this.targetId && (!mob || mob.dead || (mob.hero && !this.foe(mob)))) this.setTarget(0);
@@ -1129,7 +1272,7 @@ export class Game {
   }
   private home = false;
   /** Before each round of a duel both sides stand on their marks. */
-  private get held() { return store.duels.some((d) => d.p === 'ready' && d.a.some((h) => h.id === this.meId)); }
+  private get held() { return store.duels.some((d) => d.p === 'ready' && d.a.some((h) => h.id === this.meId)) || (store.ball?.p === 'ready' && this.playing >= 0); }
   private reachable(): Interactable | null {
     const zone = ZONES[store.zone];
     for (const npc of zone.npcs) if (this.inReach({ kind: 'npc', npc })) return { kind: 'npc', npc };
@@ -1165,7 +1308,7 @@ export class Game {
       const j = this.shake * this.shake * 1.2, sx = (Math.random() - 0.5) * j, sy = (Math.random() - 0.5) * j;
       // Low and close enough to see faces, house fronts and tree trunks, not just roofs.
       // Fighting other people calls for a wider view, and the stands are worth seeing.
-      this.back += ((ZONES[store.zone].pit ? 1.3 : this.dueling ? 1.22 : 1) - this.back) * Math.min(1, dt * 2.5);
+      this.back += ((ZONES[store.zone].pit ? (this.playing >= 0 ? 1.5 : 1.3) : this.dueling ? 1.22 : 1) - this.back) * Math.min(1, dt * 2.5);
       const s = (portrait ? 1.12 : innerHeight < 480 ? 0.92 : 1) * this.back;
       this.camera.position.set(this.focus.x + 6.9 * s + sx, 9.7 * s + sy, this.focus.z + 6.9 * s - sx);
       this.camera.lookAt(this.focus.x + sx, 0.9 + sy, this.focus.z - sx);
@@ -1247,4 +1390,4 @@ const ZONE_TEXT: Record<ZoneId, string> = {
   muster: 'Fourteen in the same grey tabard, and no friends among them.',
   arena: 'Inside the rail anyone may strike anyone. Outside it nobody may.',
 };
-const HIT = new THREE.Color('#ffb070'), DUST = new THREE.Color('#8a8098'), SOUL = new THREE.Color('#7a9ab0'), HEALTH = new THREE.Color('#ff5a4a'), MANA = new THREE.Color('#5a8aff'), JEWEL = new THREE.Color(), DAWN = new THREE.Color('#ffd6a0');
+const HIT = new THREE.Color('#ffb070'), SAND = new THREE.Color('#a88a5e'), DUST = new THREE.Color('#8a8098'), SOUL = new THREE.Color('#7a9ab0'), HEALTH = new THREE.Color('#ff5a4a'), MANA = new THREE.Color('#5a8aff'), JEWEL = new THREE.Color(), DAWN = new THREE.Color('#ffd6a0');

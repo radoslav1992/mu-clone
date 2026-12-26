@@ -196,10 +196,23 @@ The numbers are in `shared/rivalry.ts`, and the server decides everything in `wo
 - **Duels** need level 15 and two heroes within 14 steps of each other. The first to three falls wins, or whoever is ahead after four minutes. Both start each round whole, on their marks, inside a ring of 13 steps. Five seconds outside it, leaving the land or a lost connection loses the duel. Monsters and everyone else ignore the two. Nothing is won but the news, which the whole land hears.
 - **Hollowring.** Inside the rail everyone is everyone's enemy, and nothing done there counts against anyone. The crowd throws the winner 40 gold and 12 more for each level of the loser, and pays for the same loser once in 45 seconds, so two friends cannot milk it. Adventurers fill the ranks up to eight.
 - **Guilds** cost 100,000 gold and need level 60 or an ascended hero. A guild holds ten heroes and one more for every ten levels of its master, so fifty at most. The master names officers, hands the guild over, changes the crest, declares war and disbands. Officers invite, and send members away. The crest is eight by eight squares in fifteen dyes, painted in the window.
-- **Guild war.** A member is worth 1 point, an officer 2 and the master 5. The first guild with 20 points wins, or whoever is ahead after 20 minutes. Wars are fought in every land outside towns and never count as murder. The same rules hold in the arena. The guild ball game of the original arena, alliances and Castle Siege are not built.
+- **Guild war.** A member is worth 1 point, an officer 2 and the master 5. The first guild with 20 points wins, or whoever is ahead after 20 minutes. Wars are fought in every land outside towns and never count as murder. The same rules hold in the arena. Alliances and Castle Siege are not built.
 - **Where it lives.** Members and ranks are in the database. One Durable Object, `GuildHall`, is the only one that writes them, so two changes at once cannot contradict each other. Where members are and how wars stand is in its own storage and survives a restart.
 - **The camera** steps back in the arena and in duels, so both sides fit on the screen.
 - **Not tested by people.** Two and four scripted players have fought through all of this, but whether damage between classes is fair has only been measured in short simulated fights.
+
+## Hollowball
+
+A ball game between two guilds in the pit of Hollowring. The numbers and the flight of the ball are in `shared/ball.ts`, the server plays the game in `worker/ball.ts`, and `src/gfx/ballfield.ts` draws it.
+
+- **Calling a game.** An officer or the master calls it at Odo Bram's window. Every officer of another guild in the arena is asked, and the rest of the guild too, in other lands by a message. If nobody answers within a minute, or as soon as the caller wants, the pitmaster's own side plays: the Ringhands. There is one ball, so one game at a time.
+- **Sides** have three to five players from level 50 on. Adventurers fill the empty places, so one hero alone can play. A member who joins later takes the place of an adventurer.
+- **The pit belongs to the players** while a game is on. The gates shut, whoever has no business inside is shown out, and the rail holds from both sides. Only the other side can be struck. Falls cost nothing and count for nothing, and whoever falls gets up in front of their own goal.
+- **Rules.** Five goals win, or whoever is ahead after six minutes of rolling ball. A draw stays a draw. After a goal everyone returns to their marks, whole again. A ball that nobody touches for 15 seconds goes back to the middle. A guild with nobody left on the field loses.
+- **The ball** runs before the feet of whoever walks into it, bounces off heroes who stand in its way, off the rail and off the posts, and flies over the bar if it is kicked too high. The further away the target, the harder the kick. A shot counts for whoever took it last, if that was within two and a half seconds.
+- **Pay.** Winners get 12 purses of their level, losers 4, and 7 each for a draw. The whole of it comes after three minutes of play and a part before that. Only those who kicked the ball or ran with it are paid.
+- **The book.** Games between two guilds are counted beside their wars. The `GuildHall` object keeps them in its own storage, so they needed no change to the database. Games against the Ringhands are not counted.
+- **Balance.** In 40 simulated games with one player as good as an adventurer the guild won 24, the Ringhands 10 and 6 ended even, with about five goals in six minutes. With a player who does nothing the Ringhands won 36. A script that is always on the ball and never misses won all 40, in about two minutes each. Nobody has played it with people yet.
 
 ## Stalls
 

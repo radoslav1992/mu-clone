@@ -3,7 +3,8 @@ import { expToNext } from '../../shared/formulas';
 import { BAR, BUFF_MS, SKILLS } from '../../shared/skills';
 import { RAID_NAME, raidAt, raidPlaces } from '../../shared/raids';
 import { EVENTS, EVENT_LIST, KEEP_STEPS, MUSTER_WARNING, eventWindow, isEvent } from '../../shared/events';
-import type { EventView } from '../../shared/protocol';
+import { BALL } from '../../shared/ball';
+import type { BallSide, BallView, EventView } from '../../shared/protocol';
 import { ZONES } from '../../shared/world';
 import { audio } from '../audio';
 import type { Game, Interactable } from '../game';
@@ -76,7 +77,7 @@ export class Hud {
     this.mpPot = slot('pot pmp', 'mp', 'Drink mana potion', 'W', () => game.potion('mp'));
     this.auto = slot('act auto', 'hunt', 'Auto-Hunt', 'H', () => game.toggleAuto());
     const loot = slot('act loot', 'loot', 'Pick up loot', 'Space', () => game.loot());
-    const attack = slot('strike', 'attack', 'Attack nearest enemy', '', () => game.attackNearest());
+    const attack = this.attack = slot('strike', 'attack', 'Attack nearest enemy', '', () => game.strike());
 
     // On a desktop the window buttons sit in the bottom bar. On a phone the thumbs own that corner, so they go to the top.
     const nav = (w: WinId, id: string, label: string, key: string) => press(isTouch
@@ -104,6 +105,7 @@ export class Hud {
     store.on('zone', () => { this.zone.textContent = ZONES[store.zone].name; this.tickSlow(); this.died(0); });
     store.on('event', () => this.tickSlow());
     store.on('duel', () => this.tickBout());
+    store.on('ball', () => this.tickBout());
     store.on('guild', () => this.tickBout());
     this.openEvents = () => open('events');
     store.on('user', () => { this.shards.textContent = num(store.user?.shards ?? 0); });
@@ -218,7 +220,27 @@ export class Hud {
     this.tickBout();
   }
 
+  /** The score of a game of hollowball, for everyone in the ring. */
+  private tickBall(b: BallView) {
+    const [p, q] = b.a, open = b.p === 'call', sig = `ball|${p.n}|${q?.n}|${b.s}|${b.p === 'over' ? b.w : ''}|${this.game.playing}`;
+    this.bout.hidden = false;
+    if (sig !== this.boutSig || !this.bout.childElementCount) {
+      this.boutSig = sig;
+      this.bout.classList.add('war');
+      const name = (t: BallSide, i: number) => h('b', { class: b.w === i ? 'won' : '' }, t.n);
+      this.bout.replaceChildren(...(q
+        ? [crestImg(p.crest, 22, p.n), name(p, 0), h('strong', null, b.s[0]), h('time'), h('strong', null, b.s[1]), name(q, 1), crestImg(q.crest, 22, q.n)]
+        : [crestImg(p.crest, 22, p.n), name(p, 0), h('span', null, 'looks for a game'), h('time')]));
+    }
+    const now = store.serverNow(), t = this.bout.querySelector('time')!, text = b.p === 'over' ? 'Over' : b.p === 'goal' ? 'Goal' : b.p === 'ready' ? String(Math.max(1, Math.ceil((b.u - now) / 1000))) : clock(Math.max(0, b.u - now));
+    if (t.textContent !== text) t.textContent = text;
+    if (!isTouch) this.bout.title = open ? 'Any guild in the arena can take this up' : `The first side with ${BALL.goals} goals wins`;
+  }
+
+  private attack: HTMLElement;
   private tickBout() {
+    this.attack.classList.toggle('ball', this.game.kicks);
+    if (store.ball) return this.tickBall(store.ball);
     const d = this.game.duel, w = store.guild?.war, now = store.serverNow(), left = (at: number) => clock(Math.max(0, at - now));
     const pips = (n: number) => h('span', { class: 'pips', role: 'img', 'aria-label': `${n} of ${DUEL.falls}` }, Array.from({ length: DUEL.falls }, (_, i) => h('i', { class: i < n ? 'on' : '' })));
     this.bout.hidden = !d && !w;

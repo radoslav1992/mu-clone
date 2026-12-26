@@ -33,7 +33,7 @@ export interface Room {
 
 interface Half { h: Hero; items: DealPiece[]; gold: number; ok: boolean }
 export interface Deal { rev: number; halves: [Half, Half]; busy: boolean }
-interface Ask { k: Exclude<AskKind, 'war'>; from: Hero; to: Hero; until: number }
+interface Ask { k: Exclude<AskKind, 'war' | 'ball'>; from: Hero; to: Hero; until: number }
 
 /** What an adventurer says to a challenge they like. */
 const DARES = ['Gladly. Mind the edge.', 'I was hoping somebody would ask.', 'Best of five? Fine by me.', 'Try to make it last.'];
@@ -47,7 +47,7 @@ const who = (h: Hero): Who => ({ charId: h.charId, name: h.name, cls: h.cls, lev
 const partyView = (p: Party): PartyView => ({ lead: p.members[0].name, m: p.members.map((m) => ({ n: m.name, c: m.cls, l: m.level, z: zoneIn(m.zone ?? ''), ...(m.grown ? { g: 1 as const } : {}) })) });
 
 const guildView = (g: Guild): GuildView => ({
-  name: g.name, crest: g.crest, cap: guildCap(g.members[0].level), won: g.won, lost: g.lost,
+  name: g.name, crest: g.crest, cap: guildCap(g.members[0].level), won: g.won, lost: g.lost, ball: { won: g.ball.won, lost: g.ball.lost },
   m: g.members.map((m) => ({ n: m.name, c: m.cls, l: m.level, r: m.rank, z: zoneIn(m.room ?? ''), ...(m.grown ? { g: 1 as const } : {}) })),
   war: g.war && { n: g.war.foe.name, crest: g.war.foe.crest, mine: g.war.mine, theirs: g.war.theirs, until: g.war.until },
 });
@@ -88,7 +88,7 @@ export class Social {
       case 'ask': if (m.k === 'party' || m.k === 'trade' || m.k === 'duel' || m.k === 'guild') this.request(h, m.k, m.id, now); return true;
       case 'answer':
         if (m.k === 'war') { if (h.guild) this.bid(h, this.guilds.answer(h.guild.id, h.charId, m.yes === true)); }
-        else this.answer(h, m.k, m.id, m.yes === true, now);
+        else if (m.k !== 'ball') this.answer(h, m.k, m.id, m.yes === true, now);
         return true;
       case 'yield': this.room.rivalry.yield(h, now); return true;
       case 'guild': this.guildWork(h, m); return true;
@@ -288,6 +288,9 @@ export class Social {
     this.room.rouse();
     return here.map((h) => h.charId);
   }
+  /** Calls the guild to a game, wherever its members are. */
+  rally(h: Hero) { if (h.guild) this.room.wait(this.guilds.rally(h.guild.id, h.charId, this.room.name()).catch((e) => console.error('A call went unheard', e))); }
+  played(guilds: [string, string], winner: 0 | 1) { this.room.wait(this.guilds.played(guilds, winner).catch((e) => console.error('A game was not written down', e))); }
   /** One member of a guild at war has brought down one of the other. */
   warKill(by: Hero, v: Hero) {
     this.room.wait(this.guilds.struck(by.charId, v.charId, by.guild!.id, v.guild!.id).catch((e) => console.error('A point was lost', e)));

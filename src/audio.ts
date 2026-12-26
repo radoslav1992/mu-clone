@@ -202,6 +202,13 @@ class Audio {
     this.hiss('bandpass', 520, 170, 1.1, 0, 0.5 * vol, 0.14, 1.35);
     this.hiss('lowpass', 900, 200, 0.6, 0.1, 0.3 * vol, 0.2, 1.1);
   }
+  /** A boot against tight leather. `k` is how hard. */
+  boot(k = 0.5, vol = 1) {
+    if (!this.ready('boot', 70)) return;
+    this.tone('sine', 210 + k * 50, 62, 0, (0.45 + k * 0.35) * vol, 0.002, 0.13);
+    this.tone('triangle', 420, 150, 0, 0.16 * vol, 0.001, 0.05);
+    this.hiss('bandpass', 1700 + k * 900, 700, 1.4, 0, (0.18 + k * 0.2) * vol, 0.001, 0.05);
+  }
   howl(vol = 1) {
     if (!this.ready('howl', 500)) return;
     [1, 1.505].forEach((m, i) => { this.tone('triangle', 240 * m, 470 * m, i * 0.03, 0.17 * vol, 0.25, 0.3); this.tone('triangle', 470 * m, 300 * m, 0.42 + i * 0.03, 0.17 * vol, 0.08, 0.9); });

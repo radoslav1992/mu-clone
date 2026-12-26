@@ -1,5 +1,6 @@
 import { GUILD_FEE, GUILD_LEVEL, MARK_S, FORFEIT, PURSE_MS, RANK, RIVAL_LEVEL, STANDING, STANDING_COLOR, WAR, WRATH_MS, guildCap, isCrest, isGuildName, purse, type Rank } from '../../shared/rivalry';
-import type { ClientMsg, GuildMember, GuildView } from '../../shared/protocol';
+import { BALL } from '../../shared/ball';
+import type { BallView, ClientMsg, GuildMember, GuildView } from '../../shared/protocol';
 import { className } from '../../shared/trials';
 import { ZONES } from '../../shared/world';
 import type { Actor } from '../gfx/actor';
@@ -15,6 +16,8 @@ export interface HallHooks {
   toast(text: string, tone?: 'good' | 'bad' | 'rare'): void;
   send(m: ClientMsg): void;
   players(): Actor[];
+  /** The hero's number in this land. */
+  me(): number;
   /** Writes a new guild into the book, and says whether that worked. */
   found(name: string, crest: string): Promise<boolean>;
 }
@@ -41,6 +44,8 @@ export class GuildHall {
   tick(root: HTMLElement) {
     const el = root.querySelector('[data-war]'), w = store.guild?.war;
     if (el && w) el.textContent = this.left(w.until);
+    const ball = root.querySelector('[data-ball]');
+    if (ball && store.ball) ball.textContent = this.course(store.ball);
   }
   private left(until: number) { return `${clock(Math.max(0, until - store.serverNow()))} left`; }
   private get desk() { return ZONES[store.zone].npcs.some((n) => n.id === 'guild'); }
@@ -86,7 +91,7 @@ export class GuildHall {
     const tabs = this.at.tabs([['roll', 'Members'], ['war', g.war || rank !== 2 ? 'War' : 'Declare war'], ...(rank === 2 ? [['crest', 'Crest'] as [string, string]] : [])]), tab = this.at.tab();
     const fought = g.won + g.lost;
     return [
-      h('div', { class: 'house' }, crestImg(g.crest, 64, g.name), h('div', null, h('strong', null, g.name), h('span', null, `${g.m.length} of ${g.cap} places taken, ${g.m.filter((m) => m.z).length} here now`), h('span', { class: 'dim' }, fought ? `${g.won} ${g.won === 1 ? 'war' : 'wars'} won, ${g.lost} lost` : 'No wars yet'))),
+      h('div', { class: 'house' }, crestImg(g.crest, 64, g.name), h('div', null, h('strong', null, g.name), h('span', null, `${g.m.length} of ${g.cap} places taken, ${g.m.filter((m) => m.z).length} here now`), h('span', { class: 'dim' }, `${fought ? `${g.won} ${g.won === 1 ? 'war' : 'wars'} won, ${g.lost} lost` : 'No wars yet'}${g.ball.won + g.ball.lost ? `. ${g.ball.won} at hollowball, ${g.ball.lost} lost` : ''}`))),
       tabs, ...(tab === 'war' ? this.war(g, rank) : tab === 'crest' ? this.crest(g) : this.roll(g, rank)),
     ];
   }
@@ -149,6 +154,33 @@ export class GuildHall {
   // ================================================================ the pitmaster
 
   pit(level: number): Node[] {
+    const tabs = this.at.tabs([['ball', 'Hollowball'], ['law', 'Fights and the law']]);
+    return [tabs, ...(this.at.tab() === 'law' ? this.law(level) : this.game(level))];
+  }
+  /** What can be done about a game of hollowball, by this hero and now. */
+  private game(level: number): Node[] {
+    const g = store.guild, v = store.ball, b = this.at.button, go = (what: Extract<ClientMsg, { t: 'ball' }>['do']) => () => this.at.send({ t: 'ball', do: what });
+    const chief = (g?.m.find((m) => m.n === store.character?.name)?.r ?? 0) >= BALL.rank, mine = v && g ? v.a.findIndex((t) => t && !t.house && t.n === g.name) : -1, on = mine >= 0 && v!.a[mine]!.m.includes(this.at.me());
+    const rules = h('p', null, `Two guilds, one ball, and my west and east gates for goals. The first side with ${BALL.goals} goals wins, or whoever is ahead after ${BALL.ms / 60_000} minutes. You may knock the others down, and nobody holds it against you.`);
+    const pay = h('p', { class: 'dim' }, `Winners get ${num(purse(level) * BALL.purses[0])} gold at your level, losers ${num(purse(level) * BALL.purses[2])}, once a game has gone on for ${BALL.fullMs / 60_000} minutes. You have to have kicked the ball.`);
+    const side = (t: BallView['a'][1], n: number) => h('div', null, t ? crestImg(t.crest, 56, t.n) : h('i', { class: 'none', 'aria-hidden': 'true' }), h('b', null, t?.n ?? 'Nobody yet'), v!.p === 'call' || v!.p === 'gather' ? h('small', null, t ? `${t.m.length} ready to play` : '') : h('strong', null, n));
+    const board = v && h('div', { class: 'field' }, side(v.a[0], v.s[0]), h('span', { 'data-ball': '' }, this.course(v)), side(v.a[1], v.s[1]));
+    const acts: (Node | false)[] = !g ? [h('p', null, 'Hollowball is played by guilds, and you are not in one. Watch from the rail for now.')]
+      : !v ? (chief ? [b(`Call a game for ${g.name}`, go('call'), { gold: true, cls: 'wide', k: 'call' }), h('p', { class: 'dim' }, `Any guild in the arena has ${BALL.callMs / 1000} seconds to answer. If none does, my Ringhands play you.`)]
+        : [h('p', null, `An officer of ${g.name} has to call the game.`)])
+      : mine >= 0 ? [
+        v.p !== 'over' && (on ? b('Give up your place', go('leave'), { cls: 'wide', k: 'bench' }) : b(`Play for ${g.name}`, go('join'), { gold: true, cls: 'wide', k: 'join' })),
+        chief && v.p === 'call' && b('Play the Ringhands now', go('house'), { cls: 'wide', k: 'house' })]
+      : v.p === 'call' ? [chief ? b(`Take it up for ${g.name}`, go('meet'), { gold: true, cls: 'wide', k: 'meet' }) : h('p', null, `An officer of ${g.name} can take this up.`)]
+      : [h('p', null, 'Your guild can call the next game when this one is over.')];
+    return [rules, board, ...acts, pay].filter((n): n is Node => !!n);
+  }
+  private course(v: BallView) {
+    const left = clock(Math.max(0, v.u - store.serverNow()));
+    return v.p === 'call' ? `${left} to answer` : v.p === 'gather' ? `Begins in ${left}` : v.p === 'over' ? 'Over' : v.p === 'on' ? `${left} left` : 'On now';
+  }
+
+  private law(level: number): Node[] {
     const law = (s: 1 | 2 | 3, text: string) => h('div', null, h('dt', { style: `color:${STANDING_COLOR[s]}` }, STANDING[s]), h('dd', null, text));
     const lose = (s: 1 | 2 | 3) => `${Math.round(FORFEIT[s].gold * 100)}% of the gold carried${FORFEIT[s].piece ? `, and ${FORFEIT[s].piece === 0.5 ? 'every second' : 'every fourth'} time a piece out of the bag` : ''}`;
     return [

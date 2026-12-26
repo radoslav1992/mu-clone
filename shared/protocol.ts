@@ -1,3 +1,4 @@
+import type { BallPhase } from './ball';
 import type { ArmsId, ClassId, ItemRow } from './data';
 import type { MateId } from './companions';
 import type { EventId, Timetable } from './events';
@@ -97,6 +98,8 @@ export type GameEvent =
   | ['fall', id: number, x: number, z: number]
   /** The crowd at the arena has seen somebody win, for the so-manieth time in a row. */
   | ['cheer', id: number, streak: number]
+  /** Someone has kicked the ball, this hard from 0 to 1. */
+  | ['boot', id: number, power: number]
   /** Something the whole land talks about. */
   | ['news', text: string];
 
@@ -129,6 +132,21 @@ export interface DuelView {
 }
 export interface Duellist { id: number; n: string; c: ClassId; l: number; g?: 1 }
 
+/** The game of hollowball at the arena. The first side keeps the west gate. */
+export interface BallView {
+  p: BallPhase;
+  /** Server time when this phase ends. While they play, when the game does. */
+  u: number;
+  s: [number, number];
+  /** The guilds, and who is on the field for each. The second is missing while nobody has answered the call. */
+  a: [BallSide, BallSide | null];
+  /** Who scored last, and whether into their own goal. */
+  g?: { n: string; side: 0 | 1; own?: 1 };
+  /** Which side won, once it is over, or -1 for a draw. */
+  w?: 0 | 1 | -1;
+}
+export interface BallSide { n: string; crest: string; m: number[]; /** The pitmaster's own people. */ house?: 1 }
+
 /** How the event in this room stands. */
 export interface EventView {
   id: EventId;
@@ -153,13 +171,15 @@ export interface PartyView { lead: string; m: { n: string; c: ClassId; l: number
 export interface GuildMember { n: string; c: ClassId; l: number; g?: 1; r: Rank; /** The land they are in, or null while they are away. */ z: ZoneId | null }
 export interface GuildView {
   name: string; crest: string; cap: number; won: number; lost: number;
+  /** Games of hollowball won and lost against other guilds. */
+  ball: { won: number; lost: number };
   m: GuildMember[];
   war: { n: string; crest: string; mine: number; theirs: number; until: number } | null;
 }
 
-export type AskKind = 'party' | 'trade' | 'duel' | 'guild' | 'war';
-/** `of` is the guild that asks. A declaration of war comes from another land, and `id` is 0. */
-export interface AskView { k: AskKind; id: number; n: string; of?: string }
+export type AskKind = 'party' | 'trade' | 'duel' | 'guild' | 'war' | 'ball';
+/** `of` is the guild that asks. A declaration of war comes from another land, and `id` is 0. A game of hollowball asks for a place in the hero's own guild, or with `vs` for another guild to play against. */
+export interface AskView { k: AskKind; id: number; n: string; of?: string; vs?: 1 }
 
 /** A piece on the trade tray. `slot` is where it lies there, and `q` how many of a stack are offered. */
 export interface DealPiece { id: string; b: string; up: number; op: string; q: number; slot: number }
@@ -182,10 +202,13 @@ export interface Sale { b: string; up: number; op: string; q: number; p: number;
 export interface OwnStall { sign: string; goods: (StallGood & { id: string })[]; sold: Sale[]; taken: number }
 
 export type ServerMsg =
-  | { t: 'welcome'; zone: ZoneId; you: number; now: number; ents: Spawn[]; drops: DropView[]; me: Me; event: EventView | null; duels: DuelView[] }
-  | { t: 's'; c: { u?: Update[]; n?: Spawn[]; g?: number[]; dn?: DropView[]; dg?: [number, number][]; ev?: GameEvent[]; sp?: EventView; du?: DuelView[] }; p?: Personal }
+  | { t: 'welcome'; zone: ZoneId; you: number; now: number; ents: Spawn[]; drops: DropView[]; me: Me; event: EventView | null; duels: DuelView[]; ball?: BallView | null; at?: BallSpot }
+  | { t: 's'; c: { u?: Update[]; n?: Spawn[]; g?: number[]; dn?: DropView[]; dg?: [number, number][]; ev?: GameEvent[]; sp?: EventView; du?: DuelView[]; bv?: BallView | null; b?: BallSpot }; p?: Personal }
   | { t: 'zone'; /** Said to a hero who did not choose to leave. */ why?: string }
   | { t: 'kick'; why: string };
+
+/** Where the ball is, and how high it flies. */
+export type BallSpot = [x: number, z: number, y: number];
 
 export interface Personal {
   me?: Partial<Me>;
@@ -234,6 +257,10 @@ export type ClientMsg =
   | { t: 'say'; to: 'all' | 'party' | 'guild'; text: string }
   | { t: 'ask'; k: AskKind; id: number }
   | { t: 'answer'; k: AskKind; id: number; yes: boolean }
+  /** An officer calls a game of hollowball, takes one up for their guild, or has the house play. A member takes a place on their side, or gives it up. */
+  | { t: 'ball'; do: 'call' | 'meet' | 'house' | 'join' | 'leave' }
+  /** Kicks the ball at this place. */
+  | { t: 'kick'; x: number; z: number }
   /** Gives up a duel. */
   | { t: 'yield' }
   /** Steps up to someone's stall, or away from it with 0. */

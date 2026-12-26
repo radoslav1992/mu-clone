@@ -61,7 +61,7 @@ export interface Zone {
   /** There is no ground here. Only heroes who wear wings or ride a Cloudrake get in, and they keep it that way. */
   wings?: boolean;
   /** A fighting pit with a rail around it and a gate on each side. Heroes may strike each other in there and nowhere else. */
-  pit?: { x: number; z: number; r: number };
+  pit?: { x: number; z: number; r: number; /** The gates are shut: whoever is inside stays there, and so does whoever is not. */ shut?: boolean };
 }
 /** How thick the rail around a pit is, and half the width of its gates. */
 export const PIT_RAIL = 1;
@@ -715,8 +715,8 @@ export function resolve(zone: Zone, p: Vec, radius: number) {
     }
   }
   if (zone.pit) {
-    const { r } = zone.pit, dx = p.x - zone.pit.x, dz = p.z - zone.pit.z, d = Math.hypot(dx, dz);
-    if (d > r - radius && d < r + PIT_RAIL + radius && Math.min(Math.abs(dx), Math.abs(dz)) > PIT_GATE - radius) {
+    const { r, shut } = zone.pit, dx = p.x - zone.pit.x, dz = p.z - zone.pit.z, d = Math.hypot(dx, dz);
+    if (d > r - radius && d < r + PIT_RAIL + radius && (shut || Math.min(Math.abs(dx), Math.abs(dz)) > PIT_GATE - radius)) {
       const to = d < r + PIT_RAIL / 2 ? r - radius : r + PIT_RAIL + radius;
       p.x = zone.pit.x + (dx / d) * to; p.z = zone.pit.z + (dz / d) * to;
     }
