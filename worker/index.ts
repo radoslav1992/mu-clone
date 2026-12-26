@@ -10,6 +10,7 @@ import { ApiError, json, readJson } from './http';
 import { checkoutStatus, createCheckout, paymentWebhook, sandboxComplete } from './payments';
 import { purchase } from './shop';
 
+export { PartyHall } from './party';
 export { ZoneRoom } from './zone';
 
 export default {

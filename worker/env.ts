@@ -1,9 +1,11 @@
+import type { PartyHall } from './party';
 import type { ZoneRoom } from './zone';
 
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
   ZONE_ROOM: DurableObjectNamespace<ZoneRoom>;
+  PARTY_HALL: DurableObjectNamespace<PartyHall>;
   DEV_SANDBOX_PAYMENTS: string;
   PAYMENT_PROVIDER: string;
   SPIRE_PERIOD_MIN: string;

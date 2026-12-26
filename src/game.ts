@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CLASSES, ITEMS, SKILLS, isJewel, type ClassId } from '../shared/data';
-import { type Appearance, type DropView, type GameEvent, type Personal, type ServerMsg } from '../shared/protocol';
+import { type AskView, type Appearance, type DropView, type GameEvent, type Personal, type ServerMsg } from '../shared/protocol';
 import { LOOT_RADIUS, NPC_RANGE, PORTAL_RADIUS, ZONES, spireWindow, step, type Npc, type Portal, type ZoneId } from '../shared/world';
 import { Net } from './api';
 import { audio } from './audio';
@@ -29,6 +29,12 @@ export interface GameHooks {
   died(until: number): void;
   inventoryChanged(): void;
   kicked(why: string): void;
+  heard(name: string, text: string, to: 'all' | 'party'): void;
+  /** Good news from the server. */
+  note(text: string): void;
+  asked(a: AskView): void;
+  /** A player was clicked, at this point on the screen. */
+  met(a: Actor, x: number, y: number): void;
 }
 
 const SKILL_COLOR: Record<string, string> = { spin: '#ffd9a0', slam: '#ff9a4a', rage: '#ff4a2a', vortex: '#8a3cff', bolt: '#9ad0ff', shield: '#6a8aff', triple: '#d8ff9a', frost: '#8adcff', heal: '#5dffa0' };
@@ -213,6 +219,9 @@ export class Game {
     this.net.close();
     store.me = null;
     store.character = null;
+    store.party = null;
+    this.overlay.mates.clear();
+    store.deal = null;
     this.mode = 'lobby';
     this.setZone('haven');
   }
@@ -247,7 +256,9 @@ export class Game {
         this.srv = { ...this.pos };
         this.focus.set(me.x, 0, me.z);
         this.prime();
-        store.emit('zone', 'me', 'spire', 'cooldown');
+        // A trade never outlasts the connection it was made on. A party does, and the server says so in a moment.
+        store.deal = null;
+        store.emit('zone', 'me', 'spire', 'cooldown', 'deal', 'people');
         if (fresh) this.hooks.banner(ZONES[m.zone].name, ZONE_TEXT[m.zone]);
         this.hooks.inventoryChanged();
         return;
@@ -286,6 +297,7 @@ export class Game {
     const a = new Actor(e);
     this.actors.set(e.id, a);
     this.scene.add(a.group);
+    if (e.k === 'p' && this.mode === 'zone') store.emit('people');
   }
   private remove(id: number) {
     const a = this.actors.get(id);
@@ -293,6 +305,7 @@ export class Game {
     a.dispose();
     this.actors.delete(id);
     if (id === this.targetId) this.setTarget(0);
+    if (a.hero) store.emit('people');
   }
 
   private personal(p: Personal) {
@@ -319,6 +332,24 @@ export class Game {
     });
     if (p.got) this.hooks.inventoryChanged();
     p.msg?.forEach((t) => this.hooks.toast(t, 'bad'));
+    p.note?.forEach((t) => this.hooks.note(t));
+    p.say?.forEach(([n, t]) => {
+      this.hooks.heard(n, t, 'party');
+      this.bubble([...this.actors.values()].find((a) => a.hero && !a.hero.bot && a.name === n), t, true);
+    });
+    if (p.party !== undefined) { store.party = p.party; this.overlay.mates = new Set(p.party?.m.map((m) => m.n)); store.emit('party', 'people'); }
+    if (p.deal !== undefined) {
+      const over = !p.deal && store.deal;
+      store.deal = p.deal;
+      store.emit('deal');
+      if (over) this.hooks.inventoryChanged();
+    }
+    p.ask?.forEach((a) => this.hooks.asked(a));
+  }
+
+  isMate(a: Actor) { return !!a.hero && !a.hero.bot && this.overlay.mates.has(a.name); }
+  private bubble(a: Actor | undefined, text: string, party = false) {
+    if (a && !store.muted.has(a.name)) this.overlay.say(a.id, text, party);
   }
 
   private spire(s: NonNullable<typeof store.spire>) {
@@ -404,6 +435,12 @@ export class Game {
       }
       case 'heal': return;
       case 'notice': return this.hooks.banner(e[1]);
+      case 'say': {
+        const a = this.actors.get(e[1]);
+        if (!a) return;
+        this.hooks.heard(a.name, e[2], 'all');
+        return this.bubble(a, e[2]);
+      }
     }
   }
 
@@ -548,7 +585,9 @@ export class Game {
     }
     const g = this.ground(cx, cy);
     if (!g) return false;
-    const thing = this.near(g.x, g.z, 2.6) ?? this.pickNpc(cx, cy);
+    // Townsfolk come first, because players crowd around them. Then other players, and then gates, which people stand in.
+    const thing = this.near(g.x, g.z, 2.6) ?? this.pickNpc(cx, cy), who = thing?.kind === 'npc' ? null : this.pickHero(cx, cy);
+    if (who) { this.hooks.met(who, cx, cy); return false; }
     if (thing) { this.approach(thing); return false; }
     this.walkTo(g.x, g.z);
     this.fx.shock(g.x, g.z, 0.7, '#ffd68a', 0.4);
@@ -665,6 +704,16 @@ export class Game {
     }
     return best;
   }
+  /** Another hero under the pointer. Only the body counts, not the space around it, since a miss should walk. */
+  private pickHero(cx: number, cy: number) {
+    let best: Actor | null = null, bd = isTouch ? 0.8 : 0.62;
+    for (const a of this.actors.values()) {
+      if (!a.hero || a.id === this.meId || !a.seen) continue;
+      const d = Math.hypot((cx - a.sx) * 1.7, cy - a.sy) / a.sr;
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best;
+  }
   private pickNpc(cx: number, cy: number): Interactable | null {
     for (const n of this.npcs) {
       v.set(n.npc.x, 1.1, n.npc.z).project(this.camera);
@@ -675,11 +724,11 @@ export class Game {
   private pickDrop(cx: number, cy: number) {
     let best: DropActor | null = null, bd = isTouch ? 34 : 24;
     for (const d of this.drops.values()) {
-      // Its name counts as part of it.
-      const b = (d.mesh.userData.label as { box?: number[] } | undefined)?.box;
-      if (b && cx >= b[0] && cx <= b[2] && cy >= b[1] && cy <= b[3]) return d;
+      // Its name counts as part of it. Where pieces lie on top of each other, one that belongs to someone else comes second.
+      const b = (d.mesh.userData.label as { box?: number[] } | undefined)?.box, theirs = d.o && d.o !== this.meId ? 14 : 0;
+      if (b && cx >= b[0] && cx <= b[2] && cy >= b[1] && cy <= b[3]) { if (theirs - 1 < bd) { bd = theirs - 1; best = d; } continue; }
       v.set(d.x, 0.3, d.z).project(this.camera);
-      const off = Math.hypot((v.x * 0.5 + 0.5) * innerWidth - cx, (-v.y * 0.5 + 0.5) * innerHeight - cy);
+      const off = Math.hypot((v.x * 0.5 + 0.5) * innerWidth - cx, (-v.y * 0.5 + 0.5) * innerHeight - cy) + theirs;
       if (off < bd) { bd = off; best = d; }
     }
     return best;
@@ -696,7 +745,7 @@ export class Game {
     if (this.mode !== 'zone') return false;
     const m = this.pickMob(cx, cy);
     this.hoverId = m?.id ?? 0;
-    return !!m || !!this.pickDrop(cx, cy) || !!this.pickNpc(cx, cy);
+    return !!m || !!this.pickDrop(cx, cy) || !!this.pickNpc(cx, cy) || !!this.pickHero(cx, cy);
   }
 
   // ================================================================ frame
@@ -732,7 +781,7 @@ export class Game {
     this.particles.update(dt);
     this.shadeFeet();
     this.post.render(this.scene, this.camera);
-    this.overlay.draw(this.camera, this.actors.values(), this.meId, this.targetId, this.hoverId, this.focus, dt);
+    this.overlay.draw(this.camera, this.actors, this.meId, this.targetId, this.hoverId, this.focus, dt);
   }
 
   private shadeFeet() {

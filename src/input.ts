@@ -1,7 +1,7 @@
 import { audio } from './audio';
 import type { Game } from './game';
 
-export interface KeyActions { bag(): void; hero(): void; shop(): void; map(): void; escape(): void }
+export interface KeyActions { bag(): void; hero(): void; shop(): void; map(): void; party(): void; chat(): void; escape(): void }
 
 /** Mouse, keyboard and touch. A left-side touch becomes a joystick once it moves; until then it is a tap. */
 export function bindInput(canvas: HTMLCanvasElement, game: Game, stick: HTMLElement, keys: KeyActions) {
@@ -63,12 +63,12 @@ export function bindInput(canvas: HTMLCanvasElement, game: Game, stick: HTMLElem
     const t = e.target as HTMLElement;
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || t.closest?.('input, textarea, select')) return;
     // Space and Enter keep their normal meaning while a button has focus.
-    if (e.code === 'Space' && t.closest?.('button')) return;
+    if ((e.code === 'Space' || e.key === 'Enter') && t.closest?.('button')) return;
     const act: Record<string, () => void> = {
       Digit1: () => game.cast(0), Digit2: () => game.cast(1), Digit3: () => game.cast(2),
       KeyQ: () => game.potion('hp'), KeyW: () => game.potion('mp'),
       Space: () => game.loot(), KeyH: () => game.toggleAuto(),
-      KeyV: keys.bag, KeyI: keys.bag, KeyC: keys.hero, KeyB: keys.shop, KeyM: keys.map,
+      KeyV: keys.bag, KeyI: keys.bag, KeyC: keys.hero, KeyB: keys.shop, KeyM: keys.map, KeyP: keys.party, Enter: keys.chat, NumpadEnter: keys.chat,
     };
     if (!act[e.code]) return;
     e.preventDefault();

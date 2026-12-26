@@ -41,6 +41,10 @@ To play from a phone on the same network, open the "Network" address that Vite p
 | Drop a piece on the ground | Drag it out of the window, or pick it and press Drop | Pick it and press Drop, or drag it out where the ground shows |
 | Pack the bag or vault neatly | The Tidy button | The Tidy button |
 | Wear, store or take a piece | Double-click it | Tap it twice |
+| Chat | `Enter`, then `Tab` to switch between everyone and your party | The speech button on the left |
+| Party | `P` | The button with three heads |
+| Trade, invite or mute | Click another player | Tap another player |
+| Offer a piece in a trade | Drag it to your tray, or double-click it | Tap it twice, or hold it and drag |
 | Menu, or close a window | `Esc` | The menu button |
 
 Sound and music have separate switches in the menu. Browsers only allow sound after the first click or tap.
@@ -100,7 +104,8 @@ Set `PAYMENT_PROVIDER` to `"lemonsqueezy"` in `wrangler.jsonc`. Create one produ
 migrations/   D1 schema
 shared/       Rules used by both sides: items, formulas, maps, movement, wire protocol
 worker/       index.ts (REST routes), auth, characters, forge, shop, payments
-              zone.ts (the authoritative Durable Object), entities.ts
+              zone.ts (the authoritative Durable Object), entities.ts,
+              social.ts and trade.ts (chat, invitations, trades), party.ts (all parties)
 src/          game.ts (rendering loop, prediction, events), api, input, audio, music
   gfx/        Surfaces, sculpted models, lighting, scenery, effects, item pictures
   ui/         HUD, windows and menus

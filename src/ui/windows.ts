@@ -4,19 +4,32 @@ import {
 } from '../../shared/data';
 import { afterMove, colOf, planMove, planTidy, rowOf, rowsUsed, sizeOf, wearProblem, type Loc, type Rows } from '../../shared/bag';
 import { derive, expToNext, upgradeMult, type Gear } from '../../shared/formulas';
-import type { CharacterView, ForgeResult } from '../../shared/protocol';
+import type { CharacterView, ClientMsg, DealSide, DealView, ForgeResult } from '../../shared/protocol';
+import { PARTY_BONUS, PARTY_MAX, SHARE_RANGE, TRADE_ROWS } from '../../shared/social';
+import { ZONES } from '../../shared/world';
 import { api, HttpError, type CharacterReply } from '../api';
 import { audio } from '../audio';
+import type { Actor } from '../gfx/actor';
 import { music } from '../music';
 import { isTouch, store } from '../state';
 import { h, num, pct } from './dom';
 import { bagIcon, icon } from './icons';
 
-export type WinId = 'bag' | 'hero' | 'forge' | 'shop' | 'vault' | 'astral' | 'menu' | 'account';
-interface PieceOptions { quick?: (i: ItemRow) => void; /** Replaces selecting, and keeps the piece where it is. */ pick?: (i: ItemRow) => void }
+export type WinId = 'bag' | 'hero' | 'forge' | 'shop' | 'vault' | 'astral' | 'party' | 'trade' | 'menu' | 'account';
+interface PieceOptions {
+  quick?: (i: ItemRow) => void;
+  /** Replaces selecting, and keeps the piece where it is. */
+  pick?: (i: ItemRow) => void;
+  /** What a double-click does, when it is not wearing or storing. */
+  hint?: (i: ItemRow) => string;
+  /** The piece lies on a trade tray. Only the player's own can be moved. */
+  tray?: 'mine' | 'theirs';
+}
+/** Where a dragged piece can land. The tray only exists while trading. */
+type Landing = { loc: Loc | 'tray'; slot: number };
 
 const TITLE: Record<WinId, string> = {
-  bag: 'Bag', hero: 'Hero', forge: "Brakka's forge", shop: "Mirelle's wares", vault: 'Vault', astral: 'Astral shop', menu: 'Menu', account: 'Create your account',
+  bag: 'Bag', hero: 'Hero', forge: "Brakka's forge", shop: "Mirelle's wares", vault: 'Vault', astral: 'Astral shop', party: 'Party', trade: 'Trade', menu: 'Menu', account: 'Create your account',
 };
 const TOWN: WinId[] = ['forge', 'shop', 'vault'];
 const SLOT_NAME: Record<EquipSlot, string> = { helmet: 'Helmet', armor: 'Armor', weapon: 'Weapon', wings: 'Wings' };
@@ -37,6 +50,12 @@ export interface WindowHooks {
   toast(text: string, tone?: 'good' | 'bad' | 'rare'): void;
   characterSelect(): void;
   signOut(): void;
+  send(m: ClientMsg): void;
+  /** The other players in this zone. */
+  players(): Actor[];
+  mute(name: string): void;
+  /** Opens the line for chat, which a window covers on a phone. */
+  speak(): void;
   /** How many pixels at the right edge the open window covers. */
   dock(px: number): void;
 }
@@ -61,6 +80,15 @@ export class Windows {
   private requests = new Map<string, string>();
   private seq = 0;
   private modal: HTMLElement | null = null;
+  /** How many of the chosen stack the player means to offer. */
+  private amount = 0;
+  /** What the other side put down or changed a moment ago, and until when that holds back the Accept button. */
+  private fresh = new Set<string>();
+  private freshUntil = 0;
+  /** Until when the button that takes an acceptance back stays off, so a double-click on Accept does not undo itself. */
+  private acceptedUntil = 0;
+  private lastDeal: DealView | null = null;
+  private goldTimer = 0;
   private tip = h('div', { class: 'tip', role: 'tooltip', hidden: true });
 
   constructor(private hooks: WindowHooks) {
@@ -71,11 +99,14 @@ export class Windows {
       const sig = m ? `${m.gold}|${m.lv}|${m.pts}|${this.current === 'hero' ? m.exp : ''}|${m.hpp}|${m.mpp}` : '';
       if (sig !== this.sig) { this.sig = sig; this.render(); }
     });
+    store.on('deal', () => this.dealChanged());
+    for (const t of ['party', 'people'] as const) store.on(t, () => { if (this.current === 'party') this.render(); });
     store.on('zone', () => { if (this.current && TOWN.includes(this.current) && store.zone !== 'haven') this.close(); });
   }
 
   open(w: WinId, tab = '') {
     if (this.current === w && !tab) return this.close();
+    this.leaveTrade(w);
     audio.click();
     this.current = w;
     this.tab = tab;
@@ -91,6 +122,7 @@ export class Windows {
   }
   close() {
     if (this.modal) return this.closeModal();
+    this.leaveTrade(null);
     this.current = null;
     this.tip.hidden = true;
     this.root.replaceChildren();
@@ -145,12 +177,15 @@ export class Windows {
     const focus = (document.activeElement as HTMLElement | null)?.dataset?.k;
     // Never wipe a half-typed form.
     if (this.current === 'account' && old && store.user?.guest) return;
+    // The trade is brought up to date in place, so a finger on the gold field keeps its keyboard.
+    if (this.current === 'trade' && this.root.querySelector('.win.trade')) { this.laid(); if (focus) this.root.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true }); return; }
     const body = h('div', { class: 'body' }, this.content(this.current));
     const win = h('section', { class: `win ${this.current}`, role: 'dialog', 'aria-label': TITLE[this.current], tabindex: '-1' },
       h('header', null, h('h2', null, TITLE[this.current]), h('button', { class: 'x', 'aria-label': 'Close', 'data-k': 'x', onclick: () => this.close() }, '✕')), body);
     const prev = this.root.querySelector('.win');
     if (prev) { win.classList.add('still'); prev.replaceWith(win); } else this.root.prepend(win);
     if (!prev) this.root.append(this.tip);
+    if (this.current === 'trade') this.laid();
     this.hooks.dock(innerWidth >= 900 && innerHeight > 480 ? win.offsetWidth + 10 : 0);
     lists().forEach((l, i) => { l.scrollTop = scroll[i] ?? 0; });
     if (focus) win.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
@@ -168,6 +203,8 @@ export class Windows {
       case 'shop': return this.shop(c);
       case 'vault': return this.vault(c);
       case 'astral': return this.astral(c);
+      case 'party': return this.party();
+      case 'trade': return this.trade();
     }
   }
   private tabs(names: [id: string, label: string][]) {
@@ -198,18 +235,18 @@ export class Windows {
     const b = ITEMS[item.base_id], no = b.kind === 'gear' && wearProblem(this.wearer, b.id, EQUIP_SLOTS.indexOf(b.slot!));
     const el = h('button', {
       class: `${cls} full${glowClass(item.upgrade)}${this.picked === item.id ? ' on' : ''}${no ? ' no' : ''}`,
-      style: `--c:${b.color}`, 'data-k': `i-${item.id}`, 'aria-label': itemName(item),
+      style: `--c:${b.color}`, 'data-k': `${o.tray ?? 'i'}-${item.id}`, 'aria-label': itemName(item),
     }, h('img', { src, alt: '', draggable: 'false' }), item.upgrade > 0 && h('b', null, `+${item.upgrade}`), item.quantity > 1 && h('em', null, item.quantity));
     const pick = o.pick ?? ((i: ItemRow) => { this.picked = i.id; this.render(); });
     let last = 0;
-    this.handle(el, item, !o.pick, () => {
+    this.handle(el, item, !o.pick && o.tray !== 'theirs', o.tray === 'mine', () => {
       // Double tap runs the quick action (equip, store, take).
       const t = performance.now(), twice = this.lastTap.id === item.id && t - this.lastTap.at < 380;
       this.lastTap = { id: item.id, at: t };
       last = t;
       if (twice && o.quick) { this.lastTap.at = 0; o.quick(item); } else pick(item);
     });
-    el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && !isTouch && !this.dragging) this.showTip(el, item, o.quick); });
+    el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && !isTouch && !this.dragging) this.showTip(el, item, o.quick, o.hint?.(item)); });
     el.addEventListener('pointerleave', () => { this.tip.hidden = true; });
     // Keyboard activation arrives as a click without a pointer.
     el.addEventListener('click', (e) => { if (e.detail === 0 && performance.now() - last > 50) pick(item); });
@@ -217,9 +254,9 @@ export class Windows {
   }
   private lastTap = { id: '', at: 0 };
   /** The dark card that hangs beside an item while the mouse rests on it. */
-  private showTip(el: HTMLElement, item: ItemRow, quick?: unknown) {
+  private showTip(el: HTMLElement, item: ItemRow, quick?: unknown, told?: string) {
     const b = ITEMS[item.base_id], kind = b.kind === 'jewel' ? 'Jewel' : SLOT_NAME[b.slot!];
-    const hint = b.kind === 'jewel' || !quick ? null : this.current === 'vault' ? (item.location === 'vault' ? 'Double-click to take' : 'Double-click to store') : item.location === 'equip' ? 'Double-click to take off' : 'Double-click to wear';
+    const hint = told ? told : b.kind === 'jewel' || !quick ? null : this.current === 'vault' ? (item.location === 'vault' ? 'Double-click to take' : 'Double-click to store') : item.location === 'equip' ? 'Double-click to take off' : 'Double-click to wear';
     this.tip.replaceChildren(h('strong', { style: `color:${nameColor(item)}` }, itemName(item)), h('span', { class: 'dim' }, kind), h('div', null, this.lines(item)), hint ? h('span', { class: 'dim' }, hint) : '');
     this.tip.hidden = false;
     const r = el.getBoundingClientRect(), t = this.tip.getBoundingClientRect();
@@ -228,7 +265,7 @@ export class Windows {
   }
 
   /** Tells a tap from a drag. On a touch screen a finger that slides up or down scrolls, and one that rests first or moves sideways picks the piece up. */
-  private handle(el: HTMLElement, item: ItemRow, drag: boolean, tap: () => void) {
+  private handle(el: HTMLElement, item: ItemRow, drag: boolean, offered: boolean, tap: () => void) {
     el.addEventListener('touchmove', (e) => { if (this.dragging) e.preventDefault(); }, { passive: false });
     el.addEventListener('pointerdown', (e) => {
       if (e.button || this.dragging) return;
@@ -257,7 +294,14 @@ export class Windows {
         stop();
         const drop = held?.drop();
         if (u.type !== 'pointerup') return;
-        if (!held || drop === 'home') tap(); else if (drop === 'ground') this.part(item); else if (drop) void this.move(item, drop.loc, drop.slot);
+        if (!held || (drop === 'home' && !offered)) tap();
+        else if (drop === 'home') this.takeBack(item);
+        else if (drop === 'ground') this.part(item);
+        else if (drop?.loc === 'tray') { if (!offered) this.offer(item); }
+        else if (drop) {
+          if (offered) this.takeBack(item);
+          if (!offered || drop.slot !== item.slot) void this.move(item, drop.loc, drop.slot);
+        }
       };
       addEventListener('pointermove', move);
       addEventListener('pointerup', up);
@@ -266,11 +310,11 @@ export class Windows {
   }
   /** Picks a piece up. It hangs from the pointer at the size it has in the bag, over an outline that shows where it would land and whether it fits. */
   private lift(el: HTMLElement, item: ItemRow, sx: number, sy: number, touch: boolean) {
-    const [w, t] = sizeOf(item.base_id), sq = (this.root.querySelector('.pack')?.clientWidth ?? 320) / BAG_COLS, r = el.getBoundingClientRect(), flat = el.classList.contains('piece');
+    const [w, t] = sizeOf(item.base_id), sq = (this.root.querySelector('.pack:not(.tray)')?.clientWidth ?? 320) / BAG_COLS, r = el.getBoundingClientRect(), flat = el.classList.contains('piece');
     const gx = flat ? sx - r.left : (w * sq) / 2, gy = flat ? sy - r.top : (t * sq) / 2;
     const ghost = h('img', { src: bagIcon(item.base_id), class: 'drag', alt: '', style: `width:${w * sq}px;height:${t * sq}px` }), land = h('i');
-    let x = sx, y = sy, key = '', hit: HTMLElement | null = null, aim: { loc: Loc; slot: number } | 'ground' | null = null, raf = 0;
-    const chip = h('b', { class: 'drag chip', hidden: true }, 'Drop'), loose = item.location !== 'vault';
+    let x = sx, y = sy, key = '', hit: HTMLElement | null = null, aim: Landing | 'ground' | null = null, raf = 0;
+    const chip = h('b', { class: 'drag chip', hidden: true }, 'Drop'), loose = item.location !== 'vault' && this.current !== 'trade';
     document.body.append(ghost, chip);
     el.classList.add('lifted');
     this.tip.hidden = true;
@@ -284,9 +328,9 @@ export class Windows {
       const under = document.elementFromPoint(left + (w * sq) / 2, top + (t * sq) / 2), at = under?.closest<HTMLElement>('[data-loc]') ?? null;
       // Past the edge of the window lies the world itself.
       const out = loose && !!under?.closest('#world, #stick');
-      const loc = at?.dataset.loc as Loc | undefined;
+      const loc = at?.dataset.loc as Landing['loc'] | undefined;
       let col = 0, row = 0;
-      if (at && loc !== 'equip') {
+      if (at && loc !== 'equip' && loc !== 'tray') {
         const p = at.getBoundingClientRect(), snap = (v: number, max: number) => Math.max(0, Math.min(max, Math.round(v / sq)));
         col = snap(left - p.left, BAG_COLS - w);
         row = snap(top - p.top, Math.round(p.height / sq) - t);
@@ -299,7 +343,8 @@ export class Windows {
       aim = at ? { loc: loc!, slot } : out ? 'ground' : null;
       chip.hidden = !out;
       if (!at) return;
-      const bad = typeof planMove(store.character!.items, item, loc!, slot, this.rows, this.wearer) === 'string';
+      if (loc === 'tray') return at.classList.add('over');
+      const bad = typeof planMove(store.character!.items, item, loc as Loc, slot, this.rows, this.wearer) === 'string';
       if (loc === 'equip') return at.classList.add(bad ? 'bar' : 'over');
       land.className = bad ? 'land bar' : 'land';
       land.style.gridArea = `${row + 1} / ${col + 1} / span ${t} / span ${w}`;
@@ -425,6 +470,140 @@ export class Windows {
     const what = i.quantity > 1 ? `${i.quantity} ${ITEMS[i.base_id].name}s` : itemName(i);
     return h('div', { class: 'detail part' }, h('div', { class: 'info' }, h('h3', null, `Drop ${what}?`), h('p', null, 'It lies beside you for two minutes. After 12 seconds anyone can take it.')),
       h('div', { class: 'acts' }, this.button('Keep', () => { this.parting = null; this.render(); }, { k: 'keep' }), this.button('Drop', () => this.part(i, true), { gold: true, k: 'part' })));
+  }
+
+  // ================================================================ trade
+
+  /** Closing the window, or opening another one, calls the trade off. */
+  private leaveTrade(to: WinId | null) {
+    if (this.current === 'trade' && to !== 'trade' && store.deal) this.hooks.send({ t: 'deal', do: 'close' });
+  }
+  private dealChanged() {
+    const d = store.deal, was = this.lastDeal;
+    this.lastDeal = d;
+    if (!d) {
+      this.fresh.clear();
+      this.freshUntil = 0;
+      clearTimeout(this.goldTimer);
+      if (this.current === 'trade') this.close();
+      return;
+    }
+    if (!was) { this.closeModal(); this.counted = ''; if (this.current !== 'trade') this.open('trade'); return; }
+    // A swap at the last moment must not slip under a finger that is already on its way to Accept.
+    const before = new Map(was.theirs.items.map((i) => [i.id, i.q])), now = new Set(d.theirs.items.map((i) => i.id));
+    const changed = d.theirs.items.filter((i) => before.get(i.id) !== i.q).map((i) => i.id);
+    if (d.theirs.gold !== was.theirs.gold) changed.push('gold');
+    if (changed.length || was.theirs.items.some((i) => !now.has(i.id))) {
+      this.fresh = new Set(changed);
+      this.freshUntil = performance.now() + 1800;
+      audio.click();
+      setTimeout(() => { if (this.current === 'trade' && performance.now() >= this.freshUntil) { this.fresh.clear(); this.render(); } }, 1850);
+    }
+    if (this.current === 'trade') this.render();
+  }
+  private offer(i: ItemRow, q?: number) {
+    const own = this.find(store.character!, i.id);
+    if (own) this.hooks.send({ t: 'deal', do: 'put', id: i.id, q: q ?? own.quantity });
+  }
+  private takeBack(i: ItemRow) { this.hooks.send({ t: 'deal', do: 'take', id: i.id }); }
+
+  private goldField = (() => {
+    const el = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: 9, 'aria-label': 'Gold you offer', 'data-k': 'gold' });
+    const send = () => { clearTimeout(this.goldTimer); const g = Number(el.value || 0); if (store.deal && g !== store.deal.mine.gold) this.hooks.send({ t: 'deal', do: 'gold', g }); };
+    el.addEventListener('input', () => {
+      const digits = el.value.replace(/\D/g, '');
+      el.value = digits && String(Math.min(Number(digits), store.me?.gold ?? 0));
+      clearTimeout(this.goldTimer);
+      this.goldTimer = window.setTimeout(send, 450);
+    });
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.stopPropagation(); el.blur(); } });
+    el.addEventListener('blur', () => { send(); if (!el.value) el.value = '0'; });
+    el.addEventListener('focus', () => el.select());
+    return el;
+  })();
+
+  /** The frame of the trade window. `laid` fills it, and fills it again whenever something changes. */
+  private trade() {
+    this.goldField.value = '0';
+    const part = (cls: string) => h('div', { class: cls });
+    return [h('div', { class: 'halves' },
+      h('div', { class: 'pane deal' }, part('side them'), h('div', { class: 'side us' }, part('goods-out'), h('label', { class: 'pay' }, img('gold'), 'Gold', this.goldField)), h('p', { class: 'state', role: 'status' }), part('acts row')),
+      h('div', { class: 'pane purse-side' }, h('header', null, h('h3', null, 'Your bag'), h('span', { class: 'carry' })), part('hold'))), part('about')];
+  }
+  private tray(side: DealSide, who: 'mine' | 'theirs') {
+    const quick = who === 'mine' ? (i: ItemRow) => this.takeBack(i) : undefined;
+    return h('div', { class: 'pack tray', 'data-loc': who === 'mine' ? 'tray' : null, style: `--rows:${TRADE_ROWS}` }, side.items.map((d) => {
+      const own = who === 'mine' ? store.character!.items.find((i) => i.id === d.id) : undefined;
+      const row: ItemRow = { ...own, id: d.id, base_id: d.b, upgrade: d.up, quantity: d.q, location: 'bag', slot: own?.slot ?? 0 } as ItemRow;
+      const el = this.piece(row, 'piece', bagIcon(d.b), { quick, tray: who, hint: who === 'mine' ? () => 'Double-click to take back' : undefined }), [w, t] = sizeOf(d.b);
+      if (who === 'theirs' && this.fresh.has(d.id)) el.classList.add('fresh');
+      el.style.gridArea = `${rowOf(d.slot) + 1} / ${colOf(d.slot) + 1} / span ${t} / span ${w}`;
+      return el;
+    }));
+  }
+  private laid() {
+    const d = store.deal, c = store.character, win = this.root.querySelector<HTMLElement>('.win.trade');
+    if (!d || !c || !win) return;
+    const at = (q: string) => win.querySelector<HTMLElement>(q)!, out = new Map(d.mine.items.map((i) => [i.id, i.q])), wait = performance.now() < this.freshUntil;
+    win.classList.toggle('settling', d.busy);
+    at('.them').classList.toggle('ok', d.theirs.ok);
+    at('.them').replaceChildren(h('header', null, h('h3', null, `${d.n} offers`), h('span', { class: 'dim' }, `Level ${d.l} ${CLASSES[d.c].name}`)), this.tray(d.theirs, 'theirs'),
+      h('div', { class: `pay${this.fresh.has('gold') ? ' fresh' : ''}` }, img('gold'), 'Gold', h('output', null, num(d.theirs.gold))));
+    at('.us').classList.toggle('ok', d.mine.ok);
+    at('.goods-out').replaceChildren(h('header', null, h('h3', null, 'You offer')), this.tray(d.mine, 'mine'));
+    if (document.activeElement !== this.goldField) this.goldField.value = String(d.mine.gold);
+    this.goldField.disabled = d.busy;
+
+    const nothing = !d.mine.items.length && !d.theirs.items.length && !d.mine.gold && !d.theirs.gold;
+    const say = d.busy ? 'The goods are changing hands.' : d.mine.ok ? `Waiting for ${d.n} to accept.` : wait ? `${d.n} changed the offer. Check it before you accept.`
+      : d.theirs.ok ? `${d.n} accepts this trade.` : nothing ? 'Offer pieces or gold. Nothing changes hands until you both accept.' : 'Accept when both sides are right.';
+    if (at('.state').textContent !== say) at('.state').textContent = say;
+    at('.acts').replaceChildren(
+      ...(isTouch ? [h('button', { class: 'btn', onclick: () => this.hooks.speak() }, 'Chat')] : []),
+      this.button('Cancel trade', () => this.close(), { off: d.busy }),
+      d.mine.ok ? this.button('Not yet', () => this.hooks.send({ t: 'deal', do: 'wait' }), { off: d.busy || performance.now() < this.acceptedUntil, k: 'accept' })
+        : this.button('Accept', () => { this.acceptedUntil = performance.now() + 700; setTimeout(() => this.current === 'trade' && this.render(), 750); this.hooks.send({ t: 'deal', do: 'accept', rev: d.rev }); }, { gold: true, off: d.busy || wait || nothing }));
+
+    // Offered pieces stay in the bag until the end, dimmed. A stack shows what would be left.
+    const quick = (i: ItemRow) => { if (out.get(i.id) === this.find(c, i.id)?.quantity) this.takeBack(i); else this.offer(i); };
+    const shown: CharacterView = { ...c, items: c.items.map((i) => (out.has(i.id) ? { ...i, quantity: i.quantity - out.get(i.id)! } : i)) };
+    at('.purse-side .carry').replaceChildren(img('gold'), num(Math.max(0, (store.me?.gold ?? c.gold) - d.mine.gold)));
+    at('.hold').replaceChildren(this.grid(shown, 'bag', { quick, hint: (i) => (out.get(i.id) === this.find(c, i.id)?.quantity ? 'Double-click to take back' : 'Double-click to offer') }));
+    for (const [id] of out) if (!shown.items.find((i) => i.id === id)?.quantity) at(`[data-k="i-${CSS.escape(id)}"]`)?.classList.add('offered');
+
+    const mine = this.find(c, this.picked), theirs = d.theirs.items.find((i) => i.id === this.picked);
+    if (mine && mine.quantity > 1 && (this.amount < 1 || this.amount > mine.quantity || this.counted !== mine.id)) { this.amount = out.get(mine.id) ?? mine.quantity; this.counted = mine.id; }
+    const n = mine && mine.quantity > 1 ? this.amount : 1, step = (by: number) => { this.amount = Math.max(1, Math.min(mine!.quantity, this.amount + by)); this.render(); };
+    at('.about').replaceChildren(mine && mine.location === 'bag' ? this.detail(mine, '', (i) => [
+      i.quantity > 1 && h('div', { class: 'step' }, h('button', { class: 'btn', 'aria-label': 'One less', 'data-k': 'less', disabled: n <= 1, onclick: () => step(-1) }, '−'), h('output', null, `${n} of ${i.quantity}`), h('button', { class: 'btn', 'aria-label': 'One more', 'data-k': 'more', disabled: n >= i.quantity, onclick: () => step(1) }, '+')),
+      (!out.has(i.id) || out.get(i.id) !== n) && this.button('Offer', () => this.offer(i, n), { gold: true, off: d.busy }),
+      out.has(i.id) && this.button('Take back', () => this.takeBack(i), { off: d.busy })])
+      : this.detail(theirs && { id: theirs.id, base_id: theirs.b, upgrade: theirs.up, quantity: theirs.q, location: 'bag', slot: 0 } as ItemRow,
+        isTouch ? 'Tap a piece to see what it does, twice to offer it.' : 'Drag a piece onto your tray, or double-click it, to offer it.'));
+  }
+  private counted = '';
+
+  // ================================================================ party
+
+  private party() {
+    const p = store.party, me = store.character?.name, lead = p?.lead === me, here = this.hooks.players(), inside = new Set(p?.m.map((m) => m.n)), full = (p?.m.length ?? 0) >= PARTY_MAX;
+    const others = here.filter((a) => !inside.has(a.name)).sort((a, b) => a.name.localeCompare(b.name)), gone = [...store.muted].filter((n) => !here.some((a) => a.name === n)).sort();
+    const row = (name: string, sub: string, ...acts: (Node | false)[]) => h('li', null, h('div', null, h('b', null, name), h('small', null, sub)), acts);
+    const mute = (n: string) => this.button(store.muted.has(n) ? 'Unmute' : 'Mute', () => this.hooks.mute(n), { k: `mute-${n}` });
+    return [
+      p ? h('ul', { class: 'folk' }, p.m.map((m) => row(m.n, `${m.n === p.lead ? 'Leader, level' : 'Level'} ${m.l} ${CLASSES[m.c].name}, ${m.n === me ? 'you' : m.z === store.zone ? 'here' : m.z ? `in ${ZONES[m.z].name}` : 'away'}`,
+        lead && m.n !== me && this.button('Remove', () => this.hooks.send({ t: 'party', do: 'remove', n: m.n }), { k: `out-${m.n}` })))) : h('p', null, 'You are not in a party. Invite a player below to start one.'),
+      h('p', { class: 'dim' }, `Up to ${PARTY_MAX} heroes. Members within ${SHARE_RANGE} steps of a kill share its experience and gold, with ${Math.round(PARTY_BONUS * 100)}% more experience for each extra member. Gear and jewels go to each in turn.`),
+      p && this.button('Leave party', () => this.hooks.send({ t: 'party', do: 'leave' }), { cls: 'wide' }),
+      h('h3', null, `Players in ${ZONES[store.zone].name}`),
+      others.length ? h('ul', { class: 'folk' }, others.map((a) => row(a.name, `Level ${a.level} ${CLASSES[a.hero!.c].name}`,
+        !full && (!p || lead) && this.button('Invite', () => this.hooks.send({ t: 'ask', k: 'party', id: a.id }), { gold: true, k: `ask-${a.name}` }),
+        this.button('Trade', () => this.hooks.send({ t: 'ask', k: 'trade', id: a.id }), { k: `trade-${a.name}` }), mute(a.name))))
+        : h('p', { class: 'dim' }, `${inside.size > 1 && here.length ? 'Nobody else is here right now.' : 'No other players are here right now.'} The adventurers you meet travel alone and cannot join.`),
+      p && !lead && !full && others.length > 0 && h('p', { class: 'dim' }, `Only ${p.lead} can invite.`),
+      gone.length > 0 && h('h3', null, 'Muted'),
+      gone.length > 0 && h('ul', { class: 'folk' }, gone.map((n) => row(n, 'Not here', mute(n)))),
+    ].filter(Boolean) as Node[];
   }
 
   // ================================================================ hero
@@ -659,8 +838,8 @@ export class Windows {
   private menu() {
     const u = store.user!;
     const keys = isTouch
-      ? [['Left thumb', 'Drag to walk'], ['Tap', 'Walk, attack, pick up, talk'], ['Swords', 'Auto-Hunt on or off'], ['Chest', 'Pick up nearby loot']]
-      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['V or I', 'Bag'], ['C', 'Hero'], ['B', 'Astral shop'], ['M', 'Map of the whole area'], ['Esc', 'Close a window, or open this menu']];
+      ? [['Left thumb', 'Drag to walk'], ['Tap', 'Walk, attack, pick up, talk'], ['Swords', 'Auto-Hunt on or off'], ['Chest', 'Pick up nearby loot'], ['Tap a player', 'Trade, invite or mute']]
+      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['V or I', 'Bag'], ['C', 'Hero'], ['B', 'Astral shop'], ['Enter', 'Chat'], ['P', 'Party'], ['Click a player', 'Trade, invite or mute'], ['M', 'Map of the whole area'], ['Esc', 'Close a window, or open this menu']];
     return [
       h('div', { class: 'who' }, h('strong', null, u.guest ? 'Guest' : u.email), u.guest && h('span', { class: 'dim' }, 'Progress lives in this browser until you create an account.')),
       u.guest ? this.button('Create account', () => this.open('account'), { gold: true, cls: 'wide' }) : '',

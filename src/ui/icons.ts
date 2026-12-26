@@ -209,6 +209,20 @@ const MISC: Record<string, (c: C) => void> = {
     shape(c, 'M41 38h14v16H41z', '#f0cc6a', { line: 2 });
   },
 
+  chat(c) {
+    shape(c, 'M16 18h64c4 0 6 3 6 6v34c0 4-3 6-6 6H48L30 82V64H16c-4 0-6-3-6-6V24c0-3 2-6 6-6z', '#d8c39a');
+    line(c, 'M24 34h48M24 47h32', '#7a5a34', 5);
+  },
+  party(c) {
+    for (const [x, y, k, col] of [[24, 36, 0.8, '#8f7a52'], [72, 36, 0.8, '#5f7f8a'], [48, 28, 1, '#c8a45a']] as const) {
+      c.save(); c.translate(x, y); c.scale(k, k);
+      shape(c, 'M-24 56c0-22 8-32 24-32s24 10 24 32z', col, { a: [-20, 20], b: [20, 60] });
+      shape(c, 'M0 -16c10 0 14 7 14 16S8 18 0 18-14 9-14 0-10-16 0-16z', '#d9ccb0', { a: [-12, -14], b: [12, 16] });
+      c.restore();
+    }
+  },
+  lead(c) { shape(c, 'M12 78V28l20 18 16-30 16 30 20-18v50z', '#f0c04a', { line: 5, hi: 0.6 }); },
+
 };
 function skin(c: C, sku: string) {
   const s = ASTRAL_BY_SKU[sku];

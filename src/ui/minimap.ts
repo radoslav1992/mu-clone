@@ -1,6 +1,7 @@
 import { MOBS } from '../../shared/data';
 import { ZONES, type PropKind, type Zone, type ZoneId } from '../../shared/world';
 import type { Game } from '../game';
+import { PARTY_COLOR } from '../gfx/overlay';
 import { isTouch, store } from '../state';
 import { h, press } from './dom';
 
@@ -21,7 +22,7 @@ const PROP: Partial<Record<PropKind, [fill: string, radius: number]>> = {
   tree: ['#241d18', 0.9], pine: ['#24402f', 1.15], oak: ['#22361b', 2.1], bush: ['#2b4221', 0.9], rock: ['#6b655f', 1], column: ['#a39b8d', 0.9], grave: ['#8d877c', 0.6],
   pillar: ['#8c7a72', 1.4], brazier: ['#ff9a3c', 0.7], crystal: ['#6fa5b5', 0.65], well: ['#54707c', 1.7], cart: ['#6e4f35', 1.2], crate: ['#6e4f35', 1], statue: ['#4d86a3', 3.1],
 };
-const MARK = { foe: '#ff5240', hero: '#8dff9a', npc: '#ffd36b', portal: '#8cc0ff', loot: '#fff3a8', me: '#fff8e4' };
+const MARK = { foe: '#ff5240', hero: '#8dff9a', npc: '#ffd36b', portal: '#8cc0ff', loot: '#fff3a8', me: '#fff8e4', mate: PARTY_COLOR };
 
 /** Paints a zone's lie of the land once, not yet turned, at `px` pixels to the metre. */
 function paint(zone: Zone, px: number) {
@@ -205,8 +206,10 @@ export class MiniMap {
     for (const a of game.actors.values()) {
       if (a === game.self || a.dying >= 0) continue;
       if (a.mob) dot(spot(a.x, a.z), a.mob.boss ? 5.5 + Math.sin(now / 260) : 2.9, a.mob.boss ? '#ff2a4a' : MARK.foe);
-      else if (a.hero) dot(spot(a.x, a.z), 3.2, MARK.hero);
+      else if (a.hero && !game.isMate(a)) dot(spot(a.x, a.z), 3.2, MARK.hero);
     }
+    // Drawn last and held on the rim when far away, so a party can find each other.
+    for (const a of game.actors.values()) if (a !== game.self && game.isMate(a)) dot(hold(...spot(a.x, a.z)), 4.4, MARK.mate);
     const me = game.self!, [x, y] = spot(me.x, me.z);
     g.save();
     g.translate(x, y);

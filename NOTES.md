@@ -18,6 +18,7 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 
 - Zones use the WebSocket Hibernation API, but a running simulation needs a timer, and a timer keeps the object awake. Haven therefore stops its simulation after 3 minutes without input and wakes on the next click. The Ashen Plains and the Spire run while anyone is inside, because Auto-Hunt is meant to work while the player is away. Each player who leaves Auto-Hunt on keeps that zone's object active.
 - An empty zone does nothing.
+- `PartyHall` wakes when a hero enters or leaves an area, when a party changes, and when someone speaks to their party.
 - Each zone is a single room. There is no sharding, so one busy zone is limited by one Durable Object.
 
 ## Game rules I chose
@@ -28,10 +29,10 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 - **Room in the bag:** a piece covers a block of squares, as in the classics. Jewels take 1 square, helmets 2×2, armor 2×3, swords and staffs 1×3 up to 2×4, bows 2×3 or 2×4, and wings 3×2 or 4×2. The bag is 8 squares wide and 8 rows deep, and the vault has 15 rows.
 - **Moving pieces:** a piece can trade places with one other piece. If it would cover two or more, the move is refused. The client and the server work this out with the same code (`shared/bag.ts`), so the green or red outline under a dragged piece matches what the server will do.
 - **Tidy:** puts equal jewels in one stack and packs the rest from the top, with pieces of a kind side by side. It works anywhere for the bag, and in Haven for the vault. A bag packed by hand can be tighter than anything the packer finds, so Tidy never uses more rows than before.
-- **Dropping:** drag a piece from the bag or the body out of the window, or pick it and press Drop. The whole stack goes. It lies beside the hero for two minutes: for the first 12 seconds only that hero can take it back, then anyone can, so it also works as a simple way to hand gear over. Jewels, wings and anything at +3 or above ask first. Space, Auto-Hunt and the Imp leave alone what their own hero threw away; clicking it, or its name, picks it up. Pieces in the vault must be taken out first. A dropped piece is lost if nobody takes it, or if the zone restarts while it lies there.
+- **Dropping:** drag a piece from the bag or the body out of the window, or pick it and press Drop. The whole stack goes. It lies beside the hero for two minutes: for the first 12 seconds only that hero can take it back, then anyone can, so it is a quick way to hand something over but not a safe one. Trading is. Jewels, wings and anything at +3 or above ask first. Space, Auto-Hunt and the Imp leave alone what their own hero threw away; clicking it, or its name, picks it up. Pieces in the vault must be taken out first. A dropped piece is lost if nobody takes it, or if the zone restarts while it lies there.
 - **A full bag:** a hero with no room for a sword still picks up jewels. The larger piece stays on the ground until there is room or it vanishes.
 - **Jewels:** stack in one square for each type.
-- **Drops:** belong for 12 seconds to the player who dealt the most damage, then to anyone, and vanish after 45. Experience is split by damage dealt.
+- **Drops:** belong for 12 seconds to the player who dealt the most damage, then to anyone, and vanish after 45. Experience is split by damage dealt. A party counts as one (see Playing together).
 - **Death:** costs nothing. The hero returns to the zone entrance after 4 seconds, or to Haven from the Spire. Auto-Hunt turns itself off after three deaths in two minutes.
 - **Morgrath:** the zone boss appears 45 seconds after the plains wake and returns 3 minutes after dying.
 - **Rimewold:** a snow land for heroes of about level 15 and up. Nothing stops a lower level from entering; the monsters by the gate are the warning. Its six monsters run from level 15 to 80, and Ysmira the Pale Queen, level 92, holds the frozen court on the same timer as Morgrath. The lakes are scenery to walk across and change nothing.
@@ -40,13 +41,25 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 - **Inventory scroll:** adds one row of 8 squares to one character, up to 4 extra rows, which makes 12.
 - **VIP and cosmetics:** belong to the account. Charms and scrolls belong to the character that bought them.
 
+## Playing together
+
+- **Chat** has two channels. "Everyone" reaches all players in the same area and shows the words over the speaker's head. "Party" reaches the party wherever its members are. A line holds 120 characters. A player can send five lines at once, then one every second and a half; faster lines are refused with a message, and nobody is disconnected for it. There is no word filter, no whispering between two players, and nothing is stored on the server.
+- **Mute** works per browser. It hides a player's words and their requests.
+- **Parties** hold up to five heroes. The first member leads: only the leader invites and removes, and the next in line takes over when the leader leaves. A party survives travel, reloads and a restart of the server. A member who stays away for ten minutes is taken out.
+- **Sharing.** Members within 30 steps of a kill share it. Experience is 10% higher for each extra member and is split by level, so a strong hero cannot be drained by a weak one and a weak one still gains. Gold is split evenly when it is picked up. Gear and jewels are dealt out in turn, each with the usual 12 seconds for its owner.
+- **Trading** needs both heroes within 12 steps in the same area, and ends if they move more than 20 apart. Each side has a tray of 8 by 4 squares and a field for gold, and part of a stack of jewels can be offered. Worn and stored pieces cannot. Offered pieces stay in the bag, dimmed, until the end.
+- **What makes a trade safe.** Any change to either side takes back both acceptances. Accepting names the version of the offer that was on screen, so a swap at the last moment is refused by the server, and the Accept button also waits about two seconds after the other side changes something. The exchange is one database transaction that first checks that every offered piece, amount and coin is still exactly as it was offered. If one was sold, dropped, worn or spent meanwhile, or if a bag has no room, nothing moves and both players are told. Leaving, falling, reloading or closing the window calls the trade off.
+- **Requests** wait 30 seconds for an answer. After a refusal the same player cannot be asked again for 15 seconds.
+- **Adventurer bots** travel alone. They do not chat, join parties or trade, and their card says so.
+- **Where it lives.** One small Durable Object, `PartyHall`, holds all parties and tells the zone rooms about changes. Trades live in the memory of the zone room, since both heroes stand in it. Neither needed a change to the database.
+
 ## Closer to the classics
 
 The request was to feel more like MU Online without using its names, art or music, so these are borrowed habits rather than borrowed content.
 
 - **The bag** docks to the right edge with a paper doll above the grid, and opens with `V` as well as `I`. On a phone it also opens with a second finger while the first is still on the joystick; browsers send no click for that second finger, so buttons now react to the touch itself.
 - **Dragging on a phone:** hold a piece for a moment, or pull it sideways, to pick it up. A swipe up or down scrolls instead. The piece floats just above the finger so it stays visible.
-- **The map** is turned to match the camera, so up on the map is up on the screen. Red dots are monsters, a pulsing red dot is a zone boss, green dots are other players, gold diamonds are the townspeople, pale diamonds are your loot, and blue rings are gates. Gates out of range wait on the rim. The large map lets clicks through, so the fight can go on beneath it.
+- **The map** is turned to match the camera, so up on the map is up on the screen. Red dots are monsters, a pulsing red dot is a zone boss, green dots are other players, turquoise dots are the player's party, gold diamonds are the townspeople, pale diamonds are your loot, and blue rings are gates. Gates out of range wait on the rim. The large map lets clicks through, so the fight can go on beneath it.
 - **The camera** sits close and low, at the same fixed angle.
 - **Haven** is a green town on a hazy afternoon: thick grass between paving of rounded stones, garden fences with flowers, street lamps, trees and hay carts, with leaves on the wind and a flock of birds now and then. The title and hero screens keep the night. Whatever stands between the camera and the hero, be it leaves, a roof or a lamp post, opens up so that it never hides them.
 - **Forged gear** from +7 up turns to liquid chrome in the colour of the set, with bright bands that slide over it as the hero turns. From +9 it runs to gold.
