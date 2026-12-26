@@ -26,7 +26,7 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 - **Levels:** the maximum is 100, with 5 stat points per level. In simulation, a solo hero on Auto-Hunt who always hunts at a suitable camp gets there in about 8 hours. That run assumes gear is upgraded along the way and potions never run out.
 - **Ascend:** returns the hero to level 1 with base stats and grants 120 bonus points for each reset so far. All gear is kept and can still be worn, whatever its level requirement.
 - **Forge:** +1 to +6 always succeed. The chances for +7 to +11 are 75%, 65%, 55%, 45% and 35%. A failure costs 1 to 4 levels, and at +10 and +11 it can also destroy the item. A Forge Charm is used up only when an attempt fails, and then the item is untouched.
-- **Room in the bag:** a piece covers a block of squares, as in the classics. Jewels take 1 square, helmets 2×2, armor 2×3, swords and staffs 1×3 up to 2×4, bows 2×3 or 2×4, and wings 3×2 or 4×2. The bag is 8 squares wide and 8 rows deep, and the vault has 15 rows.
+- **Room in the bag:** a piece covers a block of squares, as in the classics. Jewels, rings and pendants take 1 square, books and quivers 1×2, helmets, gloves, trousers, boots and shields 2×2, armor 2×3, swords and staffs 1×3 up to 2×4, bows 2×3 or 2×4, and wings 3×2 or 4×2. The bag is 8 squares wide and 8 rows deep, and the vault has 15 rows.
 - **Moving pieces:** a piece can trade places with one other piece. If it would cover two or more, the move is refused. The client and the server work this out with the same code (`shared/bag.ts`), so the green or red outline under a dragged piece matches what the server will do.
 - **Tidy:** puts equal jewels in one stack and packs the rest from the top, with pieces of a kind side by side. It works anywhere for the bag, and in Haven for the vault. A bag packed by hand can be tighter than anything the packer finds, so Tidy never uses more rows than before.
 - **Dropping:** drag a piece from the bag or the body out of the window, or pick it and press Drop. The whole stack goes. It lies beside the hero for two minutes: for the first 12 seconds only that hero can take it back, then anyone can, so it is a quick way to hand something over but not a safe one. Trading is. Jewels, wings and anything at +3 or above ask first. Space, Auto-Hunt and the Imp leave alone what their own hero threw away; clicking it, or its name, picks it up. Pieces in the vault must be taken out first. A dropped piece is lost if nobody takes it, or if the zone restarts while it lies there.
@@ -40,6 +40,19 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 - **Adventurer bots:** 4 join a zone with 1 or 2 real players and 3 join a zone with 3 or 4. They leave when 5 real players are present, and they never enter the Spire. They carry an "Adventurer" label so nobody mistakes them for people. Damage from bots earns no credit, so a player who fights beside one still gets all the experience and loot. A monster killed only by bots drops nothing.
 - **Inventory scroll:** adds one row of 8 squares to one character, up to 4 extra rows, which makes 12.
 - **VIP and cosmetics:** belong to the account. Charms and scrolls belong to the character that bought them.
+
+## Gear
+
+- **Eleven places on the body:** helmet, armor, gloves, trousers, boots, weapon, off-hand, wings, pendant and two rings. The off-hand is a shield for knights, a tome for warlocks and a quiver for rangers.
+- **Sets:** five armour pieces of the same tier add 6% defence, 11% once all five are at least +10, and 16% at +11.
+- **Options** come with a drop and are never bought. Luck (22% of drops) adds 3% critical chance and 20% to the chance of any upgrade that can fail. A bonus (28%) adds attack, defence or recovery at levels 1 to 4. Exalted pieces (2% of drops, 5% in the Spire, 20% from bosses) have 15% better base numbers and one to three of six special properties.
+- **Exalted hits** always use the top of the attack range, a fifth more, and the critical multiplier. They show in green.
+- **Vital Jewel:** raises the bonus on a piece by one level at the forge, with a 60% chance and 5,000 gold. Failure takes the bonus away and changes nothing else. It drops from monsters of level 15 and up.
+- **Rings and pendants** cannot be upgraded. They are found, never sold by Mirelle.
+- **Limits** keep stacked options in check: 40% attack speed, 30% exalted hits, 30% block, 20% dodge, 30% damage returned, 65% damage absorbed, 50% critical chance. Returned damage never strikes the last blow, so nobody can hunt by standing still.
+- **Balance:** a full set lets a hero stand about 1.7 times as many blows as helmet and armor alone. To answer that, monsters hit up to 20% harder with level, and gear drops from 7.5% of kills instead of 5%.
+- **Heroes from before** get gloves, trousers and boots of the tier of the armor they wear, once, the next time their list of heroes is read (`kit` in `characters`).
+- **How options are stored:** a short string on the item, such as `La2x5` (`shared/options.ts`). Two pieces are the same exactly when their strings are, which keeps the checks in trades and drops simple.
 
 ## Playing together
 
@@ -62,7 +75,7 @@ The request was to feel more like MU Online without using its names, art or musi
 - **The map** is turned to match the camera, so up on the map is up on the screen. Red dots are monsters, a pulsing red dot is a zone boss, green dots are other players, turquoise dots are the player's party, gold diamonds are the townspeople, pale diamonds are your loot, and blue rings are gates. Gates out of range wait on the rim. The large map lets clicks through, so the fight can go on beneath it.
 - **The camera** sits close and low, at the same fixed angle.
 - **Haven** is a green town on a hazy afternoon: thick grass between paving of rounded stones, garden fences with flowers, street lamps, trees and hay carts, with leaves on the wind and a flock of birds now and then. The title and hero screens keep the night. Whatever stands between the camera and the hero, be it leaves, a roof or a lamp post, opens up so that it never hides them.
-- **Forged gear** from +7 up turns to liquid chrome in the colour of the set, with bright bands that slide over it as the hero turns. From +9 it runs to gold.
+- **Forged gear** from +7 up turns to liquid chrome in the colour of the set, with bright bands that slide over it as the hero turns. From +9 it runs to gold. Exalted pieces wear a film like oil on water. Each worn piece is lit on its own.
 - **Names** of heroes, townspeople and things on the ground stand on dark strips. Names of things that lie close together step aside for each other.
 - **Walls and fences:** a hero who walks into one now takes the shortest way round it. Before, a goal straight behind a wall could leave them stuck in front of it.
 
@@ -95,5 +108,6 @@ Everything is still made in code at start-up. No model, texture or picture file 
 ## Database
 
 - `vaelmoor-db` was created in Eastern Europe (`EEUR`) and holds the schema from `0001_init.sql`. The migration is recorded in `d1_migrations`, so `npm run db:migrate:remote` will not apply it twice.
+- `0002_gear.sql` adds the options of items and the `kit` mark on heroes. It only adds columns, so the release before it keeps working on the new schema. The other way round does not work: **apply it before this version goes live**, or no hero can be loaded.
 - Pieces that take several squares needed no migration. `slot` now means the top-left square, and `bag_rows` still counts from 4, with 4 more rows added in code (`BAG_EXTRA_ROWS`).
 - Bags filled before pieces had sizes are packed again the first time they are read. If everything no longer fits, the rest goes into shaded rows below the bag. Those pieces can be worn, sold, stored or moved up, and nothing is deleted.

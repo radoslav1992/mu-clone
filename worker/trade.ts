@@ -24,7 +24,7 @@ export async function exchange(db: D1Database, offers: [Offer, Offer]): Promise<
     for (const k of [0, 1] as const) {
       for (const o of offers[k].items) {
         const row = bags[k].find((i) => i.id === o.id);
-        if (!row || row.base_id !== o.b || row.upgrade !== o.up || o.q < 1 || (isJewel(o.b) ? row.quantity < o.q : row.quantity !== o.q)) return 'changed';
+        if (!row || row.base_id !== o.b || row.upgrade !== o.up || row.opts !== o.op || o.q < 1 || (isJewel(o.b) ? row.quantity < o.q : row.quantity !== o.q)) return 'changed';
         touched.add(row.id);
         if (row.quantity === o.q) {
           bags[k].splice(bags[k].indexOf(row), 1);
@@ -59,14 +59,14 @@ export async function exchange(db: D1Database, offers: [Offer, Offer]): Promise<
       ...offers.map((o) => assertSql(db, 'EXISTS (SELECT 1 FROM characters WHERE id = ? AND session_nonce = ?)', o.charId, o.nonce)),
       ...offers.map((o, k) => settled(db, o.charId, 'bag', read[k])),
       assertSql(db, `(SELECT COUNT(*) FROM json_each(?) j JOIN inventory_items i ON i.id = j.value->>'id' WHERE i.character_id = j.value->>'own' AND i.location = 'bag'
-        AND i.base_id = j.value->>'base_id' AND i.upgrade = j.value->>'upgrade' AND i.quantity = j.value->>'quantity') = ?`, JSON.stringify(checks), checks.length),
+        AND i.base_id = j.value->>'base_id' AND i.upgrade = j.value->>'upgrade' AND i.opts = j.value->>'opts' AND i.quantity = j.value->>'quantity') = ?`, JSON.stringify(checks), checks.length),
       sql('DELETE FROM inventory_items WHERE id IN (SELECT value FROM json_each(?))', checks.filter((i) => !kept.has(i.id)).map((i) => i.id)),
       sql(`UPDATE inventory_items SET quantity = j.value->>'quantity' FROM json_each(?) j WHERE inventory_items.id = j.value->>'id'`, old.filter((i) => i.quantity !== before.get(i.id)!.quantity)),
       // Pieces changing owner step out of the grid first, because a square one leaves may be the very one another takes.
       sql('UPDATE inventory_items SET slot = -2 - slot WHERE id IN (SELECT value FROM json_each(?))', movers.map((i) => i.id)),
       sql(`UPDATE inventory_items SET character_id = j.value->>'own', slot = j.value->>'slot' FROM json_each(?) j WHERE inventory_items.id = j.value->>'id'`, movers),
-      db.prepare(`INSERT INTO inventory_items (id, character_id, base_id, location, slot, upgrade, quantity, created_at)
-        SELECT value->>'id', value->>'own', value->>'base_id', 'bag', value->>'slot', value->>'upgrade', value->>'quantity', ? FROM json_each(?)`)
+      db.prepare(`INSERT INTO inventory_items (id, character_id, base_id, location, slot, upgrade, quantity, opts, created_at)
+        SELECT value->>'id', value->>'own', value->>'base_id', 'bag', value->>'slot', value->>'upgrade', value->>'quantity', value->>'opts', ? FROM json_each(?)`)
         .bind(Date.now(), JSON.stringify(after.filter((i) => !before.has(i.id)))),
       ...offers.map((o, k) => db.prepare('UPDATE characters SET gold = gold + ? WHERE id = ?').bind(offers[k ? 0 : 1].gold - o.gold, o.charId)),
     ];

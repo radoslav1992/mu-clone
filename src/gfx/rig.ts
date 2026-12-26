@@ -23,6 +23,10 @@ const BONES: [parent: number, x: number, y: number, z: number][] = [
 ];
 const MIRROR: Partial<Record<number, number>> = { [B.armL]: B.armR, [B.foreL]: B.foreR, [B.legL]: B.legR, [B.shinL]: B.shinR };
 
+/** The pieces a hero wears, as the shader numbers them. */
+export const enum Part { none, weapon, helmet, armor, gloves, pants, boots, offhand }
+export const PARTS = 8;
+
 export type Weights = (x: number, y: number, z: number) => [bone: number, weight: number][];
 export interface PartOpts {
   c: string | number;
@@ -30,7 +34,7 @@ export interface PartOpts {
   metal?: number;
   /** Constant self-illumination, for eyes and gems. */
   glow?: number;
-  /** Which upgrade level lights this part: 1 weapon, 2 helmet, 3 armour. */
+  /** Which worn piece this part belongs to, and so whose upgrade level lights it. See `Part`. */
   slot?: number;
   /** Surface detail. Defaults to plate for metal and cloth for the rest. */
   layer?: Skin;
@@ -200,8 +204,10 @@ export function environment(renderer: THREE.WebGLRenderer, id: string, sky: stri
 }
 
 export interface RigUniforms {
-  uGlow: { value: THREE.Vector3 };
+  /** Upgrade level of each part, and 1 where it is exalted. */
+  uGlow: { value: number[] };
   uGlowCol: { value: THREE.Color[] };
+  uRare: { value: number[] };
   uFlash: { value: number };
   uTint: { value: THREE.Color };
 }
@@ -210,8 +216,9 @@ const PARS = 'varying vec4 vMat; varying vec3 vRest; varying vec3 vRestN; varyin
 
 export function rigMaterial(): { mat: THREE.MeshStandardMaterial; u: RigUniforms } {
   const u: RigUniforms = {
-    uGlow: { value: new THREE.Vector3() },
-    uGlowCol: { value: [new THREE.Color(), new THREE.Color(), new THREE.Color()] },
+    uGlow: { value: new Array(PARTS).fill(0) },
+    uGlowCol: { value: Array.from({ length: PARTS }, () => new THREE.Color()) },
+    uRare: { value: new Array(PARTS).fill(0) },
     uFlash: { value: 0 },
     uTint: { value: new THREE.Color(0, 0, 0) },
   };
@@ -227,7 +234,7 @@ export function rigMaterial(): { mat: THREE.MeshStandardMaterial; u: RigUniforms
       #endif`,
     fPars: `precision mediump sampler2DArray;
       ${PARS}
-      uniform sampler2DArray uSkin; uniform vec3 uGlow; uniform vec3 uGlowCol[3]; uniform float uFlash; uniform vec3 uTint;
+      uniform sampler2DArray uSkin; uniform float uGlow[8]; uniform vec3 uGlowCol[8]; uniform float uRare[8]; uniform float uFlash; uniform vec3 uTint;
       vec3 sRel; vec2 sTone;`,
     map: `{
         vec3 n = normalize(vRestN), w = pow(abs(n), vec3(5.0)); w /= w.x + w.y + w.z;
@@ -248,8 +255,18 @@ export function rigMaterial(): { mat: THREE.MeshStandardMaterial; u: RigUniforms
       // A thread of moonlight along every outline keeps figures clear of the dark behind them.
       totalEmissiveRadiance += vec3(0.30, 0.38, 0.55) * rim * (0.10 + 0.25 * max(0.0, (vec4(normal, 0.0) * viewMatrix).y)) * vOpen;
       if (vMat.z > 0.5) {
-        float lvl = vMat.z < 1.5 ? uGlow.x : vMat.z < 2.5 ? uGlow.y : uGlow.z;
-        vec3 gc = vMat.z < 1.5 ? uGlowCol[0] : vMat.z < 2.5 ? uGlowCol[1] : uGlowCol[2];
+        int part = int(vMat.z + 0.5);
+        float lvl = uGlow[part];
+        vec3 gc = uGlowCol[part];
+        if (uRare[part] > 0.5) {
+          // Exalted pieces wear a film like oil on water, whose colours turn with the light and never settle.
+          float turn = dot(normal, eye) * 1.5 + normal.y * 0.5 + texture2D(uNoise, vRest.xy * 0.7 + uTime * 0.02).r * 0.9 - uTime * 0.12;
+          vec3 film = 0.5 + 0.5 * cos(6.28318 * (turn + vec3(0.0, 0.36, 0.62)));
+          film = mix(film, vec3(0.35, 1.0, 0.72), 0.3);
+          float sweep = pow(0.5 + 0.5 * sin(vRest.y * 5.0 + vRest.x * 2.0 - uTime * 1.7), 14.0);
+          roughnessFactor *= 0.7;
+          totalEmissiveRadiance += film * (0.05 + rim * 0.55 + sweep * 0.32) * mix(0.55, 1.0, vOpen) * (lvl > 8.5 ? 0.5 : lvl > 6.5 ? 0.7 : 1.0);
+        }
         if (lvl > 6.5) {
           // +7 and up: the piece turns to liquid chrome in its own colour. Bright bands are looked up by the way
           // the surface faces, so they slide over it with every step, and drift on their own when it stands still.
@@ -257,7 +274,7 @@ export function rigMaterial(): { mat: THREE.MeshStandardMaterial; u: RigUniforms
           vec3 shine = mix(mix(own, vec3(1.0), 0.22), gc, lvl > 8.5 ? 0.6 : 0.22);
           float swirl = texture2D(uNoise, normal.xy * 0.33 + vec2(uTime * 0.021, uTime * 0.034)).r;
           float wave = sin(normal.x * 3.4 + normal.y * 5.2 + swirl * 7.5 + uTime * 0.7), band = pow(0.5 + 0.5 * wave, 5.0);
-          float s = lvl > 7.5 ? 1.0 : 0.72;
+          float s = lvl > 8.5 ? 0.62 : lvl > 7.5 ? 1.0 : 0.72;
           roughnessFactor *= 0.55;
           totalEmissiveRadiance += shine * s * (band * (0.16 + 0.30 * sTone.x * sTone.x) * mix(0.45, 1.0, vOpen) + rim * 0.26 + 0.035);
           if (lvl > 8.5) {
@@ -266,7 +283,7 @@ export function rigMaterial(): { mat: THREE.MeshStandardMaterial; u: RigUniforms
             float n = texture2D(uNoise, q).r, flow = smoothstep(0.42, 0.78, n), pulse = 0.74 + 0.26 * sin(uTime * 3.4 + vRest.y * 2.2);
             float vein = smoothstep(0.045, 0.0, abs(texture2D(uNoise, q * 1.7 + 0.4).g - 0.5));
             float heat = 0.62 + (lvl - 9.0) * 0.26;
-            totalEmissiveRadiance += gc * pulse * heat * (rim * 1.45 + flow * 0.34 + vein * 0.30 * vOpen + 0.05);
+            totalEmissiveRadiance += gc * pulse * heat * (rim * 1.25 + flow * 0.27 + vein * 0.30 * vOpen + 0.03);
           }
         }
       }
@@ -310,9 +327,11 @@ export class Rig {
     this.mesh.boundingSphere = geometry.boundingSphere!.clone();
   }
   setGeometry(g: THREE.BufferGeometry) { this.mesh.geometry = g; }
-  setGlow(weapon: number, helmet: number, armor: number) {
-    this.u.uGlow.value.set(weapon, helmet, armor);
-    [weapon, helmet, armor].forEach((l, i) => glowColor(l, this.u.uGlowCol.value[i]));
+  /** Lights one part by its upgrade level, or puts it out. */
+  setGlow(part: Part, level: number, rare: boolean) {
+    this.u.uGlow.value[part] = level;
+    this.u.uRare.value[part] = rare ? 1 : 0;
+    glowColor(level, this.u.uGlowCol.value[part]);
   }
   dispose() {
     (this.mesh.material as THREE.Material).dispose();

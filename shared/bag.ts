@@ -76,6 +76,12 @@ export function wearProblem(who: Wearer, base: string, slot: number): string | n
   return who.level < b.level && !who.resets ? `${b.name} requires level ${b.level}.` : null;
 }
 
+/** Where a piece goes when it is put on without saying where: the first free place that takes it, or else the first one. */
+export function placeFor(base: string, worn: Pick<ItemRow, 'slot'>[]) {
+  const first = EQUIP_SLOTS.indexOf(ITEMS[base].slot!), free = EQUIP_SLOTS.findIndex((s, i) => s === ITEMS[base].slot && !worn.some((w) => w.slot === i));
+  return free < 0 ? first : free;
+}
+
 export interface Move {
   slot: number;
   /** A stack of the same jewel that takes this one in. */
@@ -88,10 +94,12 @@ export interface Move {
 export function planMove(all: ItemRow[], item: ItemRow, to: Loc, slot: number | undefined, rows: Rows, who: Wearer): Move | string {
   const name = ITEMS[item.base_id].name, at = (l: Loc) => all.filter((i) => i.location === l && i.id !== item.id);
   if (to === 'equip') {
-    const want = slot ?? EQUIP_SLOTS.indexOf(ITEMS[item.base_id].slot!), no = wearProblem(who, item.base_id, want);
+    const worns = at('equip'), want = slot ?? placeFor(item.base_id, worns), no = wearProblem(who, item.base_id, want);
     if (no) return no;
-    const worn = at('equip').find((i) => i.slot === want);
-    if (!worn || item.location === 'equip') return { slot: want };
+    const worn = worns.find((i) => i.slot === want);
+    if (!worn) return { slot: want };
+    // Two rings changing hands.
+    if (item.location === 'equip') return { slot: want, other: { id: worn.id, to: 'equip', slot: item.slot } };
     const home = settle(at(item.location), worn, item.slot, rows[item.location]);
     return home < 0 ? `Make room in your ${item.location} for ${ITEMS[worn.base_id].name} first.` : { slot: want, other: { id: worn.id, to: item.location, slot: home } };
   }

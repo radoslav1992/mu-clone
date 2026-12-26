@@ -3,7 +3,7 @@ import { ZONES, pathDistance, rng, type Circle, type PropKind, type Zone, type Z
 import type { Particles } from './fx';
 import { birds, flames, ground, lava, leaves, mist, sky, snowfall, water } from './ground';
 import { Kit, mat4 } from './kit';
-import { heroGeometry } from './models';
+import { heroGeometry, outfit } from './models';
 import { barkMaterial, boughMaterial, boulder, broadleaf, brokenColumn, conifer, deadTree, flowerMaterial, grassClump, grassMaterial, headstone, iceCluster, iceMaterial, instanced, join, lawn, leafMaterial, rockMaterial, shrub, type Spot } from './nature';
 import { posed } from './rig';
 import { tube } from './sculpt';
@@ -332,7 +332,7 @@ export class Scenery {
     this.fires.push({ x: -21.6, y: 0.95, z: -15.7, size: 1.25, power: 1.5 });
     for (const [x, y, z] of [[10.7, 2.25, -18], [17.3, 2.25, -18], [-16.1, 2.9, 8.8], [-16.1, 2.9, 15.2]]) lantern(k, this.fires, x, y, z);
     // The founder stands over the fountain with both hands on a grounded blade.
-    const founder = new THREE.Mesh(posed(heroGeometry('knight', { helmet: [4, 0], armor: [5, 0], weapon: [5, 0], wings: null, wingUp: 0, aura: null, pet: false }), 'guard'), surfaceMaterial('rock', { vertexColors: false, tri: 0.55, gain: 1.15 }));
+    const founder = new THREE.Mesh(posed(heroGeometry('knight', outfit(5, { helmet: [4, 0], weapon: [5, 0] })), 'guard'), surfaceMaterial('rock', { vertexColors: false, tri: 0.55, gain: 1.15 }));
     founder.position.y = 1.92;
     founder.rotation.y = 0.785;
     founder.scale.setScalar(1.7);

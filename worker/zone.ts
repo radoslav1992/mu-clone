@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  BUFF_MS, CLASSES, ITEMS, MAX_LEVEL, MOBS, POINTS_PER_LEVEL, POTION_COOLDOWN, POTION_HEAL, SKILLS, SPIRE_MOB, TIER_LEVEL, VIP_EXP, VIP_JEWEL,
-  type ClassId, type ItemRow, type SkillDef,
+  BUFF_MS, CLASSES, ITEMS, MAX_LEVEL, MOBS, POINTS_PER_LEVEL, POTION_COOLDOWN, POTION_HEAL, SKILLS, SPIRE_MOB, VIP_EXP, VIP_JEWEL,
+  type ItemRow, type SkillDef,
 } from '../shared/data';
 import { sizeOf } from '../shared/bag';
 import { expFactor, expToNext, mitigate } from '../shared/formulas';
@@ -16,6 +16,7 @@ import { spireTiming, type Env } from './env';
 import { isAssertFailure, isUniqueFailure, secureRandom } from './http';
 import type { Party } from './party';
 import { Social } from './social';
+import { rollGear } from './spoils';
 
 const TICK_MS = 100;
 const FLUSH_MS = 10_000;
@@ -268,11 +269,11 @@ export class ZoneRoom extends DurableObject<Env> {
     if (h) await this.reload(h);
   }
   /** Throws a piece from a hero's bag or body to the ground. The room that shows it is also the one that takes it away, so it is never in both places. */
-  async discard(charId: string, item: Pick<ItemRow, 'id' | 'base_id' | 'upgrade' | 'quantity'>): Promise<'ok' | 'away' | 'changed'> {
+  async discard(charId: string, item: Pick<ItemRow, 'id' | 'base_id' | 'upgrade' | 'quantity' | 'opts'>): Promise<'ok' | 'away' | 'changed'> {
     const h = this.players().find((p) => p.charId === charId);
     if (!h || h.dead) return 'away';
-    const gone = await this.env.DB.prepare(`DELETE FROM inventory_items WHERE id = ? AND character_id = ? AND location IN ('bag', 'equip') AND upgrade = ? AND quantity = ?`)
-      .bind(item.id, charId, item.upgrade, item.quantity).run();
+    const gone = await this.env.DB.prepare(`DELETE FROM inventory_items WHERE id = ? AND character_id = ? AND location IN ('bag', 'equip') AND upgrade = ? AND quantity = ? AND opts = ?`)
+      .bind(item.id, charId, item.upgrade, item.quantity, item.opts).run();
     if (!gone.meta.changes) return 'changed';
     // Beside the hero, on whichever of a few spots is clearest of other loot.
     const spots = Array.from({ length: 8 }, (_, i) => {
@@ -284,7 +285,7 @@ export class ZoneRoom extends DurableObject<Env> {
     });
     const { x, z } = spots.reduce((a, b) => (b.room > a.room ? b : a)), now = Date.now();
     const d: Drop = {
-      id: this.nextId++, k: 'item', b: item.base_id, up: item.upgrade, q: item.quantity, x, z, o: h.id,
+      id: this.nextId++, k: 'item', b: item.base_id, up: item.upgrade, op: item.opts, q: item.quantity, x, z, o: h.id,
       ownerUntil: now + DROP_OWNER_MS, expires: now + DISCARD_LIFE_MS, claimed: false, by: charId,
     };
     this.drops.set(d.id, d);
@@ -526,10 +527,10 @@ export class ZoneRoom extends DurableObject<Env> {
   private hit(h: Hero, m: Mob, mult: number) {
     if (!this.mobs.has(m.id) || !this.heroes.has(h.id)) return;
     const now = Date.now();
-    const crit = Math.random() < h.d.crit;
-    let raw = rnd(h.d.atkMin, h.d.atkMax) * mult * (1 + h.d.dmgPct / 100);
+    const exalted = Math.random() < h.d.exalted, crit = !exalted && Math.random() < h.d.crit;
+    let raw = (exalted ? h.d.atkMax * 1.2 : rnd(h.d.atkMin, h.d.atkMax)) * mult * (1 + h.d.dmgPct / 100);
     if (now < h.rageUntil) raw *= SKILLS.knight[2].mult;
-    if (crit) raw *= 1.7;
+    if (crit || exalted) raw *= 1.7;
     if (h.bot) raw *= 0.6;
     const dmg = Math.round(mitigate(raw, m.st.def));
     m.hp -= dmg;
@@ -537,13 +538,17 @@ export class ZoneRoom extends DurableObject<Env> {
     if (!m.target) m.target = h.id;
     // Bots never earn credit, so they cannot cost a player experience or loot.
     if (!h.bot) m.damage.set(h.id, (m.damage.get(h.id) ?? 0) + dmg);
-    this.events.push(['dmg', m.id, h.id, dmg, crit ? 1 : 0]);
+    this.events.push(['dmg', m.id, h.id, dmg, exalted ? 2 : crit ? 1 : 0]);
     if (m.hp <= 0) this.kill(m, h, now);
   }
 
   private kill(m: Mob, killer: Hero, now: number) {
     this.mobs.delete(m.id);
     this.events.push(['die', m.id, killer.id]);
+    if (!killer.dead) {
+      killer.hp = Math.min(killer.d.maxHp, killer.hp + (killer.d.maxHp * killer.d.killHp) / 100);
+      killer.mp = Math.min(killer.d.maxMp, killer.mp + (killer.d.maxMp * killer.d.killMp) / 100);
+    }
     if (m.camp >= 0) this.respawns.push({ at: now + rnd(6000, 11_000), camp: m.camp });
     if (this.zone.lord?.mob === m.def.id) {
       this.bossAt = now + 180_000;
@@ -600,7 +605,12 @@ export class ZoneRoom extends DurableObject<Env> {
   private hurt(h: Hero, m: Mob) {
     if (h.dead) return;
     const now = Date.now();
+    h.lastHurt = now;
+    if (Math.random() < h.d.dodge) { this.events.push(['dmg', h.id, m.id, 0, 0]); return; }
     let dmg = mitigate(rnd(m.st.atkMin, m.st.atkMax), h.d.def) * (1 - h.d.absorbPct / 100);
+    const blocked = Math.random() < h.d.block;
+    if (blocked) dmg /= 2;
+    const thorns = Math.round(dmg * h.d.thorns);
     if (now < h.shieldUntil) {
       const soak = Math.min(h.mp, dmg * SKILLS.warlock[2].mult);
       h.mp -= soak;
@@ -608,8 +618,14 @@ export class ZoneRoom extends DurableObject<Env> {
     }
     dmg = Math.max(1, Math.round(dmg));
     h.hp -= dmg;
-    h.lastHurt = now;
-    this.events.push(['dmg', h.id, m.id, dmg, 0]);
+    this.events.push(['dmg', h.id, m.id, dmg, blocked ? 3 : 0]);
+    // Thorns hurt the attacker, but never strike the last blow.
+    if (thorns > 0 && !h.bot && m.hp > 1) {
+      const back = Math.min(thorns, Math.ceil(m.hp) - 1);
+      m.hp -= back;
+      m.damage.set(h.id, (m.damage.get(h.id) ?? 0) + back);
+      if (back > 0) this.events.push(['dmg', m.id, h.id, back, 0]);
+    }
     if (h.hp > 0) return;
     h.hp = 0;
     h.dead = true;
@@ -630,10 +646,10 @@ export class ZoneRoom extends DurableObject<Env> {
 
   /** The spoils of a kill. In a party, pieces go to the members close by in turn. */
   private loot(m: Mob, owner: Hero, now: number) {
-    const spawn = (k: Drop['k'], q: number, b?: string, up = 0, to = k === 'item' ? this.social.turn(owner, m) : owner) => {
+    const spawn = (k: Drop['k'], q: number, b?: string, up = 0, op = '', to = k === 'item' ? this.social.turn(owner, m) : owner) => {
       const a = Math.random() * Math.PI * 2, r = rnd(0.4, m.def.boss ? 3 : 1.3);
       const d: Drop = {
-        id: this.nextId++, k, b, up, q, x: m.x + Math.cos(a) * r, z: m.z + Math.sin(a) * r, o: to.id,
+        id: this.nextId++, k, b, up, op, q, x: m.x + Math.cos(a) * r, z: m.z + Math.sin(a) * r, o: to.id,
         ownerUntil: now + DROP_OWNER_MS, expires: now + DROP_LIFE_MS, claimed: false,
       };
       resolve(this.zone, d, 0.3);
@@ -643,23 +659,18 @@ export class ZoneRoom extends DurableObject<Env> {
     const lv = m.level;
     const boss = !!m.def.boss;
     const jewelRate = (1 + lv / 150) * (now < owner.vipUntil ? VIP_JEWEL : 1) * (this.zone.id === 'spire' ? 2 : 1);
-    if (boss || secureRandom() < 0.65) spawn('gold', Math.round(m.st.gold * rnd(0.7, 1.3)));
+    if (boss || secureRandom() < 0.65) spawn('gold', Math.round(m.st.gold * rnd(0.7, 1.3) * (1 + owner.d.goldPct / 100)));
     if (boss) {
-      for (const [id, n] of [['jewel_ember', 3], ['jewel_umbral', 2], ['jewel_rift', 1]] as const) for (let i = 0; i < n; i++) spawn('item', 1, id);
+      for (const [id, n] of [['jewel_ember', 3], ['jewel_umbral', 2], ['jewel_rift', 1], ['jewel_vital', 1]] as const) for (let i = 0; i < n; i++) spawn('item', 1, id);
     } else {
       if (secureRandom() < 0.03 * jewelRate) spawn('item', 1, 'jewel_ember');
       if (lv >= 10 && secureRandom() < 0.014 * jewelRate) spawn('item', 1, 'jewel_umbral');
       if (lv >= 20 && secureRandom() < 0.007 * jewelRate) spawn('item', 1, 'jewel_rift');
+      if (lv >= 15 && secureRandom() < 0.006 * jewelRate) spawn('item', 1, 'jewel_vital');
     }
-    if (boss || secureRandom() < 0.05) {
-      let tier = 1;
-      TIER_LEVEL.forEach((l, i) => { if (lv + 5 >= l) tier = i + 1; });
-      if (!boss && tier > 1 && secureRandom() < 0.35) tier--;
-      const slot = secureRandom();
-      const to = this.social.turn(owner, m), cls = secureRandom() < 0.6 ? to.cls : (Object.keys(CLASSES) as ClassId[])[Math.floor(secureRandom() * 3)];
-      const base = slot < 0.4 ? `weapon_${cls}_${tier}` : slot < 0.7 ? `armor_${tier}` : `helmet_${tier}`;
-      const roll = secureRandom();
-      spawn('item', 1, base, roll < 0.6 ? 0 : roll < 0.85 ? 1 : roll < 0.95 ? 2 : 3, to);
+    if (boss || secureRandom() < 0.075) {
+      const to = this.social.turn(owner, m), p = rollGear(lv, to.cls, boss ? 0.2 : this.zone.id === 'spire' ? 0.05 : 0.02, boss);
+      spawn('item', 1, p.base, p.up, p.opts, to);
     }
   }
 
@@ -699,7 +710,7 @@ export class ZoneRoom extends DurableObject<Env> {
       return;
     }
     d.claimed = true;
-    this.ctx.waitUntil(this.grant(h, d.b!, d.up ?? 0, d.q).then((ok) => {
+    this.ctx.waitUntil(this.grant(h, d.b!, d.up ?? 0, d.q, d.op ?? '').then((ok) => {
       if (ok) return this.removeDrop(d, h.id);
       d.claimed = false;
       const now = Date.now(), n = squares(d);
@@ -718,28 +729,28 @@ export class ZoneRoom extends DurableObject<Env> {
   }
 
   /** Writes an item into the player's bag in D1. Returns false when there is no room. */
-  private async grant(h: Hero, base: string, up: number, qty: number): Promise<boolean> {
+  private async grant(h: Hero, base: string, up: number, qty: number, opts = ''): Promise<boolean> {
     const db = this.env.DB;
     for (let attempt = 0; attempt < 6; attempt++) {
       if (ITEMS[base].kind === 'jewel') {
         const r = await db.prepare(
           `UPDATE inventory_items SET quantity = quantity + ? WHERE id = (SELECT id FROM inventory_items WHERE character_id = ? AND location = 'bag' AND base_id = ? LIMIT 1)`,
         ).bind(qty, h.charId, base).run();
-        if (r.meta.changes) return this.granted(h, base, up, qty);
+        if (r.meta.changes) return this.granted(h, base, up, qty, opts);
       }
-      const ins = await bagInsert(db, h.charId, h.bagRows, base, up, qty);
+      const ins = await bagInsert(db, h.charId, h.bagRows, base, up, qty, opts);
       if (!ins) return false;
       try {
         await db.batch(ins);
-        return this.granted(h, base, up, qty);
+        return this.granted(h, base, up, qty, opts);
       } catch (e) {
         if (!isUniqueFailure(e) && !isAssertFailure(e)) throw e; // Another pickup took the room first. Look again.
       }
     }
     return false;
   }
-  private granted(h: Hero, b: string, up: number, q: number) {
-    (h.out.got ??= []).push({ b, up, q });
+  private granted(h: Hero, b: string, up: number, q: number, op: string) {
+    (h.out.got ??= []).push({ b, up, q, op });
     return true;
   }
 
@@ -804,7 +815,7 @@ export class ZoneRoom extends DurableObject<Env> {
       return;
     }
     const calm = now - h.lastHurt > 4000;
-    h.hp = Math.min(h.d.maxHp, h.hp + h.d.maxHp * dt * (this.zone.safe ? 0.12 : calm ? 0.02 : 0.004) + (now < h.healUntil ? h.healPerSec * dt : 0));
+    h.hp = Math.min(h.d.maxHp, h.hp + h.d.maxHp * dt * ((this.zone.safe ? 0.12 : calm ? 0.02 : 0.004) + h.d.recover / 500) + (now < h.healUntil ? h.healPerSec * dt : 0));
     h.mp = Math.min(h.d.maxMp, h.mp + h.d.maxMp * dt * (this.zone.safe ? 0.12 : 0.025));
 
     if (h.bot && this.zone.safe) this.patrol(h, now);
@@ -826,7 +837,7 @@ export class ZoneRoom extends DurableObject<Env> {
         else {
           h.goal = null;
           if (now >= h.nextAttack) {
-            h.nextAttack = now + c.attackMs;
+            h.nextAttack = now + c.attackMs / (1 + h.d.spd / 100);
             this.events.push(['atk', h.id, m.id]);
             this.wait(h.cls === 'knight' ? 220 : 280, () => this.hit(h, m, 1));
           }
@@ -1087,7 +1098,7 @@ export class ZoneRoom extends DurableObject<Env> {
     for (const h of alive) {
       this.gainExp(h, Math.round(expToNext(Math.min(h.level, MAX_LEVEL - 1)) * 0.75));
       this.ctx.waitUntil((async () => {
-        for (const [id, n] of [['jewel_ember', 3], ['jewel_umbral', 2], ['jewel_rift', 1]] as const) {
+        for (const [id, n] of [['jewel_ember', 3], ['jewel_umbral', 2], ['jewel_rift', 1], ['jewel_vital', 1]] as const) {
           if (!(await this.grant(h, id, 0, n))) h.say('Your bag is full. A Spire reward was lost.');
         }
       })().catch((e) => console.error('Spire reward failed', e)));

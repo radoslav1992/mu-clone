@@ -1,0 +1,40 @@
+# Parity with the classics
+
+The goal is the feature set of MU Online 0.99b, and after that of its seasons 1 to 4, with our own names, lore, numbers and art. This list was written from general knowledge of the original, not from an official document. A web search found no reliable feature list for 0.99b.
+
+Done means built, tested and in `NOTES.md`. The slices are worked through in order, and the first goal is reached when every slice in "0.99b" is done.
+
+## 0.99b
+
+| Slice | The original has | Here | State |
+| --- | --- | --- | --- |
+| World and play | Town, fields, snow country, auto-play, minimap, music, jewels, +11, wings, vault, shop, drops on the ground, chat, party, trade | All of it, in Haven, the Ashen Plains and Rimewold | Done |
+| Gear | Five-piece sets, shields, rings, pendants, luck, additional options, excellent items, Jewel of Life | Eleven places, set bonus, off-hands for each class, luck, bonus levels, exalted options, Vital Jewel | Done |
+| Skills | About ten skills per class, learned from orbs and scrolls, weapon skills, knight combos, summons | Three fixed skills per class | Next |
+| Growth | Level 400, a second class by quest, Magic Gladiator from level 220 | Level 100 and ascension | To do |
+| Lands | Dungeon, Noria, Lost Tower, Atlans, Tarkan, Icarus | None of these | To do |
+| Monsters | About sixty kinds, golden invasions, the Red Dragon, Kundun's helpers | Fifteen kinds, three lords | To do |
+| Chaos machine | Chaos weapons, second wings, tickets, pets, fruits | Two wing recipes at the forge | To do |
+| Events | Devil Square, Blood Castle, Chaos Castle | The Crimson Spire, close to Devil Square | To do |
+| Companions | Guardian Angel, Imp, Uniria, Dinorant | A looting Imp | To do |
+| Rivalry | Player killing and outlaws, duels, guilds, guild war, Arena | None | To do |
+| Market | Personal stores | None | To do |
+
+## Seasons 1 to 4
+
+| Slice | The original has | State |
+| --- | --- | --- |
+| Gear | +13, ancient sets, socket items, harmony options, third wings | To do |
+| Classes | Dark Lord, Summoner, third classes, master level | To do |
+| Lands | Kalima, Aida, Kanturu, Crywolf, Elbeland, Vulcanus, Raklion | To do |
+| Rivalry | Castle Siege, alliances, Illusion Temple, Cursed Temple | To do |
+
+## Graphics
+
+Every slice brings its own look. These stand on their own:
+
+- [x] Separate armour, gloves, trousers, boots, helmet and off-hand on every hero
+- [x] A shifting sheen on exalted pieces
+- [ ] A look of its own for each new land, with weather
+- [ ] Effects for every new skill
+- [ ] Mounts that carry their rider

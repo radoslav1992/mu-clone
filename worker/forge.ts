@@ -1,4 +1,5 @@
-import { CHARM_FROM, ITEMS, MAX_UPGRADE, RECIPES, UPGRADES, type ItemRow, type JewelId } from '../shared/data';
+import { CHARM_FROM, ENRICH, ITEMS, MAX_UPGRADE, RECIPES, UPGRADES, canTemper, type ItemRow, type JewelId } from '../shared/data';
+import { ADD_MAX, LUCK_FORGE, readOpts, takesOpts, writeOpts } from '../shared/options';
 import type { ForgeResult } from '../shared/protocol';
 import { bagInsert, bagRows, requireTown, syncAfter, syncBefore, type CharacterRow } from './characters';
 import type { Env } from './env';
@@ -40,6 +41,7 @@ export async function upgradeItem(env: Env, c: CharacterRow, body: Record<string
   const item = await db.prepare(`SELECT * FROM inventory_items WHERE id = ? AND character_id = ? AND location IN ('bag', 'equip')`)
     .bind(itemId, c.id).first<ItemRow>();
   if (!item || ITEMS[item.base_id].kind !== 'gear') throw new ApiError(404, 'Put a piece of gear on the anvil.');
+  if (!canTemper(item.base_id)) throw new ApiError(400, 'Rings and pendants cannot be upgraded.');
   if (item.upgrade >= MAX_UPGRADE) throw new ApiError(409, 'This item cannot go any higher.');
   const target = item.upgrade + 1;
   const step = UPGRADES[target];
@@ -48,7 +50,7 @@ export async function upgradeItem(env: Env, c: CharacterRow, body: Record<string
   await syncBefore(env, c);
 
   let result: ForgeResult;
-  if (secureRandom() < step.chance) result = { outcome: 'success', upgrade: target };
+  if (secureRandom() < step.chance + (step.chance < 1 && readOpts(item.opts).luck ? LUCK_FORGE : 0)) result = { outcome: 'success', upgrade: target };
   else if (useCharm) result = { outcome: 'protected', upgrade: item.upgrade };
   else if (secureRandom() < step.breakChance) result = { outcome: 'break', upgrade: 0 };
   else result = { outcome: 'downgrade', upgrade: Math.max(0, item.upgrade - step.drop) };
@@ -69,6 +71,27 @@ export async function upgradeItem(env: Env, c: CharacterRow, body: Record<string
   await run(db, batch);
   await syncAfter(env, c);
   return result;
+}
+
+/** Raises the bonus on a piece with a Vital Jewel, or loses the bonus in the attempt. */
+export async function enrichItem(env: Env, c: CharacterRow, body: Record<string, unknown>): Promise<ForgeResult> {
+  requireTown(c);
+  const db = env.DB;
+  const item = await db.prepare(`SELECT * FROM inventory_items WHERE id = ? AND character_id = ? AND location IN ('bag', 'equip')`)
+    .bind(str(body.itemId, 'itemId'), c.id).first<ItemRow>();
+  if (!item || !takesOpts(item.base_id)) throw new ApiError(404, 'Put a piece of gear on the anvil.');
+  const o = readOpts(item.opts);
+  if (o.add >= ADD_MAX) throw new ApiError(409, 'This piece already has the highest bonus.');
+  await syncBefore(env, c);
+  const won = secureRandom() < ENRICH.chance;
+  await run(db, [
+    assertSql(db, 'EXISTS (SELECT 1 FROM inventory_items WHERE id = ? AND opts = ?)', item.id, item.opts),
+    ...spendJewels(db, c.id, ENRICH.jewels),
+    db.prepare('UPDATE characters SET gold = gold - ? WHERE id = ?').bind(ENRICH.gold, c.id),
+    db.prepare('UPDATE inventory_items SET opts = ? WHERE id = ?').bind(writeOpts({ ...o, add: won ? o.add + 1 : 0 }), item.id),
+  ]);
+  await syncAfter(env, c);
+  return { outcome: won ? 'enriched' : 'spoiled', upgrade: won ? o.add + 1 : 0 };
 }
 
 export async function craft(env: Env, c: CharacterRow, body: Record<string, unknown>) {

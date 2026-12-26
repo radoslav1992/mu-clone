@@ -376,7 +376,7 @@ const cached = <T extends THREE.Material>(key: string, make: () => T) => {
 };
 const coin = new THREE.CylinderGeometry(0.09, 0.09, 0.025, 10);
 
-export function dropMesh(kind: 'gold' | 'jewel' | 'gear', color: string, id = '') {
+export function dropMesh(kind: 'gold' | 'jewel' | 'gear', color: string, id = '', rare = false) {
   const g = new THREE.Group();
   if (kind === 'gold') {
     const mat = cached('gold', () => new THREE.MeshStandardMaterial({ color: '#e0a83a', metalness: 0.7, roughness: 0.35, emissive: '#5a3a08' }));
@@ -393,7 +393,7 @@ export function dropMesh(kind: 'gold' | 'jewel' | 'gear', color: string, id = ''
     m.uniforms.c.value.set(color);
     return m;
   }));
-  ray.scale.set(1.3, kind === 'jewel' ? 3.6 : 1.3, 1.3);
+  ray.scale.set(1.3, kind === 'jewel' || rare ? 3.6 : 1.3, 1.3);
   g.add(ray);
   if (kind === 'jewel') {
     const j = gemMesh(id);
@@ -403,13 +403,15 @@ export function dropMesh(kind: 'gold' | 'jewel' | 'gear', color: string, id = ''
     g.add(j);
   } else {
     // The piece itself, dropped where its owner fell.
-    const wings = id.startsWith('wings'), m = new THREE.Mesh(relicGeometry(wings ? 'armor_4' : id), cached('gear', () => rigMaterial().mat));
+    const wings = id.startsWith('wings'), m = new THREE.Mesh(relicGeometry(wings ? 'armor_4' : id), cached(rare ? 'rare' : 'gear', () => { const r = rigMaterial(); if (rare) r.u.uRare.value.fill(1); return r.mat; }));
     m.castShadow = true;
-    const weapon = id.startsWith('weapon'), helm = id.startsWith('helmet');
-    m.scale.setScalar(weapon ? 1.25 : helm ? 0.62 : 0.95);
+    const weapon = id.startsWith('weapon'), helm = id.startsWith('helmet'), small = /^(ring|pendant)/.test(id), off = id.startsWith('offhand');
+    m.scale.setScalar(weapon ? 1.25 : small ? 0.34 : helm || /^(gloves|boots)/.test(id) ? 0.62 : 0.95);
     if (weapon) m.rotation.set(0, Math.random() * 6, id.includes('ranger') ? 0 : Math.PI / 2 - 0.08, 'YXZ'); else m.rotation.set(helm ? 0.35 : -Math.PI / 2 + 0.25, Math.random() * 6, helm ? 0.4 : 0, 'YXZ');
-    if (id.includes('ranger')) m.rotation.x = Math.PI / 2;
-    m.position.y = weapon ? 0.07 : helm ? 0.22 : 0.2;
+    if (weapon && id.includes('ranger')) m.rotation.x = Math.PI / 2;
+    // Shields lie on their backs, face up.
+    if (off && !id.includes('ranger')) m.rotation.set(0, Math.random() * 6, Math.PI / 2 - 0.12, 'YXZ');
+    m.position.y = weapon || off ? 0.07 : small ? 0.1 : helm ? 0.22 : 0.2;
     g.add(m);
   }
   return g;

@@ -3,8 +3,9 @@ import {
   goldShop, sellPrice, type ClassId, type EquipSlot, type ItemRow,
 } from '../shared/data';
 import { findRoom, isSound, pack, planMove, planTidy, type Loc } from '../shared/bag';
-import type { Gear } from '../shared/formulas';
-import type { Appearance, CharacterSummary, CharacterView, UserView } from '../shared/protocol';
+import { gearFrom, type Gear, type Place } from '../shared/formulas';
+import { optWorth, readOpts } from '../shared/options';
+import type { Appearance, CharacterSummary, CharacterView, Look, UserView } from '../shared/protocol';
 import { ZONES, isZone, type ZoneId } from '../shared/world';
 import type { UserRow } from './auth';
 import type { Env } from './env';
@@ -16,24 +17,19 @@ export interface CharacterRow {
   str: number; agi: number; vit: number; ene: number; stat_points: number;
   hp: number; mp: number; gold: number; hp_potions: number; mp_potions: number;
   forge_charms: number; bag_rows: number; wing_skin: string | null; aura_skin: string | null; pet_active: number;
-  zone: ZoneId; x: number; z: number; session_nonce: string | null;
+  zone: ZoneId; x: number; z: number; session_nonce: string | null; kit: number;
 }
 
 export const slotOf = (s: EquipSlot) => EQUIP_SLOTS.indexOf(s);
 
-export function gearFrom(items: Pick<ItemRow, 'base_id' | 'upgrade' | 'slot'>[]): Gear {
-  const gear: Gear = {};
-  for (const i of items) gear[EQUIP_SLOTS[i.slot]] = { base_id: i.base_id, upgrade: i.upgrade };
-  return gear;
-}
-
 export function appearance(row: Pick<CharacterRow, 'wing_skin' | 'aura_skin' | 'pet_active'>, gear: Gear): Appearance {
-  const look = (s: EquipSlot): [number, number] | null => {
+  const look = (s: Place): Look | null => {
     const g = gear[s];
-    return g ? [ITEMS[g.base_id].tier, g.upgrade] : null;
+    return g ? (readOpts(g.opts).ex ? [ITEMS[g.base_id].tier, g.upgrade, 1] : [ITEMS[g.base_id].tier, g.upgrade]) : null;
   };
   return {
     helmet: look('helmet'), armor: look('armor'), weapon: look('weapon'),
+    gloves: look('gloves'), pants: look('pants'), boots: look('boots'), offhand: look('offhand'),
     wings: row.wing_skin ?? gear.wings?.base_id ?? null,
     wingUp: gear.wings?.upgrade ?? 0,
     aura: row.aura_skin,
@@ -67,7 +63,7 @@ export function requireTown(c: CharacterRow) {
 export async function characterView(env: Env, user: UserRow, id: string): Promise<CharacterView> {
   const c = await loadCharacter(env, user, id);
   const items = await loadItems(env.DB, id);
-  const { user_id, session_nonce, hp, mp, x, z, ...rest } = c;
+  const { user_id, session_nonce, hp, mp, x, z, kit, ...rest } = c;
   return { ...rest, bag_rows: bagRows(c), items };
 }
 
@@ -83,11 +79,27 @@ export async function userView(env: Env, userId: string): Promise<UserView> {
   };
 }
 
+/**
+ * Armour used to come in two pieces. Heroes from then get gloves, trousers and boots to match what they wear,
+ * once, in the transaction that marks them as served.
+ */
+const outfit = (db: D1Database, userId: string) => {
+  const waiting = `SELECT id FROM characters WHERE user_id = ? AND kit = 0`;
+  return [
+    ...(['gloves', 'pants', 'boots'] as const).map((s) => db.prepare(
+      `INSERT OR IGNORE INTO inventory_items (id, character_id, base_id, location, slot, created_at)
+       SELECT lower(hex(randomblob(16))), character_id, '${s}_' || substr(base_id, 7), 'equip', ${slotOf(s)}, ? FROM inventory_items
+       WHERE location = 'equip' AND base_id LIKE 'armor_%' AND character_id IN (${waiting})`).bind(Date.now(), userId)),
+    db.prepare('UPDATE characters SET kit = 1 WHERE user_id = ? AND kit = 0').bind(userId),
+  ];
+};
+
 export async function characterList(env: Env, userId: string): Promise<CharacterSummary[]> {
+  if (await env.DB.prepare('SELECT 1 FROM characters WHERE user_id = ? AND kit = 0').bind(userId).first()) await env.DB.batch(outfit(env.DB, userId));
   const [chars, equips] = await env.DB.batch([
     env.DB.prepare('SELECT * FROM characters WHERE user_id = ? ORDER BY created_at').bind(userId),
     env.DB.prepare(
-      `SELECT i.character_id, i.base_id, i.upgrade, i.slot FROM inventory_items i
+      `SELECT i.character_id, i.base_id, i.upgrade, i.slot, i.opts FROM inventory_items i
        JOIN characters c ON c.id = i.character_id WHERE c.user_id = ? AND i.location = 'equip'`,
     ).bind(userId),
   ]);
@@ -117,11 +129,13 @@ export async function createCharacter(env: Env, user: UserRow, nameIn: unknown, 
     await env.DB.batch([
       assertSql(env.DB, '(SELECT COUNT(*) FROM characters WHERE user_id = ?) < ?', user.id, MAX_CHARACTERS),
       env.DB.prepare(
-        `INSERT INTO characters (id, user_id, name, class, str, agi, vit, ene, hp, mp, gold, hp_potions, mp_potions, zone, x, z, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 9999, 9999, 300, 20, 10, 'haven', ?, ?, ?)`,
+        `INSERT INTO characters (id, user_id, name, class, str, agi, vit, ene, hp, mp, gold, hp_potions, mp_potions, zone, x, z, kit, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 9999, 9999, 300, 20, 10, 'haven', ?, ?, 1, ?)`,
       ).bind(id, user.id, name, cls.id, cls.base.str, cls.base.agi, cls.base.vit, cls.base.ene, x, z, now),
       item(`weapon_${cls.id}_1`, 'weapon'),
       item('armor_1', 'armor'),
+      item('pants_1', 'pants'),
+      item('boots_1', 'boots'),
     ]);
   } catch (e) {
     if (isAssertFailure(e)) throw new ApiError(409, `You can have up to ${MAX_CHARACTERS} characters.`);
@@ -152,7 +166,7 @@ const relay = (db: D1Database, characterId: string, loc: Loc, layout: Pick<ItemR
 export async function loadItems(db: D1Database, characterId: string): Promise<ItemRow[]> {
   for (let attempt = 0; ; attempt++) {
     const { results: items } = await db.prepare(
-      'SELECT id, base_id, location, slot, upgrade, quantity FROM inventory_items WHERE character_id = ? AND quantity > 0 ORDER BY slot',
+      'SELECT id, base_id, location, slot, upgrade, quantity, opts FROM inventory_items WHERE character_id = ? AND quantity > 0 ORDER BY slot',
     ).bind(characterId).all<ItemRow>();
     const messy = (['bag', 'vault'] as const).filter((l) => !isSound(items.filter((i) => i.location === l)));
     if (!messy.length) return items;
@@ -228,9 +242,9 @@ export async function sellItem(env: Env, c: CharacterRow, body: Record<string, u
   const item = await env.DB.prepare(`SELECT * FROM inventory_items WHERE id = ? AND character_id = ? AND location = 'bag'`)
     .bind(str(body.itemId, 'itemId'), c.id).first<ItemRow>();
   if (!item) throw new ApiError(404, 'That item is not in your bag.');
-  const gold = sellPrice(item.base_id, item.upgrade, item.quantity);
+  const gold = sellPrice(item.base_id, item.upgrade, item.quantity, optWorth(item.opts));
   await runInventory(env.DB, [
-    assertSql(env.DB, `EXISTS (SELECT 1 FROM inventory_items WHERE id = ? AND location = 'bag' AND upgrade = ? AND quantity = ?)`, item.id, item.upgrade, item.quantity),
+    assertSql(env.DB, `EXISTS (SELECT 1 FROM inventory_items WHERE id = ? AND location = 'bag' AND upgrade = ? AND quantity = ? AND opts = ?)`, item.id, item.upgrade, item.quantity, item.opts),
     env.DB.prepare('DELETE FROM inventory_items WHERE id = ?').bind(item.id),
     env.DB.prepare('UPDATE characters SET gold = gold + ? WHERE id = ?').bind(gold, c.id),
   ]);
@@ -240,7 +254,7 @@ export async function sellItem(env: Env, c: CharacterRow, body: Record<string, u
 
 /** Throws a piece on the ground beside the hero, where others can take it after a while. */
 export async function dropItem(env: Env, c: CharacterRow, body: Record<string, unknown>) {
-  const item = await env.DB.prepare(`SELECT id, base_id, upgrade, quantity FROM inventory_items WHERE id = ? AND character_id = ? AND location IN ('bag', 'equip') AND quantity > 0`)
+  const item = await env.DB.prepare(`SELECT id, base_id, upgrade, quantity, opts FROM inventory_items WHERE id = ? AND character_id = ? AND location IN ('bag', 'equip') AND quantity > 0`)
     .bind(str(body.itemId, 'itemId'), c.id).first<ItemRow>();
   if (!item) throw new ApiError(404, 'That item is no longer there.');
   const r = c.session_nonce ? await env.ZONE_ROOM.get(env.ZONE_ROOM.idFromName(c.zone)).discard(c.id, item) : 'away';
@@ -249,13 +263,13 @@ export async function dropItem(env: Env, c: CharacterRow, body: Record<string, u
 }
 
 /** Finds room in the bag and builds the statements that put a piece there, or null when it is full. They abort if the room was lost. */
-export async function bagInsert(db: D1Database, characterId: string, rows: number, baseId: string, upgrade: number, quantity = 1) {
+export async function bagInsert(db: D1Database, characterId: string, rows: number, baseId: string, upgrade: number, quantity = 1, opts = '') {
   const items = await loadItems(db, characterId), slot = findRoom(items.filter((i) => i.location === 'bag'), baseId, rows);
   if (slot < 0) return null;
   return [
     settled(db, characterId, 'bag', items),
-    db.prepare(`INSERT INTO inventory_items (id, character_id, base_id, location, slot, upgrade, quantity, created_at) VALUES (?, ?, ?, 'bag', ?, ?, ?, ?)`)
-      .bind(crypto.randomUUID(), characterId, baseId, slot, upgrade, quantity, Date.now()),
+    db.prepare(`INSERT INTO inventory_items (id, character_id, base_id, location, slot, upgrade, quantity, opts, created_at) VALUES (?, ?, ?, 'bag', ?, ?, ?, ?, ?)`)
+      .bind(crypto.randomUUID(), characterId, baseId, slot, upgrade, quantity, opts, Date.now()),
   ];
 }
 

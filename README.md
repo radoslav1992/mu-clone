@@ -60,7 +60,7 @@ Sound and music have separate switches in the menu. Browsers only allow sound af
 
 ## Deploy
 
-The D1 database `vaelmoor-db` already exists and `migrations/0001_init.sql` has been applied to it. Its ID is in `wrangler.jsonc`. To deploy to a different Cloudflare account, run `npx wrangler d1 create vaelmoor-db`, replace the ID, then run `npm run db:migrate:remote`.
+The D1 database `vaelmoor-db` already exists and `migrations/0001_init.sql` has been applied to it. Its ID is in `wrangler.jsonc`. Later migrations have to be applied with `npm run db:migrate:remote` before the version that needs them is deployed. To deploy to a different Cloudflare account, run `npx wrangler d1 create vaelmoor-db`, replace the ID, then run `npm run db:migrate:remote`.
 
 ```sh
 npx wrangler login

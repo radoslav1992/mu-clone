@@ -9,7 +9,7 @@ import { icon } from './icons';
 import { credentials } from './windows';
 
 const look = (tier: number, up: number, wings: string | null, aura: string | null): Appearance =>
-  ({ helmet: [tier, up], armor: [tier, up], weapon: [tier, up], wings, wingUp: up, aura, pet: false });
+  ({ helmet: [tier, up], armor: [tier, up], weapon: [tier, up], gloves: [tier, up], pants: [tier, up], boots: [tier, up], offhand: [tier, up], wings, wingUp: up, aura, pet: false });
 /** What each class can grow into, shown on the title and creation screens. */
 const SHOWCASE: Record<ClassId, Appearance> = {
   knight: look(5, 9, 'wings_dusk', null),

@@ -1,10 +1,16 @@
 import type { ClassId, ItemRow } from './data';
 import type { ZoneId } from './world';
 
+/** A worn piece as others see it. The third number is 1 on an exalted piece. */
+export type Look = [tier: number, upgrade: number, exalted?: 0 | 1];
 export interface Appearance {
-  helmet: [tier: number, upgrade: number] | null;
-  armor: [tier: number, upgrade: number] | null;
-  weapon: [tier: number, upgrade: number] | null;
+  helmet: Look | null;
+  armor: Look | null;
+  weapon: Look | null;
+  gloves: Look | null;
+  pants: Look | null;
+  boots: Look | null;
+  offhand: Look | null;
   /** Base id of equipped wings, or the sku of a wing skin when one is worn. */
   wings: string | null;
   wingUp: number;
@@ -34,12 +40,13 @@ export type Update = [number, number, number, number, number];
 
 export const F = { MOVING: 1, DEAD: 2, STUN: 4, SLOW: 8, RAGE: 16, SHIELD: 32, HEAL: 64 } as const;
 
-export interface DropView { id: number; k: 'gold' | 'item'; b?: string; up?: number; q: number; x: number; z: number; o: number }
+export interface DropView { id: number; k: 'gold' | 'item'; b?: string; up?: number; op?: string; q: number; x: number; z: number; o: number }
 
 export type GameEvent =
   | ['atk', src: number, target: number]
   | ['skill', src: number, skill: string, x: number, z: number, targets: number[]]
-  | ['dmg', target: number, src: number, amount: number, crit: 0 | 1]
+  /** `how`: 0 plain, 1 critical, 2 exalted, 3 blocked. An amount of 0 is a miss. */
+  | ['dmg', target: number, src: number, amount: number, how: 0 | 1 | 2 | 3]
   | ['die', id: number, killer: number]
   | ['level', id: number, level: number]
   | ['potion', id: number, kind: 'hp' | 'mp']
@@ -72,7 +79,7 @@ export type AskKind = 'party' | 'trade';
 export interface AskView { k: AskKind; id: number; n: string }
 
 /** A piece on the trade tray. `slot` is where it lies there, and `q` how many of a stack are offered. */
-export interface DealPiece { id: string; b: string; up: number; q: number; slot: number }
+export interface DealPiece { id: string; b: string; up: number; op: string; q: number; slot: number }
 export interface DealSide { items: DealPiece[]; gold: number; ok: boolean }
 export interface DealView {
   /** Goes up whenever either offer changes. Accepting names the revision that was on screen. */
@@ -96,7 +103,7 @@ export interface Personal {
   /** Gold picked up this tick. */
   g?: number;
   /** Items that reached the bag. The client refetches its inventory. */
-  got?: { b: string; up: number; q: number }[];
+  got?: { b: string; up: number; q: number; op?: string }[];
   msg?: string[];
   /** Messages that report something good. */
   note?: string[];
@@ -142,4 +149,4 @@ export interface CharacterView {
 }
 export interface ServerConfig { sandbox: boolean; spirePeriodMs: number; spireOpenMs: number; now: number }
 export interface Session { user: UserView; characters: CharacterSummary[]; config: ServerConfig }
-export interface ForgeResult { outcome: 'success' | 'downgrade' | 'break' | 'protected'; upgrade: number }
+export interface ForgeResult { outcome: 'success' | 'downgrade' | 'break' | 'protected' | 'enriched' | 'spoiled'; upgrade: number }

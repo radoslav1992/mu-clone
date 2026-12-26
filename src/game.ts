@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CLASSES, ITEMS, SKILLS, isJewel, type ClassId } from '../shared/data';
 import { type AskView, type Appearance, type DropView, type GameEvent, type Personal, type ServerMsg } from '../shared/protocol';
+import { EXALTED, pieceName, readOpts } from '../shared/options';
 import { LOOT_RADIUS, NPC_RANGE, PORTAL_RADIUS, ZONES, spireWindow, step, type Npc, type Portal, type ZoneId } from '../shared/world';
 import { Net } from './api';
 import { audio } from './audio';
@@ -328,7 +329,7 @@ export class Game {
     }
     p.got?.forEach((g) => {
       const b = ITEMS[g.b];
-      this.hooks.toast(`${b.name}${g.up ? ` +${g.up}` : ''}${g.q > 1 ? ` x${g.q}` : ''}`, b.kind === 'jewel' ? 'rare' : 'good');
+      this.hooks.toast(`${pieceName(g.b, g.up, g.op)}${g.q > 1 ? ` x${g.q}` : ''}`, b.kind === 'jewel' || readOpts(g.op).ex ? 'rare' : 'good');
     });
     if (p.got) this.hooks.inventoryChanged();
     p.msg?.forEach((t) => this.hooks.toast(t, 'bad'));
@@ -386,15 +387,16 @@ export class Game {
       }
       case 'skill': return this.skill(e[1], e[2], e[3], e[4], e[5]);
       case 'dmg': {
-        const [, id, src, amount, crit] = e;
+        const [, id, src, amount, how] = e, crit = how === 1, rare = how === 2;
         const t = this.actors.get(id);
         if (!t) return;
+        if (!amount) { if (id === this.meId || src === this.meId) this.overlay.float(t.x, 1.7 * t.scale, t.z, 'Miss', '#b8c8dc', 14); return; }
         t.hit();
         const h = 1.7 * t.scale;
-        if (id === this.meId) this.overlay.float(t.x, h, t.z, String(amount), '#ff5a4a', 15);
+        if (id === this.meId) this.overlay.float(t.x, h, t.z, String(amount), how === 3 ? '#c8a890' : '#ff5a4a', how === 3 ? 13 : 15);
         else if (src === this.meId) {
-          this.overlay.float(t.x, h, t.z, crit ? `${amount}!` : String(amount), crit ? '#ffd23a' : '#ffffff', crit ? 21 : 16);
-          if (crit) this.shake = Math.max(this.shake, 0.12);
+          this.overlay.float(t.x, h, t.z, crit || rare ? `${amount}!` : String(amount), rare ? EXALTED : crit ? '#ffd23a' : '#ffffff', rare ? 23 : crit ? 21 : 16);
+          if (crit || rare) this.shake = Math.max(this.shake, 0.12);
         }
         audio.hit(this.vol(t.x, t.z) * (src === this.meId || id === this.meId ? 0.9 : 0.3));
         this.particles.burst(t.x, 1.1 * t.scale, t.z, src === this.meId ? 7 : 3, HIT, { speed: 3.2, life: 0.32, size: 0.13, g: 7 });
@@ -530,21 +532,21 @@ export class Game {
 
   private addDrop(d: DropView, quiet: boolean) {
     const b = d.b ? ITEMS[d.b] : null;
-    const jewel = !!d.b && isJewel(d.b);
-    const mesh = dropMesh(d.k === 'gold' ? 'gold' : jewel ? 'jewel' : 'gear', b?.color ?? '#ffcf4a', d.b);
+    const jewel = !!d.b && isJewel(d.b), rare = !!readOpts(d.op).ex, hue = rare ? EXALTED : b?.color ?? '#ffcf4a';
+    const mesh = dropMesh(d.k === 'gold' ? 'gold' : jewel ? 'jewel' : 'gear', hue, d.b, rare);
     mesh.position.set(d.x, 0, d.z);
     this.scene.add(mesh);
     this.drops.set(d.id, { ...d, mesh, born: this.time });
     if (b) {
-      const label = { x: d.x, y: jewel ? 1 : 0.7, z: d.z, text: `${b.name}${d.up ? ` +${d.up}` : ''}`, color: jewel ? b.color : '#d8d0c0', size: jewel ? 13 : 11, range: 20, loot: true };
+      const label = { x: d.x, y: jewel ? 1 : 0.7, z: d.z, text: pieceName(b.id, d.up ?? 0, d.op), color: jewel || rare ? hue : '#d8d0c0', size: jewel || rare ? 13 : 11, range: 20, loot: true };
       this.overlay.labels.push(label);
       mesh.userData.label = label;
     }
     if (b && !jewel && !quiet) audio.clatter(Math.max(0.15, 1 - Math.hypot(d.x - this.pos.x, d.z - this.pos.z) / 16));
-    if (jewel && !quiet) {
+    if ((jewel || rare) && !quiet) {
       audio.ding();
-      this.fx.beam(d.x, d.z, 0.5, 6, b!.color, 1.2);
-      this.particles.burst(d.x, 0.5, d.z, 24, new THREE.Color(b!.color), { speed: 2.4, life: 0.8, size: 0.17, up: 1.4 });
+      this.fx.beam(d.x, d.z, 0.5, 6, hue, 1.2);
+      this.particles.burst(d.x, 0.5, d.z, 24, new THREE.Color(hue), { speed: 2.4, life: 0.8, size: 0.17, up: 1.4 });
     }
   }
   private takeDrop(id: number, by: number) {
@@ -951,7 +953,7 @@ export class Game {
 
 const key = (i: Interactable) => (i.kind === 'npc' ? i.npc.id : i.portal.to);
 const LOBBY = { x: 2.2, z: 8.6 };
-const BARE: Appearance = { helmet: null, armor: null, weapon: null, wings: null, wingUp: 0, aura: null, pet: false };
+const BARE: Appearance = { helmet: null, armor: null, weapon: null, gloves: null, pants: null, boots: null, offhand: null, wings: null, wingUp: 0, aura: null, pet: false };
 const ZONE_TEXT: Record<ZoneId, string> = {
   haven: 'No blade is drawn inside these walls.',
   ashen: 'Camps grow deadlier the further you walk from the gate.',

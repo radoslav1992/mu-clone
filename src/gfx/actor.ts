@@ -3,7 +3,7 @@ import { ASTRAL_BY_SKU, MOBS, type ClassId, type MobDef } from '../../shared/dat
 import { F, type Appearance, type HeroSpawn, type MobSpawn, type Spawn } from '../../shared/protocol';
 import { shieldBubble, sigil, type Particles } from './fx';
 import { heroGeometry, mobGeometry } from './models';
-import { B, P, Rig, RigBuilder, glowColor, rigMaterial } from './rig';
+import { B, P, Part, Rig, RigBuilder, glowColor, rigMaterial } from './rig';
 import { Clay, tube } from './sculpt';
 import { Skin } from './surfaces';
 import { Wings } from './wings';
@@ -61,7 +61,8 @@ export class Actor {
   private bubble: THREE.Mesh | null = null;
   private lookKey = '';
   private spark = 0;
-  private up = [0, 0, 0];
+  /** Upgrade levels, with the weapon first. */
+  private up = [0];
 
   constructor(s: Spawn) {
     this.id = s.id;
@@ -113,8 +114,9 @@ export class Actor {
     if (key === this.lookKey) return;
     this.lookKey = key;
     this.rig.setGeometry(heroGeometry(this.cls!, a));
-    this.up = [a.weapon?.[1] ?? 0, a.helmet?.[1] ?? 0, a.armor?.[1] ?? 0];
-    this.rig.setGlow(this.up[0], this.up[1], this.up[2]);
+    const worn = ([[Part.weapon, a.weapon], [Part.helmet, a.helmet], [Part.armor, a.armor], [Part.gloves, a.gloves], [Part.pants, a.pants], [Part.boots, a.boots], [Part.offhand, a.offhand]] as const);
+    this.up = worn.map(([, l]) => l?.[1] ?? 0);
+    for (const [part, l] of worn) this.rig.setGlow(part, l?.[1] ?? 0, !!l?.[2]);
     if (this.wings?.id !== a.wings) {
       if (this.wings) this.rig.bones[B.torso].remove(this.wings.group);
       this.wings = a.wings ? new Wings(a.wings) : null;

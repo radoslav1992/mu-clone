@@ -1,10 +1,10 @@
 import {
   CLASSES, POINTS_PER_LEVEL, TIER_LEVEL, type ClassId, type ItemRow, type MobDef, type Stats,
 } from '../shared/data';
-import { derive, mobStats, type Derived, type Gear, type MobStats } from '../shared/formulas';
+import { derive, gearFrom, mobStats, type Derived, type Gear, type MobStats } from '../shared/formulas';
 import { F, type Appearance, type DropView, type HeroSpawn, type Me, type MobSpawn, type Personal, type Update } from '../shared/protocol';
 import type { Vec } from '../shared/world';
-import { appearance, bagRows, gearFrom, type CharacterRow } from './characters';
+import { appearance, bagRows, type CharacterRow } from './characters';
 import type { Party } from './party';
 import type { Deal } from './social';
 
@@ -240,7 +240,7 @@ export interface Drop extends DropView {
   /** The character who threw it away. Their hero only picks it up again when told to. */
   by?: string;
 }
-export const dropView = ({ id, k, b, up, q, x, z, o }: Drop): DropView => ({ id, k, b, up, q, x: r2(x), z: r2(z), o });
+export const dropView = ({ id, k, b, up, op, q, x, z, o }: Drop): DropView => ({ id, k, b, up, ...(op ? { op } : {}), q, x: r2(x), z: r2(z), o });
 
 // ---------------------------------------------------------------- adventurer bots
 
@@ -261,11 +261,12 @@ export function makeBot(id: number, taken: Set<string>, level: number): Hero {
   let tier = 1;
   TIER_LEVEL.forEach((l, i) => { if (level >= l) tier = i + 1; });
   const up = () => Math.min(11, Math.floor(Math.random() * (3 + level / 6)));
+  const wear = (base_id: string) => ({ base_id, upgrade: up(), opts: Math.random() < 0.05 ? 'x4' : '' });
   h.gear = {
-    weapon: { base_id: `weapon_${h.cls}_${tier}`, upgrade: up() },
-    armor: { base_id: `armor_${tier}`, upgrade: up() },
-    helmet: level > 6 ? { base_id: `helmet_${tier}`, upgrade: up() } : null,
-    wings: level > 32 ? { base_id: level > 60 ? 'wings_seraph' : 'wings_dusk', upgrade: 0 } : null,
+    weapon: wear(`weapon_${h.cls}_${tier}`), armor: wear(`armor_${tier}`), pants: wear(`pants_${tier}`), boots: wear(`boots_${tier}`),
+    gloves: level > 4 ? wear(`gloves_${tier}`) : null, helmet: level > 6 ? wear(`helmet_${tier}`) : null,
+    offhand: level > 10 && Math.random() < 0.7 ? wear(`offhand_${h.cls}_${tier}`) : null,
+    wings: level > 32 ? { base_id: level > 60 ? 'wings_seraph' : 'wings_dusk', upgrade: 0, opts: '' } : null,
   };
   h.look = appearance({ wing_skin: null, aura_skin: null, pet_active: 0 }, h.gear);
   h.recalc();

@@ -5,7 +5,7 @@ import {
   allocate, ascend, buyWithGold, characterList, characterView, createCharacter, dropItem, loadCharacter, moveItem, sellItem, setCosmetics, tidyItems, userView, zoneOf,
 } from './characters';
 import { sandboxEnabled, spireTiming, type Env } from './env';
-import { craft, upgradeItem } from './forge';
+import { craft, enrichItem, upgradeItem } from './forge';
 import { ApiError, json, readJson } from './http';
 import { checkoutStatus, createCheckout, paymentWebhook, sandboxComplete } from './payments';
 import { purchase } from './shop';
@@ -78,6 +78,7 @@ async function characterPost(env: Env, url: URL, req: Request, path: string[]) {
     case 'stats': await allocate(env, c, body); break;
     case 'ascend': await ascend(env, c); break;
     case 'upgrade': extra = { forge: await upgradeItem(env, c, body) }; break;
+    case 'enrich': extra = { forge: await enrichItem(env, c, body) }; break;
     case 'craft': await craft(env, c, body); break;
     case 'purchase': await purchase(env, user, c, body); break;
     case 'cosmetics': await setCosmetics(env, c, (await userView(env, user.id)).owned, body); break;
