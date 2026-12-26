@@ -41,7 +41,7 @@ export async function upgradeItem(env: Env, c: CharacterRow, body: Record<string
   const item = await db.prepare(`SELECT * FROM inventory_items WHERE id = ? AND character_id = ? AND location IN ('bag', 'equip')`)
     .bind(itemId, c.id).first<ItemRow>();
   if (!item || ITEMS[item.base_id].kind !== 'gear') throw new ApiError(404, 'Put a piece of gear on the anvil.');
-  if (!canTemper(item.base_id)) throw new ApiError(400, 'Rings and pendants cannot be upgraded.');
+  if (!canTemper(item.base_id)) throw new ApiError(400, 'Rings, pendants and companions cannot be upgraded.');
   if (item.upgrade >= MAX_UPGRADE) throw new ApiError(409, 'This item cannot go any higher.');
   const target = item.upgrade + 1;
   const step = UPGRADES[target];

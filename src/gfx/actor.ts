@@ -4,6 +4,7 @@ import { F, type Appearance, type HeroSpawn, type MobSpawn, type Spawn } from '.
 import { shieldBubble, sigil, type Particles } from './fx';
 import { GAITS, kf, slither, type Stride } from './gaits';
 import { heroGeometry } from './models';
+import { Steed, isSteed, rearing, sprite } from './mates';
 import { mobGeometry } from './monsters';
 import { relicGeometry } from './relics';
 import { B, P, Part, Rig, RigBuilder, glowColor, rigMaterial } from './rig';
@@ -29,6 +30,9 @@ const LOW = new Set<string>(['spider', 'hound', 'worm', 'hydra', 'harpy', 'drake
 /** Set in lands with no ground, where everybody flies. */
 let aloft = false;
 export const setAloft = (on: boolean) => { aloft = on; };
+
+/** How much higher a name hangs over somebody on horseback. */
+const SADDLE = 0.62;
 
 const RIFT_MOTE = new THREE.Color('#2ee6c8').multiplyScalar(1.3);
 
@@ -72,6 +76,9 @@ export class Actor {
   /** The hero a beast belongs to. */
   master = 0;
   private pet: THREE.Group | null = null;
+  /** The companion at their other shoulder, or the one under them. */
+  private sprite: THREE.Group | null = null;
+  private steed: Steed | null = null;
   /** The sword out of the reliquary, slung across the back of whoever carries it. */
   private brand: THREE.Mesh | null = null;
   private bubble: THREE.Mesh | null = null;
@@ -155,6 +162,19 @@ export class Actor {
     if (a.aura) this.group.add((this.aura = sigil(ASTRAL_BY_SKU[a.aura]?.color ?? '#ffffff')));
     if (a.pet && !this.pet) this.pet = makeImp();
     if (!a.pet && this.pet) { this.pet.removeFromParent(); this.pet = null; }
+    const mount = isSteed(a.mate) ? a.mate : null, small = a.mate && !isSteed(a.mate) ? a.mate : null;
+    if (this.steed?.id !== (mount ?? undefined)) {
+      this.steed?.dispose();
+      this.steed = mount && new Steed(mount);
+      if (this.steed) this.group.add(this.steed.group);
+      this.tall = 2.25 + (this.steed ? SADDLE : 0);
+      this.rig.mesh.position.set(0, 0, 0); this.rig.mesh.rotation.x = 0;
+    }
+    if (this.sprite?.name !== (small ?? undefined)) {
+      this.sprite?.removeFromParent();
+      this.sprite = small && sprite(small);
+      if (this.sprite) this.sprite.name = small!;
+    }
   }
 
   target(x: number, z: number) {
@@ -168,6 +188,11 @@ export class Actor {
   die() { if (this.dying < 0) this.dying = 0; }
   /** Over the edge, and down. */
   drop(x: number, z: number) { this.target(x, z); this.face(x, z); this.die(); this.plunge = 0; }
+
+  get mounted() { return !!this.steed && !this.dead; }
+  get claws() { return this.steed?.id === 'cloudrake'; }
+  /** Strides taken in the saddle, or 0 when there is nothing to hear. */
+  get strides() { return this.mounted ? this.steed!.strides : 0; }
 
   /** The kind of weapon in hand, which decides how a hero stands. */
   get arms() { return this.cls && (this.hero!.a.wc ?? CLASSES[this.cls].arms[0]); }
@@ -229,6 +254,13 @@ export class Actor {
       this.actT += (dt * 1000) / ACT_MS[this.act];
       if (this.actT >= 1) this.act = null;
     }
+    if (this.steed) {
+      this.steed.group.visible = !this.dead;
+      this.steed.rear = this.act === 'slam' || this.act === 'smash' || this.act === 'rise' ? rearing(this.actT) : 0;
+      this.steed.update(dt, moving, aloft, CLASSES[this.cls!].speed);
+      this.steed.rig.u.uFlash.value = this.flash * 0.5;
+      this.steed.rig.u.uTint.value.copy(tint).multiplyScalar(0.6);
+    }
     this.pose();
     if (this.emerge > 0) { this.emerge = Math.max(0, this.emerge - dt / 0.55); this.rig.mesh.position.y -= this.emerge * this.tall; }
 
@@ -236,15 +268,17 @@ export class Actor {
     if (this.aura) this.aura.rotation.y += dt * 0.55;
     if (this.flags & F.SHIELD) {
       if (!this.bubble) g.add((this.bubble = shieldBubble()));
+      this.bubble.scale.setScalar(this.mounted ? 1.35 : 1);
     } else if (this.bubble) { g.remove(this.bubble); (this.bubble.material as THREE.Material).dispose(); this.bubble = null; }
-    if (this.pet) this.followPet(dt, now, p);
+    if (this.pet) this.hover(this.pet, dt, now, p);
+    if (this.sprite) this.hover(this.sprite, dt, now, p);
     if (near && !this.dead) this.sparkle(dt, now, p);
   }
 
   private pose() {
     // In the sky nobody walks. They ride on their wings, legs trailing.
-    const up = aloft && !this.dead && (this.cls !== null || this.mob?.model === 'darkknight');
-    const b = this.rig.bones, w = this.walk * (up ? 0.12 : 1), s = Math.sin(this.phase), idle = Math.sin(this.phase * 0.95) * (1 - w);
+    const ride = this.mounted, up = aloft && !this.dead && !ride && (this.cls !== null || this.mob?.model === 'darkknight');
+    const b = this.rig.bones, w = this.walk * (up || ride ? 0.12 : 1), s = Math.sin(this.phase), idle = Math.sin(this.phase * 0.95) * (1 - w);
     const set = (i: B, x: number, y = 0, z = 0) => b[i].rotation.set(x, y, z);
     const m = this.mob?.model, gait = m && GAITS[m];
     if (gait) {
@@ -273,6 +307,8 @@ export class Actor {
     const grip = this.arms === 'warlock' ? 0.35 : 1;
     aRx += s * 0.42 * w * grip + idle * 0.03;
     aLx += -s * 0.62 * w - idle * 0.03;
+    // One hand for the reins.
+    if (ride && this.cls !== 'ranger') { aLx = -0.42; fLx = -0.78; aLz = 0.02; }
 
     set(B.legL, -s * 0.72 * w, 0, 0.03);
     set(B.legR, s * 0.72 * w, 0, -0.03);
@@ -305,6 +341,8 @@ export class Actor {
           spinY = kf(k, [[0, 0], [0.12, 0], [0.88, 1], [1, 1]]) * Math.PI * 4;
           aRx = -1.35; fRx = -0.15; aRz = -1.1; aLx = -1.1; aLz = 0.9; fLx = -0.2; mainX = 1.3;
           lean += 0.18; hipY -= 0.1;
+          // Nobody turns on their heel in a saddle. They sweep from one side to the other and back.
+          if (ride) { spinY = 0; twist = kf(k, [[0, 0], [0.18, -1.35], [0.48, 1.45], [0.78, -1.2], [1, 0]]); }
           break;
         case 'slam':
           hipY += kf(k, [[0, 0], [0.32, 0.75], [0.48, -0.28], [0.7, -0.24], [1, 0]]);
@@ -373,6 +411,14 @@ export class Actor {
       set(B.shinL, 0.42 + 0.2 * trail); set(B.shinR, 0.72 - 0.1 * trail);
     }
 
+    if (ride) {
+      // Knees out and heels down, leaning into the gallop, with the hips going wherever the saddle goes.
+      const { seat, pitch } = this.steed!, tilt = pitch * 0.55, go = this.walk, m = this.rig.mesh;
+      hipY = 1; lean += 0.14 * go; headX -= 0.1 * go + tilt * 0.4;
+      set(B.legL, -0.98, 0, 0.56); set(B.legR, -0.98, 0, -0.56); set(B.shinL, 1.06, 0, -0.42); set(B.shinR, 1.06, 0, 0.42);
+      m.rotation.x = tilt;
+      m.position.set(seat.x, seat.y - Math.cos(tilt), seat.z - Math.sin(tilt));
+    } else if (this.steed) { this.rig.mesh.rotation.x = 0; this.rig.mesh.position.z = 0; }
     b[B.hips].position.y = hipY;
     set(B.hips, hipR, spinY);
     set(B.torso, lean, twist);
@@ -386,6 +432,8 @@ export class Actor {
     set(B.cape2, 0.03 + w * 0.26 + Math.sin(ph - 0.9) * sway * 1.3, 0, Math.sin(this.phase * 0.8 - 0.7) * 0.04);
     set(B.cape3, 0.02 + w * 0.2 + Math.sin(ph - 1.8) * sway * 1.7, 0, Math.sin(this.phase * 0.8 - 1.4) * 0.05);
     set(B.skirt, 0.03 * idle - 0.05 * w, 0, s * 0.03 * w);
+    // A cape lies over the horse's back, and streams out behind at a gallop.
+    if (ride) { const go = this.walk, f = Math.sin(this.phase * 1.3) * 0.08 * go; set(B.cape, 0.5 + 0.34 * go + f, 0, 0); set(B.cape2, 0.34 - 0.06 * go + f, 0, 0); set(B.cape3, -0.06 + 0.1 * go + f * 1.4, 0, 0); set(B.skirt, -0.1, 0, 0); }
     if (m === 'fiend') {
       // Wings half shut, opening as it comes on; the tail does as it likes.
       const t = sharedTime.value + this.id, k = this.act && !this.dead ? kf(this.actT, [[0, 0], [0.32, 1], [0.6, -0.5], [1, 0]]) : 0, f = this.dead ? Math.min(1, this.dying / 0.55) : 0;
@@ -423,6 +471,11 @@ export class Actor {
         const o = Math.random() * 6.28;
         p.emit({ x: this.x + Math.cos(o) * 1.25, y: 0.05, z: this.z + Math.sin(o) * 1.25, vy: 0.8 + Math.random(), life: 1, size: 0.11, color: (this.aura.material as THREE.MeshBasicMaterial).color });
       }
+      if (this.mounted && this.walk > 0.5 && Math.random() < 0.55) {
+        // Sparks from her shoes, or a shred of cloud.
+        const mare = this.steed!.id === 'duskmare', f = this.group.rotation.y, q = (Math.random() - 0.5) * 0.4, d = Math.random() < 0.5 ? 0.45 : -0.55;
+        p.emit({ x: this.x + Math.sin(f) * d + Math.cos(f) * q, y: this.lift + 0.08 + this.steed!.fly * 0.7, z: this.z + Math.cos(f) * d - Math.sin(f) * q, vy: mare ? 0.7 : 0.25, vx: (Math.random() - 0.5) * 0.8, vz: (Math.random() - 0.5) * 0.8, life: mare ? 0.45 : 0.9, size: mare ? 0.11 : 0.3, color: c.set(mare ? '#b8a4ff' : '#9fc4e0').multiplyScalar(mare ? 1 : 0.22) });
+      }
       if (this.wings?.id.startsWith('skin_') && Math.random() < 0.3) {
         p.emit({ x: this.x + (Math.random() - 0.5) * 1.8, y: 1 + Math.random() * 1.3, z: this.z + (Math.random() - 0.5) * 1.2, vy: -0.4, life: 0.9, size: 0.1, color: c.set(ASTRAL_BY_SKU[this.wings.id].color) });
       }
@@ -447,24 +500,29 @@ export class Actor {
     }
   }
 
-  private followPet(dt: number, now: number, p: Particles) {
-    const pet = this.pet!;
+  /** What hangs in the air by a shoulder: the second and third children are its wings. */
+  private hover(pet: THREE.Group, dt: number, now: number, p: Particles) {
+    const { beat, sweep, mote, side } = pet.userData as { beat: number; sweep: number; mote: string; side: number };
+    pet.visible = this.group.visible && !this.dead;
     if (!pet.parent) {
       this.group.parent?.add(pet);
       pet.position.set(this.x + 1, 2, this.z);
     }
-    const a = this.group.rotation.y + 2.3;
-    v.set(this.x + Math.sin(a) * 1.15, 1.95 + Math.sin(now * 2.6) * 0.16, this.z + Math.cos(a) * 1.15);
+    const a = this.group.rotation.y + side, front = Math.max(0, Math.sin(a) + Math.cos(a)) * 0.5;
+    // Never between the hero and whoever is watching: there it goes up instead, over the shoulder.
+    v.set(this.x + (Math.sin(a) - front) * 1.2, 1.95 + front * 0.75 + (this.mounted ? SADDLE : 0) + Math.sin(now * 2.6 + side) * 0.16, this.z + (Math.cos(a) - front) * 1.2);
     pet.position.lerp(v, Math.min(1, dt * 4));
     pet.rotation.y += Math.atan2(Math.sin(this.facing - pet.rotation.y), Math.cos(this.facing - pet.rotation.y)) * Math.min(1, dt * 6);
-    pet.children[1].rotation.y = Math.sin(now * 17) * 0.75;
-    pet.children[2].rotation.y = -Math.sin(now * 17) * 0.75;
-    if (Math.random() < dt * 14) p.emit({ x: pet.position.x, y: pet.position.y - 0.15, z: pet.position.z, vy: -0.5, life: 0.6, size: 0.13, color: c.set('#ff5a2a') });
+    pet.children[1].rotation.y = Math.sin(now * beat) * sweep;
+    pet.children[2].rotation.y = -Math.sin(now * beat) * sweep;
+    if (pet.visible && Math.random() < dt * 14) p.emit({ x: pet.position.x, y: pet.position.y - 0.15, z: pet.position.z, vy: -0.5, life: 0.6, size: 0.13, color: c.set(mote) });
   }
 
   dispose() {
     this.group.removeFromParent();
     this.pet?.removeFromParent();
+    this.sprite?.removeFromParent();
+    this.steed?.dispose();
     if (this.aura) (this.aura.material as THREE.Material).dispose();
     if (this.bubble) (this.bubble.material as THREE.Material).dispose();
     this.rig.dispose();
@@ -492,6 +550,7 @@ function makeImp() {
   r.scale.x = -1;
   group.add(body, l, r);
   group.scale.setScalar(1.15);
+  group.userData = { beat: 17, sweep: 0.75, mote: '#ff5a2a', side: 2.3 };
   return group;
 }
 function impBody() {

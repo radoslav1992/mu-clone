@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { mateOf } from '../../shared/companions';
+import { isSteed, steedGeometry } from './mates';
 import { gemMesh, relicGeometry } from './relics';
 import { rigMaterial } from './rig';
 import { detail } from './sculpt';
@@ -600,6 +602,14 @@ export function dropMesh(kind: 'gold' | 'jewel' | 'gear', color: string, id = ''
     if (off && !id.includes('ranger')) m.rotation.set(0, Math.random() * 6, Math.PI / 2 - 0.12, 'YXZ');
     if (chest) { m.scale.setScalar(0.62); m.rotation.set(0, 0.5 + Math.random() * 0.8, 0); }
     m.position.y = chest ? 0.24 : weapon || off || feather ? 0.07 : small ? 0.1 : helm ? 0.22 : 0.2;
+    // A companion waits on its feet, looking about for somebody to follow.
+    if (id.startsWith('mate_')) {
+      const kind = mateOf(id)!.id;
+      if (isSteed(kind)) { m.geometry = steedGeometry(kind); m.scale.setScalar(0.42); }
+      m.geometry.computeBoundingBox();
+      m.rotation.set(0, (isSteed(kind) ? -0.9 : 0.2) + Math.random() * 1.1, 0);
+      m.position.y = 0.03 - m.geometry.boundingBox!.min.y * m.scale.y;
+    }
     g.add(m);
   }
   return g;

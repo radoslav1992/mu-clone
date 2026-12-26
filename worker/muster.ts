@@ -57,6 +57,7 @@ export class Muster extends Contest {
   override joined(h: Hero) {
     super.joined(h);
     h.masked = true;
+    h.gather();
     // Whoever comes back after the fight has begun has left it.
     if (this.phase !== 'lobby') return this.at.home(h, 'The muster went on without you.');
     const p = this.gap();
@@ -113,7 +114,9 @@ export class Muster extends Contest {
   }
   private enlist(real: Hero[]) {
     const like = real[Math.floor(Math.random() * real.length)].level;
-    this.at.recruit(Math.max(10, Math.min(400, Math.round(like * rnd(0.94, 1.04)))), this.gap()).masked = true;
+    const b = this.at.recruit(Math.max(10, Math.min(400, Math.round(like * rnd(0.94, 1.04)))), this.gap());
+    b.masked = true;
+    b.gather();
   }
   /** A spot that nobody stands on. */
   private gap(): Vec {

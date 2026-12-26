@@ -93,9 +93,9 @@ export const POTION_HEAL = 0.4;
 
 // ---------------------------------------------------------------- items
 
-export type EquipSlot = 'helmet' | 'armor' | 'weapon' | 'wings' | 'gloves' | 'pants' | 'boots' | 'offhand' | 'pendant' | 'ring';
+export type EquipSlot = 'helmet' | 'armor' | 'weapon' | 'wings' | 'gloves' | 'pants' | 'boots' | 'offhand' | 'pendant' | 'ring' | 'companion';
 /** What each place on the body takes. A place is stored by its number, so new ones go at the end. There are two for rings. */
-export const EQUIP_SLOTS: EquipSlot[] = ['helmet', 'armor', 'weapon', 'wings', 'gloves', 'pants', 'boots', 'offhand', 'pendant', 'ring', 'ring'];
+export const EQUIP_SLOTS: EquipSlot[] = ['helmet', 'armor', 'weapon', 'wings', 'gloves', 'pants', 'boots', 'offhand', 'pendant', 'ring', 'ring', 'companion'];
 /** The five pieces that make a set. */
 export const SET_SLOTS = ['helmet', 'armor', 'gloves', 'pants', 'boots'] as const;
 export type JewelId = 'jewel_ember' | 'jewel_umbral' | 'jewel_rift' | 'jewel_vital' | 'jewel_verdant';
@@ -130,7 +130,7 @@ export interface ItemBase {
   defPct?: number;
   spdPct?: number;
   crit?: number;
-  /** Rings and pendants cannot be upgraded at the forge. */
+  /** Rings, pendants and companions cannot be upgraded at the forge. */
   plain?: boolean;
   price: number;
   color: string;
@@ -212,6 +212,11 @@ const JEWELLERY: [id: string, name: string, level: number, color: string, gives:
   ['pendant_gale', 'Gale Pendant', 45, '#b8f0c0', { spdPct: 5 }], ['pendant_blood', 'Bloodstone Pendant', 60, '#e03a4a', { hpPct: 6 }], ['pendant_star', 'Pendant of the Fallen Star', 75, '#ffe49a', { dmgPct: 7 }],
 ];
 JEWELLERY.forEach(([id, name, level, color, gives]) => add({ id, name, kind: 'gear', slot: id.startsWith('ring') ? 'ring' : 'pendant', tier: 1 + (JEWELLERY.findIndex((j) => j[0] === id) % 5), level, color, price: 1500 + level * level * 18, plain: true, size: [1, 1], ...gives }));
+/** Tokens that call a companion. What each one does is in companions.ts. */
+add({ id: 'mate_warden', name: 'Candle Warden', kind: 'gear', slot: 'companion', plain: true, tier: 1, level: 12, hpPct: 5, price: 9000, color: '#ffd890', size: [1, 2] });
+add({ id: 'mate_spite', name: 'Cinder Spite', kind: 'gear', slot: 'companion', plain: true, tier: 2, level: 18, dmgPct: 25, price: 14000, color: '#ff6a2a', size: [1, 2] });
+add({ id: 'mate_duskmare', name: 'Duskmare Reins', kind: 'gear', slot: 'companion', plain: true, tier: 3, level: 25, price: 24000, color: '#8f8ad8', size: [2, 2] });
+add({ id: 'mate_cloudrake', name: 'Cloudrake Reins', kind: 'gear', slot: 'companion', plain: true, tier: 6, level: 110, dmgPct: 15, price: 400000, color: '#9ad8ff', size: [2, 2] });
 add({ id: 'jewel_ember', name: 'Ember Jewel', kind: 'jewel', tier: 1, level: 1, price: 900, color: '#ff8a2a', size: [1, 1] });
 add({ id: 'jewel_umbral', name: 'Umbral Jewel', kind: 'jewel', tier: 2, level: 1, price: 2400, color: '#8a5cff', size: [1, 1] });
 add({ id: 'jewel_rift', name: 'Rift Jewel', kind: 'jewel', tier: 3, level: 1, price: 6000, color: '#2ee6c8', size: [1, 1] });

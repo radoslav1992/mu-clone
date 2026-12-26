@@ -65,7 +65,7 @@ Sound and music have separate switches in the menu. Browsers only allow sound af
 | The Barrowdeep | 84 to 134, opens at 80 | Far north-west gate of the Ashen Plains |
 | Thalmere | 132 to 198, opens at 125 | Far south-east gate of Rimewold |
 | Sunscar Wastes | 204 to 285, opens at 190 | Gate at the far end of Thalmere |
-| The Firmament | 290 to 376, opens at 270, and only to heroes with wings | North-east gate of the Sunscar Wastes |
+| The Firmament | 290 to 376, opens at 270, and only to heroes with wings or a Cloudrake | North-east gate of the Sunscar Wastes |
 | Crimson Spire | Matched to the party | East gate of Haven, every 10 minutes |
 | The Widow's Keep | From 15, in six brackets | Tamsin Larke in Haven, or Events in the menu, with a Mourning Veil |
 | The Grey Muster | From 15, in the same six brackets | The same, with a Grey Tabard |
@@ -75,6 +75,17 @@ The travel list carries a hero to any land that is open to them, for gold. The w
 ## The Rift Crucible
 
 A great bronze bowl stands in Haven and another in Elmhallow. Talk to its keeper to turn gear and jewels into things nobody sells: rift weapons, wings, fruit that adds stat points and the tickets to two of the events. The window shows the exact chance, and spare gear fed to the bowl raises it. The longest road runs from a rift weapon through two pairs of wings to a last pair made for each class.
+
+## Companions
+
+Perrin Oake keeps a stable east of the fountain in Haven. One companion goes with a hero at a time, in its own place on the body.
+
+- **Candle Warden**, from level 12: takes a fifth of every blow on itself.
+- **Cinder Spite**, from level 18: a quarter more damage, for a little of your health.
+- **Duskmare**, from level 25: carries you 35% faster.
+- **Cloudrake**, from level 110: carries you 45% faster and up into the Firmament. It is not for sale. The Rift Crucible makes one from three Duskmares.
+
+The picture at the top left shows how much more your companion can bear. When it has had enough it leaves for a minute and comes back by itself.
 
 ## Raids
 

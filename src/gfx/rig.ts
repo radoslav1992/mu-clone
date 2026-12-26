@@ -8,7 +8,7 @@ import { Skin, skinLayers } from './surfaces';
  * for its shadow) however much armour it wears.
  */
 
-export const enum B { hips, torso, head, armL, foreL, armR, foreR, legL, shinL, legR, shinR, main, off, cape, skirt, cape2, cape3 }
+export const enum B { hips, torso, head, armL, foreL, armR, foreR, legL, shinL, legR, shinR, main, off, cape, skirt, cape2, cape3, /** Only what has wings besides four legs goes past here. */ wingL, tipL, wingR, tipR }
 
 /** Models are drawn with their arms held a little away from the body. This brings them in to a natural width. */
 const TUCK = 0.045;
@@ -22,7 +22,7 @@ export const HUMAN: Bones = [
   [B.foreR, TUCK - 0.39, 0.86, 0.04], [B.foreL, 0.39 - TUCK, 0.86, 0.04], [B.torso, 0, 1.5, -0.17], [B.hips, 0, 1.0, 0],
   [B.cape, 0, 1.06, -0.24], [B.cape2, 0, 0.66, -0.28],
 ];
-const MIRROR: Partial<Record<number, number>> = { [B.armL]: B.armR, [B.foreL]: B.foreR, [B.legL]: B.legR, [B.shinL]: B.shinR, [B.off]: B.main };
+const MIRROR: Partial<Record<number, number>> = { [B.armL]: B.armR, [B.foreL]: B.foreR, [B.legL]: B.legR, [B.shinL]: B.shinR, [B.off]: B.main, [B.wingL]: B.wingR, [B.tipL]: B.tipR };
 
 /** The pieces a hero wears, as the shader numbers them. */
 export const enum Part { none, weapon, helmet, armor, gloves, pants, boots, offhand }

@@ -1,4 +1,5 @@
 import { ARMS, CLASSES, ITEMS, TIER_LEVEL, isSold, suits, type ClassId } from '../shared/data';
+import { STABLE } from '../shared/companions';
 import { takesOpts, writeOpts } from '../shared/options';
 import type { CasketResult } from '../shared/protocol';
 import { secureRandom } from './http';
@@ -51,6 +52,13 @@ export function rollLesson(level: number, cls: ClassId): string | null {
   const weight = (i: (typeof near)[number]) => (isSold(i) ? 1 : 3);
   let at = secureRandom() * near.reduce((n, i) => n + weight(i), 0);
   return (near.find((i) => (at -= weight(i)) < 0) ?? near[0]).id;
+}
+
+/** Creatures without a master follow whoever freed them. Now and then one of them is worth keeping. */
+export function rollMate(level: number, boss: boolean): string | null {
+  if (secureRandom() >= (boss ? 0.1 : 0.0035)) return null;
+  const near = STABLE.map((o) => o.item!).filter((id) => ITEMS[id].level <= level);
+  return near.length ? near[Math.floor(secureRandom() * near.length)] : null;
 }
 
 const HOARD: [jewel: string, weight: number, most: number][] = [['jewel_ember', 36, 4], ['jewel_umbral', 26, 3], ['jewel_rift', 15, 2], ['jewel_vital', 15, 2], ['jewel_verdant', 8, 1]];

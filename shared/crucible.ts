@@ -6,7 +6,7 @@ import { optWorth, readOpts } from './options';
  * and most of them take spare gear on top: the more it was worth, the better the chance. The client shows
  * the odds with these rules and the server rolls against them.
  */
-export type WorkId = 'weapon' | 'dusk' | 'seraph' | 'great' | 'fruit' | 'veil' | 'tabard';
+export type WorkId = 'weapon' | 'dusk' | 'seraph' | 'great' | 'steed' | 'fruit' | 'veil' | 'tabard';
 type Piece = Pick<ItemRow, 'base_id' | 'upgrade' | 'opts'>;
 
 export interface Work {
@@ -17,8 +17,8 @@ export interface Work {
   text: string;
   /** The piece it grows out of. It lives through a failure, but falls to +0. */
   core?: { ask: string; from: string; takes: (i: Piece) => boolean };
-  /** Whether it takes spare gear, and one kind of piece that has to be among it. */
-  feed?: { ask?: string; must?: (i: Piece) => boolean };
+  /** Whether it takes spare gear, and one kind of piece that has to be among it, at least `need` times. */
+  feed?: { ask?: string; must?: (i: Piece) => boolean; need?: number };
   jewels: Partial<Record<JewelId, number>>;
   /** Other things it uses up, one of each. */
   parts: string[];
@@ -60,6 +60,12 @@ export const WORKS: Work[] = [
     jewels: { jewel_umbral: 3, jewel_rift: 3 }, parts: ['feather_storm'], gold: 600000, base: 0.2, perUp: 0.04, full: 6000000, most: 0.9,
   },
   {
+    id: 'steed', name: ITEMS.mate_cloudrake.name, short: 'Cloudrake', text: 'Three Duskmares go in and one creature flies out. It carries you 45% faster, and up into the Firmament.',
+    core: { ask: 'Duskmare Reins', from: 'mate_duskmare', takes: (i) => i.base_id === 'mate_duskmare' },
+    feed: { ask: 'Two more Duskmare Reins must go in with the first.', must: (i) => i.base_id === 'mate_duskmare', need: 2 },
+    jewels: { jewel_umbral: 1, jewel_rift: 1 }, parts: [], gold: 80000, base: 0.25, perUp: 0, full: 120000, most: 0.85,
+  },
+  {
     id: 'fruit', name: 'Fruit of the rift', short: 'Fruit', text: 'One of four. Eating it adds 1 to 3 points to a stat for good.',
     jewels: { jewel_rift: 1, jewel_verdant: 1 }, parts: [], gold: 40000, base: 0.9, perUp: 0, full: 1, most: 0.9,
   },
@@ -87,9 +93,9 @@ export function workProblem(w: Work, core: Piece | undefined, fed: Piece[]): str
   if (fed.length && !w.feed) return 'This work takes no gear.';
   if (fed.length > MAX_FED) return `The crucible takes ${MAX_FED} pieces at a time.`;
   if (fed.some((i) => !canFeed(i))) return 'Only gear can be fed to the crucible.';
-  return w.feed?.must && !fed.some(w.feed.must) ? w.feed.ask! : null;
+  return w.feed?.must && fed.filter(w.feed.must).length < (w.feed.need ?? 1) ? w.feed.ask! : null;
 }
-const MADE: Partial<Record<WorkId, string>> = { dusk: 'wings_dusk', seraph: 'wings_seraph', veil: 'ticket_keep', tabard: 'ticket_muster' };
+const MADE: Partial<Record<WorkId, string>> = { dusk: 'wings_dusk', seraph: 'wings_seraph', steed: 'mate_cloudrake', veil: 'ticket_keep', tabard: 'ticket_muster' };
 /** What a work turns out, when that is known beforehand. */
 export const makes = (w: Work, cls: ClassId): string | null => (w.id === 'great' ? GREAT_WINGS[cls] : MADE[w.id] ?? null);
 /** What is used up apart from gear, as it lies in the bag. */

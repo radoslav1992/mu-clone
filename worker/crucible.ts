@@ -20,6 +20,8 @@ function yields(w: Work, cls: ClassId): { base: string; up: number; opts: string
     const own = secureRandom() < 0.6 ? CLASSES[cls].arms.map((arm) => `weapon_${arm}_rift`) : RIFT_WEAPONS;
     return { base: oneOf(own), up: Math.floor(secureRandom() * 5), opts: writeOpts({ luck, skill: secureRandom() < 0.5, add, ex: 0 }) };
   }
+  // One foal in six is better than its kind.
+  if (w.id === 'steed') return { base: makes(w, cls)!, up: 0, opts: writeOpts({ luck: false, skill: false, add: 0, ex: secureRandom() < 0.16 ? 1 << Math.floor(secureRandom() * 6) : 0 }) };
   return { base: makes(w, cls)!, up: 0, opts: writeOpts({ luck, skill: false, add, ex: w.id === 'great' && secureRandom() < 0.2 ? 1 << Math.floor(secureRandom() * 6) : 0 }) };
 }
 /** The largest thing each work can turn out, for finding room before anything is rolled. */

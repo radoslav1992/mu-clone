@@ -1,3 +1,4 @@
+import { mateOf } from '../../shared/companions';
 import { expToNext } from '../../shared/formulas';
 import { BAR, BUFF_MS, SKILLS } from '../../shared/skills';
 import { RAID_NAME, raidAt, raidPlaces } from '../../shared/raids';
@@ -47,6 +48,8 @@ export class Hud {
   private bannerTimer = 0;
 
   private buffs = h('div', { class: 'buffs' });
+  /** Who goes with the hero, how much more they can bear, and when they come back once they have had enough. */
+  private mate = h('div', { class: 'aide', role: 'img', hidden: true }, h('i'), h('span'));
 
   constructor(private game: Game, social: Social, open: (w: WinId) => void, openSkills: (place: number) => void) {
     const slot = (cls: string, id: string, label: string, key: string, fn: () => void) => {
@@ -80,7 +83,7 @@ export class Hud {
     this.map = new MiniMap(game);
     this.root = h('div', { id: 'hud', hidden: true },
       this.map.sheet,
-      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, h('div', { class: 'place' }, this.zone, this.coords), h('div', { class: 'purse' }, img('gold'), this.gold)), this.buffs, this.event, this.raid, isTouch && social.doors, social.mates, isTouch && social.chat),
+      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, h('div', { class: 'place' }, this.zone, this.coords), h('div', { class: 'purse' }, img('gold'), this.gold)), h('div', { class: 'aides' }, this.mate, this.buffs), this.event, this.raid, isTouch && social.doors, social.mates, isTouch && social.chat),
       !isTouch && social.chat,
       h('nav', { class: 'top-right', 'aria-label': 'Windows' },
         press(h('button', { class: 'nav shards', 'aria-label': 'Astral shop', title: isTouch ? null : 'Astral shop (B)' }, img('shard'), this.shards), () => open('astral')), isTouch && doors, this.map.el),
@@ -122,6 +125,19 @@ export class Hud {
     this.vitals();
   }
 
+  private setMate(pal: number) {
+    const id = store.character?.items.find((i) => i.location === 'equip' && mateOf(i.base_id))?.base_id, m = mateOf(id), el = this.mate, away = pal < 0;
+    el.hidden = !m || !pal;
+    if (!m || !pal) return;
+    if (el.dataset.id !== id) { el.dataset.id = id; el.querySelector('img')?.remove(); el.prepend(img(id!)); }
+    el.classList.toggle('away', away);
+    el.classList.toggle('low', !away && pal <= 30);
+    el.style.setProperty('--k', String(away ? 0 : pal / 100));
+    el.lastElementChild!.textContent = away ? String(-pal) : '';
+    const say = away ? `${m.name} comes back in ${-pal} seconds` : `${m.name}, ${pal}% of its strength left`;
+    if (el.getAttribute('aria-label') !== say) { el.setAttribute('aria-label', say); if (!isTouch) el.title = say; }
+  }
+
   private setBuffs() {
     this.buffs.replaceChildren(...store.buffs.map(({ id }) => h('div', { class: 'buff', role: 'img', 'data-id': id, title: isTouch ? null : `${SKILLS[id].name}: ${SKILLS[id].text}` }, img(id), h('i', { class: 'cd' }), h('span'))));
     this.tickBuffs();
@@ -147,6 +163,7 @@ export class Hud {
     this.expText.textContent = `${(k * 100).toFixed(1)}%`;
     this.level.textContent = `Level ${m.lv}`;
     this.gold.textContent = num(m.gold);
+    this.setMate(m.pal ?? 0);
     count(this.hpPot, m.hpp);
     count(this.mpPot, m.mpp);
     this.auto.classList.toggle('on', !!m.auto);

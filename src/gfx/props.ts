@@ -93,6 +93,17 @@ export const PROP_KIT: Partial<Record<PropKind, (k: Kit, c: Circle) => void>> = 
     k.add('iron', tube([[0, 2.86, 0], [0.2, 3.06, 0], [0.44, 3.08, 0], [0.55, 2.98, 0]], [0.035, 0.03, 0.028, 0.02], { seg: 5 }), '#8a7e72'); k.add('iron', tube([[0.06, 2.45, 0], [0.26, 2.66, 0], [0.4, 3.04, 0]], [0.018], { seg: 4 }), '#8a7e72');
   },
   crate(k) { crate(k, 1.05, {}); crate(k, 0.74, { x: 0.12, y: 1.05, z: -0.1, ry: 0.5 }); barrel(k, { x: 1.02, z: 0.3 }, 1.1); sack(k, 0.35, 0.95, 0.9); sack(k, -0.35, 0.9, 0.75); },
+  // Two posts and a pole worn smooth by reins, a trough under it and hay for whoever is tied there.
+  rail(k) {
+    for (const x of [-1.05, 1.05]) { k.box('wood', '#7f6a56', 0.17, 1.2, 0.17, { x, z: 1.28 }); k.box('iron', '#7a7068', 0.2, 0.06, 0.2, { x, y: 1.0, z: 1.28 }); }
+    k.add('wood', tube([[-1.3, 1.08, 1.28], [0, 1.03, 1.28], [1.3, 1.08, 1.28]], [0.06, 0.05, 0.06], { seg: 7 }), '#a88f74');
+    for (const x of [-0.62, 0.7]) k.add('iron', new THREE.TorusGeometry(0.085, 0.014, 5, 14), '#8a7e72', { x, y: 0.95, z: 1.35 });
+    k.box('wood', '#8a735e', 1.5, 0.08, 0.5, { y: 0.1, z: 1.72 }); for (const z of [1.47, 1.97]) k.box('wood', '#a08a74', 1.6, 0.34, 0.07, { y: 0.12, z }); for (const x of [-0.78, 0.78]) k.box('wood', '#947e69', 0.07, 0.4, 0.5, { x, y: 0.1, z: 1.72 });
+    k.box('cloth', '#3c5060', 1.46, 0.02, 0.42, { y: 0.36, z: 1.72 });
+    k.add('cloth', new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), '#c4a04c', { x: 1.3, z: -0.6, sx: 0.72, sy: 0.4, sz: 0.62 });
+    for (let i = 0; i < 90; i++) { const a = i * 2.4, q = Math.sqrt((i + 0.5) / 90) * 1.16, up = Math.sqrt(Math.max(0, 1 - q * q)); k.box('cloth', ['#dcb964', '#b8923e', '#ecd084'][i % 3], 0.34 + (i % 4) * 0.05, 0.014, 0.018, { x: 1.3 + Math.cos(a) * q * 0.72, y: 0.012 + up * 0.4, z: -0.6 + Math.sin(a) * q * 0.62, ry: a * 1.7, rz: (((i * 7) % 9) - 4) * 0.1, rx: (((i * 5) % 7) - 3) * 0.1 }); }
+    barrel(k, { x: -1.35, z: 0.55 }, 0.85);
+  },
   // A hay cart with one bale rolled off the back.
   cart(k) {
     const straw = '#e8c472', hay = (p: { x: number; y: number; z: number; rx?: number; ry?: number }, s = 1) => k.at({ ...p, sx: s, sy: s, sz: s }, () => { k.add('cloth', new THREE.CylinderGeometry(0.52, 0.52, 0.95, 16).rotateZ(Math.PI / 2), straw); });

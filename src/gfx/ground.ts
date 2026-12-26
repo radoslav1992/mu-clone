@@ -328,14 +328,21 @@ function adrift(count: number, path: string, size: string, most: string, paint: 
 
 /** A loose flock crossing high overhead, now and then. Flight and wingbeat are worked out on the GPU. */
 export function birds(count: number, color: string) {
-  const wing = [[0, 0, 0.16], [0, 0, -0.2], [0.46, 0, 0.02], [0.46, 0, 0.02], [0, 0, -0.2], [0.42, 0, -0.14], [0.46, 0, 0.02], [0.42, 0, -0.14], [0.98, 0, -0.12]];
-  const body = [[-0.05, 0, 0], [0.05, 0, 0], [0, 0, 0.34], [-0.05, 0, 0], [0, 0, -0.44], [0.05, 0, 0]], g = new THREE.InstancedBufferGeometry();
+  // Two long bones, a ragged trailing edge, and flight feathers that stand apart at the tip like fingers.
+  const wing: number[][] = [[0, 0, 0.15], [0, 0, -0.17], [0.4, 0, 0.14], [0.4, 0, 0.14], [0, 0, -0.17], [0.36, 0, -0.16], [0.4, 0, 0.14], [0.36, 0, -0.16], [0.66, 0, 0.06]];
+  for (let i = 0; i < 4; i++) { const x = 0.05 + i * 0.09; wing.push([x, 0, -0.12], [x + 0.045, 0, -0.27 + i * 0.012], [x + 0.09, 0, -0.12]); }
+  for (let i = 0; i < 6; i++) { const k = i / 5, x = 0.38 + k * 0.26, z = -0.1 + k * 0.14, a = 0.35 + k * 1.05, l = 0.27 + Math.sin(k * 2.4) * 0.12; wing.push([x, 0, z - 0.03], [x + Math.sin(a) * l, 0, z - Math.cos(a) * l], [x + 0.02, 0, z + 0.035]); }
+  const body: number[][] = [];
+  const ring = [[0, 0.42], [0.022, 0.33], [0.06, 0.25], [0.045, 0.16], [0.075, 0.02], [0.05, -0.2], [0.035, -0.26]];
+  for (let i = 0; i < ring.length - 1; i++) { const [a, za] = ring[i], [b, zb] = ring[i + 1]; body.push([-a, 0.01, za], [a, 0.01, za], [b, 0.01, zb], [-a, 0.01, za], [b, 0.01, zb], [-b, 0.01, zb]); }
+  for (let i = -2; i <= 2; i++) body.push([i * 0.012 - 0.02, 0, -0.24], [i * 0.06, 0, -0.5 + Math.abs(i) * 0.025], [i * 0.012 + 0.02, 0, -0.24]);
+  const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute([...wing, ...wing.map(([x, y, z]) => [-x, y, z]), ...body].flat(), 3));
   g.setAttribute('aBird', new THREE.InstancedBufferAttribute(new Float32Array(count * 3).map(() => Math.random()), 3));
   g.instanceCount = count;
   const m = new THREE.ShaderMaterial({
     uniforms: { ...world, c: { value: new THREE.Color(color) } },
-    vertexShader: `attribute vec3 aBird; uniform float uTime; uniform vec3 uHero;
+    vertexShader: `attribute vec3 aBird; uniform float uTime; uniform vec3 uHero; varying float vLit;
       void main() {
         // One crossing takes a while, and the sky is empty in between.
         float pass = floor(uTime / 26.0), t = fract(uTime / 26.0) * 26.0, turn = fract(sin(pass * 12.9898) * 43758.5453) * 6.283;
@@ -343,11 +350,12 @@ export function birds(count: number, color: string) {
         vec2 at = uHero.xz + ahead * ((t - 7.0) * 5.2 - aBird.x * 5.0) + side * ((aBird.y - 0.5) * 7.0 + sin(uTime * 0.5 + aBird.z * 6.0) * 0.8);
         // They beat their wings in bursts and glide between.
         float beat = sin(uTime * (8.5 + aBird.z * 2.5) + aBird.x * 30.0) * mix(0.18, 0.75, smoothstep(-0.2, 0.5, sin(uTime * 0.7 + aBird.z * 20.0)));
-        vec3 p = position * 0.62; p.y = abs(p.x) * beat;
+        vec3 p = position * 0.52; p.y += abs(p.x) * beat;
+        vLit = 0.75 + position.x * beat * 0.7 + max(0.0, abs(position.x) - 0.45) * 0.5 - step(position.y, 0.005) * step(abs(position.x), 0.13) * 0.2;
         vec2 w = at - side * p.x + ahead * p.z;
-        gl_Position = projectionMatrix * viewMatrix * vec4(w.x, p.y + 5.2 + aBird.y * 1.8, w.y, 1.0);
+        gl_Position = projectionMatrix * viewMatrix * vec4(w.x, p.y + 4.4 + aBird.y * 1.6, w.y, 1.0);
       }`,
-    fragmentShader: `uniform vec3 c; void main() { gl_FragColor = vec4(c, 1.0);
+    fragmentShader: `uniform vec3 c; varying float vLit; void main() { gl_FragColor = vec4(c * (0.7 + vLit * 1.3), 1.0);
 #include <colorspace_fragment>
       }`,
     side: THREE.DoubleSide,

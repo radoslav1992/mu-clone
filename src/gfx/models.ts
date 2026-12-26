@@ -4,6 +4,7 @@ import type { Appearance } from '../../shared/protocol';
 import { B, P, Part, RigBuilder, type PartOpts } from './rig';
 import { chamferBox } from './kit';
 import { BELT, FLESH, GEMS, PI, TIERS, along, belt, cape, crest, cuisses, greathelm, greaves, head, human, lathe, mantle, mid, pauldrons, robeSkin, sabatons, shell, smooth, spines, vambraces, type Look } from './parts';
+import { stablehand } from './mates';
 import { greyFighter, herald, widow } from './oathless';
 import { RIFT_LOOK, keeper, riftAxe, riftBow, riftStaff } from './riftwork';
 import { Clay, blade, detail, drape, plate, skirt, tube, type ClayOpts, type V3 } from './sculpt';
@@ -628,6 +629,7 @@ export function npcGeometry(id: string) {
     else if (id === 'oath') sister(r);
     else if (id === 'herald') herald(r);
     else if (id === 'widow') widow(r);
+    else if (id === 'stable') stablehand(r);
     else if (id === 'crucible' || id === 'fenwick') keeper(r, id === 'crucible');
     else knight(r, outfit(4, { helmet: [4, 0] }));
     cache.set(key, (g = r.build()));

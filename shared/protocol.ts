@@ -1,4 +1,5 @@
 import type { ArmsId, ClassId, ItemRow } from './data';
+import type { MateId } from './companions';
 import type { EventId, Timetable } from './events';
 import type { BuffId } from './skills';
 import type { ZoneId } from './world';
@@ -18,6 +19,8 @@ export interface Appearance {
   wingUp: number;
   aura: string | null;
   pet: boolean;
+  /** The companion at the hero's side, or under the saddle. */
+  mate?: MateId;
   /** Set when the weapon or off-hand comes from another class than the hero's own. */
   wc?: ArmsId;
   oc?: ArmsId;
@@ -93,6 +96,8 @@ export interface Me {
   /** How far a knight's combo has come: 0, 1 or 2 attacks. */
   ch: number;
   auto: 0 | 1;
+  /** What the companion can still bear, in percent. 0 without one, and below 0 the seconds until it is back. */
+  pal: number;
 }
 
 /** How the event in this room stands. */

@@ -2,7 +2,8 @@ import {
   ASCEND_BONUS_POINTS, ASCEND_LEVEL, BAG_COLS, BAG_EXTRA_ROWS, CLASSES, EQUIP_SLOTS, ITEMS, MAX_CHARACTERS, MAX_LEVEL, MAX_POTIONS, VAULT_ROWS,
   CASKETS, RIFTBLADE_LEVEL, ascendExtra, goldShop, sellPrice, usersOf, type ClassId, type EquipSlot, type ItemRow,
 } from '../shared/data';
-import { findRoom, isSound, pack, planMove, planTidy, type Loc } from '../shared/bag';
+import { STABLE, flies, mateOf } from '../shared/companions';
+import { afterMove, findRoom, isSound, pack, planMove, planTidy, type Loc } from '../shared/bag';
 import { gearFrom, type Gear, type Place } from '../shared/formulas';
 import { optWorth, readOpts } from '../shared/options';
 import { BAR, SKILLS, knows, learned, rankSkill, readBar, uses } from '../shared/skills';
@@ -47,6 +48,7 @@ export function appearance(row: Pick<CharacterRow, 'class' | 'trial' | 'wing_ski
     wingUp: gear.wings?.upgrade ?? 0,
     aura: row.aura_skin,
     pet: !!row.pet_active,
+    ...(gear.companion ? { mate: mateOf(gear.companion.base_id)!.id } : {}),
   };
 }
 
@@ -72,9 +74,10 @@ export async function loadCharacter(env: Env, user: UserRow, id: string): Promis
 export function requireTown(c: CharacterRow) {
   if (!isTown(c.zone)) throw new ApiError(409, 'Return to Haven Citadel or Elmhallow to do this.');
 }
-/** Above the clouds, wings are the only thing between a hero and the ground. */
-function keepWings(c: CharacterRow, item: Pick<ItemRow, 'base_id' | 'location'>) {
-  if (item.location === 'equip' && item.base_id.startsWith('wings_') && ZONES[zoneOf(c)].wings) throw new ApiError(409, `You would fall. Take your wings off once you have left ${ZONES[zoneOf(c)].name}.`);
+/** Above the clouds, wings or a winged mount are the only thing between a hero and the ground. The last of them stays on. */
+function keepAloft(c: CharacterRow, before: ItemRow[], after: ItemRow[]) {
+  const worn = (items: ItemRow[]) => flies(items.filter((i) => i.location === 'equip')), { name, wings } = ZONES[zoneOf(c)];
+  if (wings && worn(before) && !worn(after)) throw new ApiError(409, `You would fall. Take it off once you have left ${name}.`);
 }
 
 export async function characterView(env: Env, user: UserRow, id: string): Promise<CharacterView> {
@@ -212,7 +215,7 @@ export async function moveItem(env: Env, c: CharacterRow, body: Record<string, u
 
   const m = planMove(items, item, to, slot, { bag: bagRows(c), vault: VAULT_ROWS }, c);
   if (typeof m === 'string') throw new ApiError(409, m);
-  if (m.other?.to !== 'equip') keepWings(c, item);
+  keepAloft(c, items, afterMove(items, item, to, m));
   const at = (i: ItemRow) => assertSql(db, 'EXISTS (SELECT 1 FROM inventory_items WHERE id = ? AND location = ? AND slot = ? AND quantity = ?)', i.id, i.location, i.slot, i.quantity);
   const place = (id: string, loc: string, s: number) => db.prepare('UPDATE inventory_items SET location = ?, slot = ? WHERE id = ?').bind(loc, s, id);
   const batch = [at(item)], other = items.find((i) => i.id === (m.merge ?? m.other?.id));
@@ -277,10 +280,9 @@ export async function sellItem(env: Env, c: CharacterRow, body: Record<string, u
 
 /** Throws a piece on the ground beside the hero, where others can take it after a while. */
 export async function dropItem(env: Env, c: CharacterRow, body: Record<string, unknown>) {
-  const item = await env.DB.prepare(`SELECT id, base_id, location, upgrade, quantity, opts FROM inventory_items WHERE id = ? AND character_id = ? AND location IN ('bag', 'equip') AND quantity > 0`)
-    .bind(str(body.itemId, 'itemId'), c.id).first<ItemRow>();
+  const id = str(body.itemId, 'itemId'), items = await loadItems(env.DB, c.id), item = items.find((i) => i.id === id && i.location !== 'vault');
   if (!item) throw new ApiError(404, 'That item is no longer there.');
-  keepWings(c, item);
+  keepAloft(c, items, items.filter((i) => i !== item));
   const r = c.session_nonce ? await env.ZONE_ROOM.get(env.ZONE_ROOM.idFromName(c.zone)).discard(c.id, item) : 'away';
   if (r === 'away') throw new ApiError(409, 'You cannot drop anything right now.');
   if (r === 'changed') throw new ApiError(409, 'Your inventory just changed. Try again.');
@@ -299,7 +301,7 @@ export async function bagInsert(db: D1Database, characterId: string, rows: numbe
 
 export async function buyWithGold(env: Env, c: CharacterRow, body: Record<string, unknown>) {
   requireTown(c);
-  const offer = goldShop(c.class).find((o) => o.sku === body.sku);
+  const offer = [...goldShop(c.class), ...STABLE].find((o) => o.sku === body.sku);
   if (!offer) throw new ApiError(400, 'The shop does not sell that.');
   await syncBefore(env, c);
   const db = env.DB;

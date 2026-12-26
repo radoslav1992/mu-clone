@@ -43,7 +43,7 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 
 ## Gear
 
-- **Eleven places on the body:** helmet, armor, gloves, trousers, boots, weapon, off-hand, wings, pendant and two rings. The off-hand is a shield for knights, a tome for warlocks and a quiver for rangers.
+- **Eleven places on the body for gear** (a twelfth holds a companion, see below): helmet, armor, gloves, trousers, boots, weapon, off-hand, wings, pendant and two rings. The off-hand is a shield for knights, a tome for warlocks and a quiver for rangers.
 - **Sets:** five armour pieces of the same tier add 6% defence, 11% once all five are at least +10, and 16% at +11.
 - **Options** come with a drop and are never bought. Luck (22% of drops) adds 3% critical chance and 20% to the chance of any upgrade that can fail. A bonus (28%) adds attack, defence or recovery at levels 1 to 4. Exalted pieces (2% of drops, 5% in the Spire, 20% from bosses) have 15% better base numbers and one to three of six special properties.
 - **Exalted hits** always use the top of the attack range, a fifth more, and the critical multiplier. They show in green.
@@ -76,7 +76,7 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 - **Three lands lie beyond the first fields.** The Barrowdeep is a crypt of sixteen chambers behind the far gate of the Ashen Plains (monsters from 84 to 134). Thalmere is a drowned city behind the far gate of Rimewold (132 to 198). The Sunscar Wastes lie behind Thalmere (204 to 285). Each has six kinds of monster and a lord on Morgrath's timer: Veshkar the Unburied (145), Oruun the Deep Maw (212) and Khepraan the Sun-Eater (300).
 - **Elmhallow** is where rangers begin, and the second place with a forge, a shop and a vault. Nothing wild comes under the elm, and a hero there heals as fast as in Haven. The rest of the wood is hunting ground for levels 3 to 50, with Old Harrowroot (66) at its far end. Because town and wild share one land, the forge and the vault check only that the hero is in Elmhallow, not how close to the elm. The client closes the town windows of a hero who wanders off. Sister Averil and the Crimson Spire are in Haven only.
 - **The Wyrmgaol** is a tower of seven round floors behind the far gate of Rimewold (56 to 118), with Baldrak the Chained (132) on the last. All floors lie side by side on one map, so a stair is a gate that leads back into the same land and nothing in the protocol had to change. Nobody sees, aims, blinks or picks things up across the gaps, and adventurer bots keep to the floors players are on. Each stair asks for ten levels more than the one before: 60 for the second floor, 110 for the last.
-- **The Firmament** lies above the clouds, behind a gate in the Sunscar Wastes (290 to 376), with Vaerisyx the Storm Wyrm (392). It is open only to heroes who wear wings. Wings cannot be taken off, dropped or sold there, but one pair can take the place of another. A hero who is there without wings all the same is set down in the desert and told why.
+- **The Firmament** lies above the clouds, behind a gate in the Sunscar Wastes (290 to 376), with Vaerisyx the Storm Wyrm (392). It is open only to heroes who wear wings or ride a Cloudrake. The last thing that holds a hero up cannot be taken off, dropped or sold there, but another can take its place. A hero who is there without either all the same is set down in the desert and told why.
 - **They open by level:** 50 (the Wyrmgaol), 80, 125, 190 and 270. A Riftblade needs two thirds of that. The gates say so to anyone below it. Haven, Elmhallow, the Ashen Plains and Rimewold have no such rule.
 - **Travel** is a list, not a place. It works anywhere except in the Spire, for 200 to 15,000 gold, and Haven and Elmhallow are free. A hero who was hurt in the last five seconds cannot leave this way. The fee is taken by the database in one guarded step, so asking twice pays once.
 - **Walls in the Barrowdeep are real.** Nobody walks, sees, aims or blinks through them. Monsters and Auto-Hunt go round by the doors, which are listed with the map (`doors` in `shared/world.ts`). In the open lands ruins only block the way, not the view.
@@ -101,7 +101,7 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 ## The Rift Crucible
 
 - **Two of them**, north-west of the fountain in Haven with Ossian Quill, and by the water in Elmhallow with Isolde Fenwick. Both do the same work. The wings tab at the forge is gone.
-- **Seven works.** The rules are in `shared/crucible.ts`, so the window shows the odds the server rolls against.
+- **Eight works.** The rules are in `shared/crucible.ts`, so the window shows the odds the server rolls against.
 
 | Work | Made from | Gold | Chance before gear is fed | Highest |
 | --- | --- | --- | --- | --- |
@@ -109,6 +109,7 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 | Duskfeather Wings | A rift weapon, 1 Umbral, 1 Rift | 25,000 | 45% | 90% |
 | Astral Seraph Wings | Duskfeather Wings, 5 Ember, 5 Umbral, 2 Rift | 150,000 | 40% | 90% |
 | Great wings | Seraph Wings, 3 Umbral, 3 Rift, a Stormcrest Feather, one exalted piece for level 50 or higher | 600,000 | 20% | 90% |
+| Cloudrake | Three Duskmare Reins, 1 Umbral, 1 Rift | 80,000 | 25% (65% with the two spare mares in it) | 85% |
 | Fruit | 1 Rift, 1 Verdant | 40,000 | 90% | 90% |
 | Mourning Veil | A Torn Elegy, a Bone Clasp, 1 Rift | 6,000 | 80% | 80% |
 | Grey Tabard | A Grey Thread, a Captain's Seal, 1 Rift | 6,000 | 80% | 80% |
@@ -119,7 +120,28 @@ Assumptions and decisions made while building Vaelmoor. Setup and deployment are
 - **Rift weapons** need level 65, and what comes out is random among the three. Any of them can become wings.
 - **Fruit** adds 1, 2 or 3 points to one stat for good (50%, 35% and 15%). A hero can hold 10 points and 3 more for every ten levels. The points outlast an ascension.
 - **Where the parts fall:** the Verdant Jewel from half of all lords and 0.4% of monsters from level 60 up, a little more with each level. The Stormcrest Feather from a quarter of Scaurn's falls, 15% of lords from level 130, 0.8% of the flying hunters of the late lands, and some of the finest caskets.
-- **Left for later slices:** the flying mount comes with the companions. Upgrades past +11 are on the list for the seasons.
+- **Left for later slices:** upgrades past +11 are on the list for the seasons.
+
+## Companions
+
+- **A twelfth place on the body** holds one companion at a time. Perrin Oake sells three of them at the hitching rail in Haven, and now and then a monster drops one. The looting Imp from the astral shop is a thing of its own and can come along as well.
+
+| Companion | Level | Price | What it does | Strength |
+| --- | --- | --- | --- | --- |
+| Candle Warden | 12 | 9,000 | Takes 20% of every blow on itself, health +5% | 80% of its hero's health |
+| Cinder Spite | 18 | 14,000 | Damage +25%, but each blow costs 0.8% of its hero's health | 50% |
+| Duskmare | 25 | 24,000 | Carries its hero 35% faster | 80% |
+| Cloudrake | 110 | Made in the Rift Crucible | Carries its hero 45% faster, damage +15%, takes 10% of every blow, flies in the Firmament | 120% |
+
+- **They tire and never die.** Every blow against the hero costs a companion a tenth of it, or the part it takes. When its strength is gone it leaves for a minute and comes back with half. It recovers 3% a second when nobody strikes and 20% in a town. In the classics it is lost for good once its life runs out.
+- **Its strength is not saved.** It is whole again after leaving a land or the game. Taking the token off and on does not hurry one that is resting.
+- **The Spite never kills.** It leaves its hero at least one point of health, and drinks once for a blow, however many monsters that lands on.
+- **Riding is for everywhere but two places.** A Duskmare stays below when its hero flies up to the Firmament, and nobody has a companion in the Grey Muster, where all fighters must look alike.
+- **A tired Cloudrake does not drop anybody.** Only what is worn counts for staying up, not whether the creature is there.
+- **Fighting from the saddle** works like fighting on foot, with the same reach and the same speed of blows.
+- **No upgrades and no bonus levels.** One Cloudrake in six comes out of the crucible with an exalted option.
+- **Adventurer bots** bring companions too, about half of them.
+- **The look** is in `gfx/mates.ts`: two animals with a gait, a gallop, a rear and, for the Cloudrake, wings that work, and two spirits that hover at the shoulder.
 
 ## Events
 

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ASCEND_LEVEL, CLASSES, ITEMS, isJewel, isMelee, type ClassId } from '../shared/data';
 import { F, type AskView, type Appearance, type DropView, type EventView, type GameEvent, type Me, type Personal, type ServerMsg } from '../shared/protocol';
 import { EXALTED, pieceName, readOpts } from '../shared/options';
+import { MATES } from '../shared/companions';
 import { WYRM } from '../shared/raids';
 import { CAST_GAP, SKILLS, needsAim } from '../shared/skills';
 import { className, pointsPerLevel, trialOf } from '../shared/trials';
@@ -12,6 +13,7 @@ import { audio } from './audio';
 import { music } from './music';
 import { Actor, bossColor, setAloft } from './gfx/actor';
 import { Fx, Particles, dropMesh } from './gfx/fx';
+import { Steed, isSteed } from './gfx/mates';
 import { npcGeometry } from './gfx/models';
 import { blessed, comboBurst, doom, perform, rise, shoot, summons, type Stage } from './gfx/spells';
 import { Contacts } from './gfx/ground';
@@ -190,16 +192,29 @@ export class Game {
     this.scene.environmentIntensity = 0.55;
     const zone = ZONES[id];
     for (const n of zone.npcs) {
-      const a = new Actor({ k: 'p', id: -1, n: n.name, c: n.look === 'alder' ? 'ranger' : n.id === 'shop' || n.id === 'oath' || n.id === 'herald' || n.id === 'widow' ? 'warlock' : 'knight', l: 1, r: 0, a: BARE, x: n.x, z: n.z, h: 100, f: 0 });
+      const a = new Actor({ k: 'p', id: -1, n: n.name, c: n.look === 'alder' ? 'ranger' : n.id === 'shop' || n.id === 'oath' || n.id === 'herald' || n.id === 'widow' || n.id === 'stable' ? 'warlock' : 'knight', l: 1, r: 0, a: BARE, x: n.x, z: n.z, h: 100, f: 0 });
       a.rig.setGeometry(npcGeometry(n.look ?? n.id));
       a.facing = n.rot;
       this.scene.add(a.group);
       this.npcs.push({ npc: n, actor: a });
       this.overlay.labels.push({ x: n.x, y: 2.5, z: n.z, text: n.name, sub: n.title, color: '#ffd98a', size: 13, range: 26 });
     }
+    const rail = !night && zone.circles.find((c) => c.prop === 'rail');
+    if (rail) {
+      this.tied = new Steed('duskmare');
+      this.tied.group.position.set(rail.x, 0, rail.z);
+      this.tied.group.rotation.y = rail.rot - 0.55;
+      this.scene.add(this.tied.group);
+    }
     if (!isEvent(id) || id === 'keep') for (const p of zone.portals) this.overlay.labels.push({ x: p.x, y: p.land ? (p.level ? 4.4 : 2.2) : 6.6, z: p.z, text: p.name, color: `#${new THREE.Color(gateColor(id, p.to)).lerp(new THREE.Color('#fff'), 0.45).getHexString()}`, size: 14, range: 32 });
   }
+  /** The mare that waits outside the stable. */
+  private tied: Steed | null = null;
+  /** The last stride of the hero's mount that was heard. */
+  private stride = 0;
   private clearZone() {
+    this.tied?.dispose();
+    this.tied = null;
     this.actors.forEach((a) => a.dispose());
     this.actors.clear();
     this.drops.forEach((d) => d.mesh.removeFromParent());
@@ -227,7 +242,7 @@ export class Game {
     this.lobby.count = looks.length;
     this.lobby.actors = looks.map((l, i) => {
       const o = (i - (looks.length - 1) / 2) * 2.05;
-      const a = new Actor({ k: 'p', id: -2 - i, n: '', c: l.cls, l: 1, r: 0, a: l.look, x: LOBBY.x + o * 0.707, z: LOBBY.z - o * 0.707 - (looks.length > 1 && i !== 1 ? 0.5 : 0), h: 100, f: 0 });
+      const a = new Actor({ k: 'p', id: -2 - i, n: '', c: l.cls, l: 1, r: 0, a: { ...l.look, mate: isSteed(l.look.mate) ? undefined : l.look.mate }, x: LOBBY.x + o * 0.707, z: LOBBY.z - o * 0.707 - (looks.length > 1 && i !== 1 ? 0.5 : 0), h: 100, f: 0 });
       a.facing = Math.PI / 4;
       a.group.rotation.y = a.facing;
       this.scene.add(a.group);
@@ -880,6 +895,7 @@ export class Game {
     }
     for (const a of this.lobby.actors) a.update(dt, this.time, this.particles, false, true);
     for (const n of this.npcs) n.actor.update(dt, this.time, this.particles, false, false);
+    if (this.tied) { const at = this.tied.group.position; if ((this.tied.group.visible = Math.hypot(at.x - this.focus.x, at.z - this.focus.z) < 32)) this.tied.update(dt, false, false, 0); }
     for (const d of this.drops.values()) {
       const gem = d.mesh.getObjectByName('spin');
       if (gem) { gem.rotation.y = this.time * 2.2; gem.position.y = 0.36 + Math.sin(this.time * 3 + d.id) * 0.07; }
@@ -907,9 +923,10 @@ export class Game {
   private shadeFeet() {
     const c = this.contacts;
     c.begin();
-    for (const a of this.actors.values()) if (a.group.visible && a.dying < 1.2) c.put(a.x, a.z, 1.35 * a.scale);
+    for (const a of this.actors.values()) if (a.group.visible && a.dying < 1.2) c.put(a.x, a.z, (a.mounted ? 1.9 : 1.35) * a.scale);
     for (const n of this.npcs) if (n.actor.group.visible) c.put(n.npc.x, n.npc.z, 1.35);
     for (const a of this.lobby.actors) c.put(a.x, a.z, 1.35);
+    if (this.tied) c.put(this.tied.group.position.x, this.tied.group.position.z, 2.1);
     for (const d of this.drops.values()) c.put(d.x, d.z, 0.8);
     c.end();
   }
@@ -917,7 +934,7 @@ export class Game {
   private predict(dt: number, now: number) {
     const me = this.me;
     if (!me || !store.me) return;
-    const cls = CLASSES[me.cls!], zone = ZONES[store.zone], pace = me.flags & F.STUN ? 0 : cls.speed * (me.flags & F.SLOW ? 0.6 : 1);
+    const cls = CLASSES[me.cls!], zone = ZONES[store.zone], pace = me.flags & F.STUN ? 0 : cls.speed * (me.flags & F.SLOW ? 0.6 : 1) * (MATES[me.hero!.a.mate!]?.pace ?? 1);
     const auto = !!store.me.auto && now > this.pausedAutoUntil && !this.stick.on;
 
     if (this.queued && now > this.queued.until) this.queued = null;
@@ -961,7 +978,7 @@ export class Game {
       const moving = this.goal || Math.hypot(this.pos.x - ox, this.pos.z - oz) > 0.001;
       const ex = this.srv.x - this.pos.x, ez = this.srv.z - this.pos.z, err = Math.hypot(ex, ez);
       // While walking, the server trails by about one round trip. Only a larger gap is a real error.
-      const slack = moving ? 1.6 : 0.04;
+      const slack = moving ? 1.6 * Math.max(1, pace / cls.speed) : 0.04;
       if (err > 6) { this.pos.x = this.srv.x; this.pos.z = this.srv.z; }
       else if (err > slack) {
         const k = Math.min(1, dt * (moving ? 2.5 : 5)) * ((err - slack) / err);
@@ -971,6 +988,9 @@ export class Game {
     }
     me.x = this.pos.x;
     me.z = this.pos.z;
+    const stride = me.strides;
+    if (stride && stride !== this.stride) audio.hoofs(!!zone.wings, me.claws);
+    this.stride = stride;
 
     if (this.errand && this.inReach(this.errand)) this.interact(this.errand);
     const close = this.near(this.pos.x, this.pos.z, 1) ?? this.reachable();
@@ -1091,7 +1111,7 @@ const ZONE_TEXT: Record<ZoneId, string> = {
   barrow: 'Kings were walled in here, and not all of them were dead.',
   deep: 'The city sank in one night. Its people are still inside.',
   sands: 'The sun has not set here since someone ate it.',
-  sky: 'There is no floor here but the one your wings give you.',
+  sky: 'There is no floor here. Your wings hold you up, or a Cloudrake does.',
   spire: 'Survive seven waves.',
   keep: 'Lady Corisande wants her house back, and what is locked in it.',
   muster: 'Fourteen in the same grey tabard, and no friends among them.',

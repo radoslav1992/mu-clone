@@ -9,7 +9,7 @@ import { Skin } from './surfaces';
 
 const lay = (over: Partial<Record<B, Bones[number]>>): Bones => HUMAN.map((b, i) => over[i as B] ?? b);
 const own = (over: Partial<Record<B, Bones[number]>>): Bones => HUMAN.map((_, i) => over[i as B] ?? [i ? 0 : -1, 0, 0, 0]);
-const tone = (c: string, k: number) => `#${new THREE.Color(c).multiplyScalar(k).getHexString()}`;
+export const tone = (c: string, k: number) => `#${new THREE.Color(c).multiplyScalar(k).getHexString()}`;
 
 /** One leaf or one flight feather, growing along +y and drawn on both sides. */
 export function leaf(len: number, w: number, bend = 0.12, blunt = false, n = 4) {
@@ -27,18 +27,18 @@ export function leaf(len: number, w: number, bend = 0.12, blunt = false, n = 4) 
 }
 const Y = new THREE.Vector3(), Z = new THREE.Vector3(), X = new THREE.Vector3(), M = new THREE.Matrix4();
 /** Turns something that grows along +y so that it grows along `dir` with its face toward `up`. */
-const aim = (g: THREE.BufferGeometry, at: V3, dir: V3, up: V3) => {
+export const aim = (g: THREE.BufferGeometry, at: V3, dir: V3, up: V3) => {
   Y.set(...dir).normalize(); Z.set(...up).addScaledVector(Y, -Y.dot(Z.set(...up))).normalize(); X.crossVectors(Y, Z);
   return g.applyMatrix4(M.makeBasis(X, Y, Z).setPosition(...at));
 };
 
 /** Moves smoothly from the upper bone of a wing to the outer one. */
-const wingSkin = (wrist: number): Weights => (x) => { const k = smooth(Math.abs(x), wrist - 0.16, wrist + 0.2); return [[B.armL, 1 - k], [B.foreL, k]]; };
+const wingSkin = (wrist: number, [inner, outer]: [B, B] = [B.armL, B.foreL]): Weights => (x) => { const k = smooth(Math.abs(x), wrist - 0.16, wrist + 0.2); return [[inner, 1 - k], [outer, k]]; };
 
-interface Plumage { root: V3; wrist: V3; tip: V3; len: number; /** Flight feathers, their tips, and the two rows of coverts above them. */ c: [string, string, string, string]; glow?: number; wide?: number }
+interface Plumage { root: V3; wrist: V3; tip: V3; len: number; /** Flight feathers, their tips, and the two rows of coverts above them. */ c: [string, string, string, string]; glow?: number; wide?: number; /** The two bones of the left wing, where they are not the arms. */ bones?: [B, B] }
 /** A spread wing: flight feathers fanned from the wrist, with two rows of coverts lying over their roots. */
-function plumes(r: RigBuilder, o: Plumage) {
-  const arm = new THREE.CatmullRomCurve3([o.root, [mid(o.root[0], o.wrist[0], 0.5), mid(o.root[1], o.wrist[1], 0.4), o.wrist[2] - 0.05] as V3, o.wrist, [mid(o.wrist[0], o.tip[0], 0.55), mid(o.wrist[1], o.tip[1], 0.45), o.wrist[2] - 0.02] as V3, o.tip].map((p) => new THREE.Vector3(...(p as V3)))), skin = wingSkin(o.wrist[0]), wide = o.wide ?? 0.15;
+export function plumes(r: RigBuilder, o: Plumage) {
+  const arm = new THREE.CatmullRomCurve3([o.root, [mid(o.root[0], o.wrist[0], 0.5), mid(o.root[1], o.wrist[1], 0.4), o.wrist[2] - 0.05] as V3, o.wrist, [mid(o.wrist[0], o.tip[0], 0.55), mid(o.wrist[1], o.tip[1], 0.45), o.wrist[2] - 0.02] as V3, o.tip].map((p) => new THREE.Vector3(...(p as V3)))), skin = wingSkin(o.wrist[0], o.bones), wide = o.wide ?? 0.15;
   r.pair(tube(arm.getPoints(8), [0.07, 0.06, 0.05, 0.02], { seg: 7, steps: 12 }), B.armL, { c: o.c[3], layer: Skin.hair, skin });
   for (const [n, k, y, c] of [[19, 1, 0, o.c[0]], [16, 0.56, 0.022, o.c[2]], [13, 0.31, 0.044, o.c[3]]] as const) for (let i = 0; i < n; i++) {
     const t = i / (n - 1), p = arm.getPoint(t), out = Math.max(0, (t - 0.45) / 0.55), a = 0.04 + t * 0.34 + out ** 1.25 * 1.02, dir: V3 = [Math.sin(a), -0.07, -Math.cos(a)];

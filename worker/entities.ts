@@ -1,3 +1,4 @@
+import { mateItem, mateOf, type Mate, type MateId } from '../shared/companions';
 import { GREAT_WINGS } from '../shared/crucible';
 import {
   ARMS, CLASSES, ITEMS, TIER_LEVEL, type ClassId, type ItemRow, type MobDef, type Stats,
@@ -111,6 +112,14 @@ export class Hero extends Body {
   /** Paying for a ride, so nothing else may take the hero away. */
   leaving = false;
   beast: Beast | null = null;
+  /** The companion that is with the hero now, how much it can still bear from 0 to 1, and when it is back once it has had enough. */
+  mate: Mate | null = null;
+  mateHeart = 1;
+  mateBack = 0;
+  /** In a place without ground, where a Duskmare will not go. */
+  sky = false;
+  /** When the companion may next ask for its toll. */
+  tollAt = 0;
   nextAttack = 0;
   potReady = 0;
   lastHurt = 0;
@@ -172,7 +181,7 @@ export class Hero extends Body {
     this.bar = readBar(row.bar, row.class);
     this.gear = gearFrom(equips);
     this.look = appearance(row, this.gear);
-    this.recalc();
+    this.gather();
     if (fresh) {
       this.hp = row.hp <= 0 ? this.d.maxHp : row.hp;
       this.mp = row.mp;
@@ -181,8 +190,21 @@ export class Hero extends Body {
     this.mp = Math.min(this.mp, this.d.maxMp);
   }
 
+  /** Sees who goes with the hero now, and what that makes of them. */
+  gather() {
+    const m = mateOf(this.gear.companion?.base_id);
+    this.mate = m && !this.masked && !this.mateBack && !(this.sky && m.pace && !m.flies) ? m : null;
+    const { mate: _, ...look } = this.look;
+    this.look = this.mate ? { ...look, mate: this.mate.id } : look;
+    this.recalc();
+  }
+  /** What the companion is good for, as the hero's own screen shows it. See `Me`. */
+  private pal(now: number) {
+    if (this.mate) return Math.max(1, Math.round(this.mateHeart * 100));
+    return this.mateBack && !this.masked && this.gear.companion ? -Math.max(1, Math.ceil((this.mateBack - now) / 1000)) : 0;
+  }
   recalc() {
-    const d = (this.d = derive(this.cls, this.level, this.stats, this.gear)), k = (id: BuffId) => this.buffs.get(id)?.k ?? 0;
+    const d = (this.d = derive(this.cls, this.level, this.stats, this.mate ? this.gear : { ...this.gear, companion: null })), k = (id: BuffId) => this.buffs.get(id)?.k ?? 0;
     d.maxHp = Math.round(d.maxHp * (1 + k('vigor') / 100));
     d.def = Math.round(d.def * (1 + k('ward') / 100));
     d.dmgPct += k('might');
@@ -244,7 +266,7 @@ export class Hero extends Body {
       lv: this.level, exp: Math.floor(this.exp), gold: this.gold, pts: this.pts, hpp: this.hpPot, mpp: this.mpPot,
       cd: Object.fromEntries(Object.entries(this.cd).filter(([, t]) => t > now).map(([id, t]) => [id, t - now])),
       bf: [...this.buffs].filter(([, b]) => b.until > now).map(([id, b]) => [id, b.until - now]),
-      ch: this.chain.length && now - this.chainAt < COMBO.window ? this.chain.length : 0, auto: this.auto ? 1 : 0,
+      ch: this.chain.length && now - this.chainAt < COMBO.window ? this.chain.length : 0, auto: this.auto ? 1 : 0, pal: this.pal(now),
     };
   }
   /** Marks the current state as known to the client, after a full `me` went out in a welcome. */
@@ -376,13 +398,20 @@ export function makeBot(id: number, taken: Set<string>, level: number): Hero {
     gloves: level > 4 ? wear(`gloves_${tier}`) : null, helmet: level > 6 && !c.bare ? wear(`helmet_${tier}`) : null,
     offhand: level > 10 && Math.random() < 0.7 ? wear(`offhand_${arms}_${tier}`) : null,
     wings: level > 32 ? { base_id: level >= 200 ? GREAT_WINGS[h.cls] : level > 60 ? 'wings_seraph' : 'wings_dusk', upgrade: 0, opts: '' } : null,
+    companion: calls(level),
   };
   h.bar = botBar(h.cls, level);
   h.look = appearance({ class: h.cls, trial: 0, wing_skin: null, aura_skin: null, pet_active: 0 }, h.gear);
-  h.recalc();
+  h.gather();
   h.hp = h.d.maxHp;
   h.mp = h.d.maxMp;
   return h;
+}
+
+/** Half of them have somebody with them. */
+function calls(level: number) {
+  const r = Math.random(), id: MateId | null = r < 0.22 ? (level >= 110 ? 'cloudrake' : 'duskmare') : r < 0.36 ? 'warden' : r < 0.5 ? 'spite' : null;
+  return id && level >= ITEMS[mateItem(id)].level ? { base_id: mateItem(id), upgrade: 0, opts: '' } : null;
 }
 
 /** What an adventurer of this level has on the bar: two attacks and two ways to help. No called beasts, which would take kills from players. */

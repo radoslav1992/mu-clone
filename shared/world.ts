@@ -8,7 +8,9 @@ export type PropKind = 'tree' | 'pine' | 'rock' | 'column' | 'grave' | 'brazier'
   | 'wall' | 'pier' | 'tomb' | 'ruin' | 'idol' | 'coral' | 'kelp' | 'shell' | 'vent' | 'dune' | 'cactus' | 'palm' | 'rib' | 'obelisk' | 'temple'
   | 'elder' | 'stump' | 'toadstool' | 'menhir' | 'cage' | 'post' | 'stair' | 'skyrock'
   /** Open air on either side of a bridge, a wall with a gate in it, and the gate. */
-  | 'chasm' | 'rampart' | 'portcullis';
+  | 'chasm' | 'rampart' | 'portcullis'
+  /** Somewhere to tie a horse. */
+  | 'rail';
 
 export interface Circle { x: number; z: number; r: number; prop: PropKind; rot: number; s: number }
 export interface Box { x: number; z: number; hw: number; hd: number; prop: PropKind; rot: number; h: number }
@@ -19,7 +21,7 @@ export interface Portal {
   /** What a hero must have reached to climb it. */
   level?: number;
 }
-export interface Npc { id: 'forge' | 'shop' | 'vault' | 'oath' | 'crucible' | 'herald' | 'widow'; name: string; title: string; x: number; z: number; rot: number; /** Which figure to draw, when it is not the one in Haven. */ look?: string }
+export interface Npc { id: 'forge' | 'shop' | 'vault' | 'oath' | 'crucible' | 'herald' | 'stable' | 'widow'; name: string; title: string; x: number; z: number; rot: number; /** Which figure to draw, when it is not the one in Haven. */ look?: string }
 /** A lord that walks the far end of a zone, comes back a few minutes after it falls, and never strays outside `roam`. */
 export interface Lord { mob: string; at: [number, number][]; roam: { x: [min: number, max: number]; z: [min: number, max: number] }; wakes: string; falls: string }
 /** A doorway between two chambers. `wide` is the axis it opens along. */
@@ -54,7 +56,7 @@ export interface Zone {
   rooms?: { of: (x: number, z: number) => number; doors: Door[] };
   /** Round floors hanging apart from each other over a drop. Nobody steps off the one they stand on. */
   floors?: { x: number; z: number; r: number }[];
-  /** There is no ground here. Only heroes who wear wings get in, and they keep them on. */
+  /** There is no ground here. Only heroes who wear wings or ride a Cloudrake get in, and they keep it that way. */
   wings?: boolean;
 }
 
@@ -87,6 +89,7 @@ function buildHaven(): Zone {
       ...([[-8, -8], [8, -8], [-8, 8], [8, 8], [-22, 2], [2, -22], [22, -4], [-4, 22]] as const).map(([x, z]) => circle('brazier', x, z, 0.7)),
       circle('well', 20, 20, 1.7),
       ...([[-16, -7.5], [14.5, -11.5], [3.6, -11], [18, 6.6], [10.4, -0.9], [9, 14.5], [-11, 3.9], [-1.8, -17.2], [24.4, 1.8]] as const).map(([x, z], i) => circle('lamp', x, z, 0.3, i * 2.1)),
+      circle('rail', 18.6, -3.2, 1.7, Math.PI / 4),
       circle('crate', 21, -14, 1.1, 0.4), circle('crate', -13, 20.5, 1.1, 1.1), circle('cart', 12.5, 17.5, 1.35, 0.6), circle('cart', -22.5, 3.6, 1.35, 1.9), circle('cart', 22, -7, 1.35, 2.7),
       ...([[-15.5, -23.5, 1.15], [-3.5, -26.5, 0.9], [9.5, -27.5, 1], [19.5, -27, 1.1], [28, -17, 1.05], [16, -7.5, 0.9], [28, -2.5, 0.85], [26, 14, 1.1], [27.5, 26, 1.2], [14, 27, 1.05], [5, 27.5, 0.95], [-11.5, 27, 1.15], [-19.5, 23, 0.9], [-9.5, 14.5, 0.8], [-25, 8.5, 0.8], [-29, -14, 0.95]] as const).map(([x, z, s], i) => circle('oak', x, z, 0.5 * s, i * 2.4, s)),
       ...([[-5.5, -24.6], [8.2, -24.4], [18.3, -15.8], [23.4, -10], [12.2, -9.6], [24, 10.5], [17.2, 23], [10.6, 23.6], [-8, 25.4], [-15.6, 18.6], [-12.2, 6.2], [-24.8, -2.4], [-15, -20.2], [-6.2, 16.8]] as const).map(([x, z], i) => circle('bush', x, z, 0.55, i * 1.9, 0.85 + (i % 3) * 0.15)),
@@ -112,6 +115,7 @@ function buildHaven(): Zone {
       { id: 'vault', name: 'Keeper Oswin', title: 'Vault', x: -15.4, z: 12, rot: 1.57 },
       { id: 'oath', name: 'Sister Averil', title: 'Keeper of Oaths', x: 17.2, z: 15.3, rot: 0.35 },
       { id: 'herald', name: 'Tamsin Larke', title: 'Herald', x: 8.6, z: 4.4, rot: 0.75 },
+      { id: 'stable', name: 'Perrin Oake', title: 'Stablehand', x: 16.1, z: -1.5, rot: 0.75 },
     ],
     camps: [],
     paths: [[[2, -30], [0, 0], [6, 14]], [[30, 6], [0, 0], [-16, 11]], [[-13, -10], [0, 0], [14, -15]], [[-30, -7], [-14, -4], [0, 0]], [[6, 14], [4.6, 19], [-2, 30]]],

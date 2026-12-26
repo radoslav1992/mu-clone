@@ -292,6 +292,16 @@ class Audio {
     this.tone('triangle', 130, 74, 0.02, 0.2, 0.004, 0.2);
     [784, 988, 1175, 1568, 1976].forEach((f, i) => this.tone('sine', f, f * 1.003, 0.14 + i * 0.07, 0.09, 0.008, 0.8));
   }
+  /** One stride at a gallop: three hooves close together, and a gap. In the air it is one beat of the wings. */
+  hoofs(aloft: boolean, claws: boolean) {
+    if (!this.ready('hoofs', 180)) return;
+    if (aloft) return this.hiss('bandpass', 260, 700, 0.8, 0, 0.055, 0.12, 0.22);
+    [0, 0.085, 0.16].forEach((at, i) => {
+      const f = (claws ? 95 : 130) * (1 + (Math.random() - 0.5) * 0.16);
+      this.tone('sine', f, f * 0.55, at, 0.075 + i * 0.02, 0.003, 0.06);
+      this.hiss('bandpass', claws ? 700 : 1500, claws ? 400 : 900, 1.6, at, 0.03 + i * 0.008, 0.002, 0.035);
+    });
+  }
   horn() {
     if (!this.ready('horn', 800)) return;
     [98, 147, 196].forEach((f) => { this.tone('sawtooth', f, f * 1.005, 0, 0.13, 0.12, 1.3); });

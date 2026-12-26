@@ -61,6 +61,11 @@
   /* ------------------------------------------------------------ hud */
   #hud { @apply fixed inset-0; text-shadow: 0 1px 2px #000; }
   .top-left { @apply absolute flex flex-col items-start gap-1.5; left: calc(12px + var(--sl)); top: calc(10px + var(--st)); }
+  .aides { @apply flex gap-1.5; &:not(:has(> .aide:not([hidden]), .buff)) { display: none; } }
+  .aide { @apply relative; width: 38px; height: 38px; margin-bottom: 5px; background: radial-gradient(circle at 50% 40%, #3a3640, #17141a); box-shadow: 0 0 0 1px #6b6055, 0 2px 5px rgb(0 0 0 / .8);
+    img { @apply h-full w-full; } i { @apply absolute; inset: auto 0 -6px; height: 4px; background: linear-gradient(90deg, var(--c, #7fb08a) calc(var(--k) * 100%), #1a161c 0); box-shadow: 0 0 0 1px #0a080b; }
+    span { @apply absolute inset-0 grid place-items-center tabular-nums; font-size: 14px; font-weight: bold; text-shadow: 0 0 3px #000, 0 0 5px #000; }
+    &.low { --c: #d0513c; } &.away img { filter: grayscale(1) brightness(.45); } }
   .buffs { @apply flex gap-1.5; &:empty { display: none; } }
   .buff { @apply relative overflow-hidden; width: 32px; height: 32px; box-shadow: 0 0 0 1px #6b6055, 0 2px 5px rgb(0 0 0 / .8); img { @apply h-full w-full; } .cd { @apply absolute inset-0; background: conic-gradient(rgb(6 4 8 / .72) calc(var(--cd, 0) * 1turn), transparent 0); } span { @apply absolute bottom-0 right-0.5 tabular-nums; font-size: 11px; font-weight: bold; text-shadow: 0 0 3px #000, 0 1px 1px #000; } }
   .plate { b { @apply font-display font-normal; font-size: 21px; line-height: 1.1; color: #f3e4be; text-shadow: 0 1px 0 #000, 0 2px 8px #000; } }
@@ -285,13 +290,13 @@
   .doll {
     /* Laid out as on the body, facing the player: weapon hand left, off-hand right, jewellery between. */
     @apply grid shrink-0 items-center justify-center; gap: 14px 9px; padding: 13px 0 14px;
-    grid-template: "pet . helmet . wings" 70px "weapon pendant armor aura offhand" 98px "gloves ring1 pants ring2 boots" 70px / 72px 40px 82px 40px 72px;
+    grid-template: "companion pet helmet . wings" 70px "weapon pendant armor aura offhand" 98px "gloves ring1 pants ring2 boots" 70px / 72px 40px 82px 40px 72px;
     background: radial-gradient(ellipse 34% 62% at 50% 46%, rgb(255 214 150 / .13), transparent), rgb(0 0 0 / .3); box-shadow: inset 0 0 22px rgb(0 0 0 / .7);
     .at { aspect-ratio: auto; box-shadow: inset 0 0 10px #000; img { object-fit: contain; } &::after { content: ""; @apply pointer-events-none absolute; inset: -6px; background: var(--rim) center / 100% 100%; } &.on { box-shadow: 0 0 0 2px var(--color-candle); } &.over { box-shadow: 0 0 0 3px #8fd694; } &.bar { box-shadow: 0 0 0 3px #ff6a55; } b { left: 6px; top: 5px; font-size: 12px; } }
-    .pet { grid-area: pet; } .helmet { grid-area: helmet; } .wings { grid-area: wings; } .weapon { grid-area: weapon; } .armor { grid-area: armor; } .aura { grid-area: aura; }
+    .pet { grid-area: pet; } .companion { grid-area: companion; } .helmet { grid-area: helmet; } .wings { grid-area: wings; } .weapon { grid-area: weapon; } .armor { grid-area: armor; } .aura { grid-area: aura; }
     .offhand { grid-area: offhand; } .pendant { grid-area: pendant; } .gloves { grid-area: gloves; } .ring1 { grid-area: ring1; } .pants { grid-area: pants; } .ring2 { grid-area: ring2; } .boots { grid-area: boots; }
-    .at { height: 100%; } .pendant, .ring1, .ring2, .aura { height: 40px; &::after { inset: -4px; } small { font-size: 11px; } }
-    .pet, .aura { @apply cursor-pointer; &:hover { filter: brightness(1.3); } } .pet { height: 56px; width: 56px; justify-self: center; }
+    .at { height: 100%; } .pendant, .ring1, .ring2, .aura, .pet { height: 40px; &::after { inset: -4px; } small { font-size: 11px; } }
+    .pet, .aura { @apply cursor-pointer; &:hover { filter: brightness(1.3); } }
   }
   .tip {
     @apply pointer-events-none fixed z-50 flex flex-col items-center gap-0.5 px-4 py-2.5 text-center; min-width: 170px; max-width: 290px; background: rgb(6 5 9 / .9); box-shadow: inset 0 0 0 1px rgb(214 184 130 / .4), 0 6px 20px rgb(0 0 0 / .7);
@@ -315,8 +320,8 @@
   .verdict { @apply p-2 text-center; font-size: 15px; background: rgb(0 0 0 / .4); max-width: none !important; }
   .craft { @apply flex flex-wrap items-start gap-3 p-3; background: rgb(0 0 0 / .26); .cost { @apply w-full; } .btn { @apply w-full; } }
   /* The crucible: seven works to choose from, and a ring of iron with everything that goes in laid out around the odds. */
-  .works { @apply grid shrink-0; gap: 3px; grid-template-columns: repeat(7, 1fr); button { @apply flex flex-col items-center gap-1 px-0.5 pt-1 pb-1.5 text-center; font-size: 12px; line-height: 1.15; color: #a2968a; background: #0f0d12; box-shadow: inset 0 0 0 1px #453f42;
-    img { width: min(42px, 100%); aspect-ratio: 1; filter: saturate(.55) brightness(.8); } &:hover img { filter: none; } &[aria-selected=true] { color: #dffaf4; background: radial-gradient(ellipse at 50% 100%, rgb(46 230 200 / .34), #10151a 72%); box-shadow: inset 0 0 0 1px #3f9c8c; img { filter: none; } } } }
+  .works { @apply grid shrink-0; gap: 3px; grid-template-columns: repeat(4, auto); button { @apply flex items-center gap-1 px-1 py-0.5 text-left; min-height: 40px; font-size: 12px; line-height: 1.15; color: #a2968a; background: #0f0d12; box-shadow: inset 0 0 0 1px #453f42;
+    img { width: 26px; flex: none; aspect-ratio: 1; filter: saturate(.55) brightness(.8); } &:hover img { filter: none; } &[aria-selected=true] { color: #dffaf4; background: radial-gradient(ellipse at 50% 100%, rgb(46 230 200 / .34), #10151a 72%); box-shadow: inset 0 0 0 1px #3f9c8c; img { filter: none; } } } }
   .makes { @apply flex shrink-0 items-start gap-1.5; .info { @apply ml-1.5; } p { font-size: 13px; line-height: 1.35; } .pic { width: 46px; height: 46px; } .pic:nth-child(n+2) { @apply max-[430px]:hidden; } }
   .kettle {
     --d: min(268px, 68vw); --r: calc(var(--d) * .305); --s: calc(var(--d) * .152);
@@ -337,7 +342,7 @@
   }
   .win.crucible .say, .win.crucible .verdict { @apply shrink-0 text-center; max-width: none !important; }
   /* On a phone held sideways the ring stands beside what goes into it. */
-  @media (max-height: 480px) { .win.crucible .body { @apply grid items-start gap-x-4; grid-template-columns: auto 1fr; grid-auto-rows: max-content; } .kettle { @apply sticky top-0; --d: 186px; grid-column: 1; grid-row: 3 / span 6; } .works, .makes { grid-column: 1 / -1; } .win.crucible .body > :not(.works, .makes, .kettle) { grid-column: 2; } .win.crucible .grid { grid-template-columns: repeat(6, 1fr); } .works img { width: 34px; } }
+  @media (max-height: 480px) { .win.crucible .body { @apply grid items-start gap-x-4; grid-template-columns: auto 1fr; grid-auto-rows: max-content; } .kettle { @apply sticky top-0; --d: 186px; grid-column: 1; grid-row: 3 / span 6; } .works, .makes { grid-column: 1 / -1; } .win.crucible .body > :not(.works, .makes, .kettle) { grid-column: 2; } .win.crucible .grid { grid-template-columns: repeat(6, 1fr); } .works { grid-template-columns: repeat(8, 1fr); } .works button { @apply flex-col justify-center text-center; } .works img { width: 34px; } }
   /* What Sister Averil says, what a trial asks for, and the road so far. */
   .win.oath blockquote { @apply m-0 px-4 py-3; border-left: 3px solid var(--color-verdigris); background: rgb(79 138 123 / .13); font-size: 15px; line-height: 1.5; color: #e8dfc8; }
   .win.oath .cost { @apply gap-1.5; li { @apply px-2 py-1.5; background: rgb(0 0 0 / .26); } img { width: 32px; } small { max-width: 52%; text-align: right; line-height: 1.3; } .bad small { color: #d98a78; } }
@@ -403,12 +408,12 @@
   /* Short screens: the hint gives up its place, since the same words come up under the mouse. */
   @media (max-height: 860px) {
     .win.bag .detail.empty { display: none; }
-    .doll { grid-template: "pet . helmet . wings" 50px "weapon pendant armor aura offhand" 72px "gloves ring1 pants ring2 boots" 50px / 62px 38px 70px 38px 62px; gap: 10px 9px; padding: 8px 0 9px; .pendant, .ring1, .ring2, .aura { height: 38px; } .pet { height: 44px; width: 44px; } }
+    .doll { grid-template: "companion pet helmet . wings" 50px "weapon pendant armor aura offhand" 72px "gloves ring1 pants ring2 boots" 50px / 62px 38px 70px 38px 62px; gap: 10px 9px; padding: 8px 0 9px; .pendant, .ring1, .ring2, .aura, .pet { height: 38px; } }
   }
   /* On an upright phone the vault and the bag scroll on their own, one above the other. */
   @media (max-width: 640px) { .halves { @apply flex-1 flex-col gap-2; } .pane { flex: 1 1 0; } .win.vault .detail { bottom: 0; } }
   @media (max-height: 740px) and (max-width: 640px), (max-height: 480px) {
-    .doll { grid-template: "pet . helmet . wings" 43px "weapon pendant armor aura offhand" 60px "gloves ring1 pants ring2 boots" 43px / 52px 32px 58px 32px 52px; gap: 8px; padding: 8px 0; .pendant, .ring1, .ring2, .aura { height: 32px; } .pet { height: 38px; width: 38px; small { font-size: 9px; } } .at::after { inset: -4px !important; } b { font-size: 11px !important; left: 4px !important; top: 2px !important; } }
+    .doll { grid-template: "companion pet helmet . wings" 43px "weapon pendant armor aura offhand" 60px "gloves ring1 pants ring2 boots" 43px / 52px 32px 58px 32px 52px; gap: 8px; padding: 8px 0; .pendant, .ring1, .ring2, .aura, .pet { height: 32px; } .at::after { inset: -4px !important; } b { font-size: 11px !important; left: 4px !important; top: 2px !important; } }
     .detail { min-height: 58px; }
   }
   @media (max-height: 740px) and (max-width: 640px) { .win.bag > .body { gap: 8px; padding-bottom: 8px; } }

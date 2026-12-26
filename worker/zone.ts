@@ -3,6 +3,7 @@ import {
   CLASSES, ITEMS, MAX_LEVEL, MOBS, POTION_COOLDOWN, POTION_HEAL, RIVAL, VIP_EXP, VIP_JEWEL, casketOf, isJewel, isMelee, type ItemRow,
 } from '../shared/data';
 import { sizeOf } from '../shared/bag';
+import { MATE_BACK, MATE_BRUNT, MATE_MEND, MATE_REST_MS, flies } from '../shared/companions';
 import { EVENTS, TICKET_PARTS, eventWindow, isEvent, roomFor, zoneIn, type EventId } from '../shared/events';
 import { expFactor, expToNext, mitigate } from '../shared/formulas';
 import { WYRM } from '../shared/raids';
@@ -26,7 +27,7 @@ import type { Party } from './party';
 import { Raids, type Field } from './raids';
 import { Social } from './social';
 import { Spire } from './spire';
-import { rollGear, rollLesson } from './spoils';
+import { rollGear, rollLesson, rollMate } from './spoils';
 
 const TICK_MS = 100;
 const FLUSH_MS = 10_000;
@@ -229,6 +230,7 @@ export class ZoneRoom extends DurableObject<Env> {
       h.charId = c.id;
       h.userId = c.user_id;
       h.nonce = nonce;
+      h.sky = !!this.zone.wings;
       h.apply(c, equips.results as unknown as ItemRow[], c.vip_until, true);
       const at = c.zone === this.name ? c : this.zone.spawn;
       h.x = at.x + (at === c ? 0 : rnd(-1.5, 1.5));
@@ -493,7 +495,7 @@ export class ZoneRoom extends DurableObject<Env> {
   private mayEnter(h: Hero, to: ZoneId) {
     const need = entryLevel(to, h.cls);
     if (h.level < need) h.say(`${ZONES[to].name} opens to heroes from level ${need} on.`);
-    else if (ZONES[to].wings && !h.gear.wings) h.say(`There is no ground in ${ZONES[to].name}. Come back wearing wings.`);
+    else if (ZONES[to].wings && !flies(Object.values(h.gear))) h.say(`There is no ground in ${ZONES[to].name}. Come back wearing wings, or on a Cloudrake.`);
     else return true;
     return false;
   }
@@ -629,6 +631,8 @@ export class ZoneRoom extends DurableObject<Env> {
     if (!this.foe(h, m.id) || !this.heroes.has(h.id)) return;
     const now = Date.now();
     const exalted = Math.random() < h.d.exalted, crit = !exalted && Math.random() < h.d.crit;
+    // The Spite drinks once for a blow, however many it lands on, and always leaves its hero standing.
+    if (h.mate?.toll && now >= h.tollAt) { h.tollAt = now + 400; h.hp = Math.max(Math.min(h.hp, 1), h.hp - h.d.maxHp * h.mate.toll); }
     let raw = (exalted ? h.d.atkMax * 1.2 : rnd(h.d.atkMin, h.d.atkMax)) * mult * (1 + h.d.dmgPct / 100);
     if (h.has('rage', now)) raw *= SKILLS.rage.mult;
     if (crit || exalted) raw *= 1.7;
@@ -644,6 +648,7 @@ export class ZoneRoom extends DurableObject<Env> {
     const blocked = Math.random() < v.d.block;
     if (blocked) dmg /= 2;
     dmg = Math.min(dmg, v.d.maxHp * RIVAL.most);
+    dmg -= this.spared(v, dmg, now);
     if (v.has('shield', now)) {
       const soak = Math.min(v.mp, dmg * SKILLS.shield.mult);
       v.mp -= soak;
@@ -651,6 +656,30 @@ export class ZoneRoom extends DurableObject<Env> {
     }
     this.wound(v, h, Math.max(1, Math.round(dmg)), blocked ? 3 : how);
     if (!v.dead) this.contest?.struck(v, h, how > 0);
+  }
+  /** The part of a blow that a companion takes for its hero. It feels every blow, and leaves for a while when it has had enough. */
+  private spared(h: Hero, dmg: number, now: number) {
+    const m = h.mate;
+    if (!m) return 0;
+    h.mateHeart -= (dmg * Math.max(m.share, MATE_BRUNT)) / (h.d.maxHp * m.heart);
+    if (h.mateHeart <= 0) {
+      h.mateHeart = 0;
+      h.mateBack = now + MATE_REST_MS;
+      h.gather();
+      this.added.push(h);
+      h.say(`Your ${m.name} has had enough. It comes back in a minute.`);
+    }
+    return dmg * m.share;
+  }
+  /** Lets a companion get its strength back, and calls it when it has rested. */
+  private tend(h: Hero, dt: number, calm: boolean, home: boolean, now: number) {
+    if (h.mateBack) {
+      if (now < h.mateBack) return;
+      h.mateBack = 0;
+      h.mateHeart = MATE_BACK;
+      h.gather();
+      if (h.mate) this.added.push(h);
+    } else if (h.mateHeart < 1 && (calm || home)) h.mateHeart = Math.min(1, h.mateHeart + dt * (home ? MATE_MEND.home : MATE_MEND.calm));
   }
   private wound(v: Hero, by: Hero, dmg: number, how: 0 | 1 | 2 | 3 | 4) {
     v.hp -= dmg;
@@ -767,6 +796,7 @@ export class ZoneRoom extends DurableObject<Env> {
     const blocked = Math.random() < h.d.block;
     if (blocked) dmg /= 2;
     const thorns = Math.round(dmg * h.d.thorns);
+    dmg -= this.spared(h, dmg, now);
     if (h.has('shield', now)) {
       const soak = Math.min(h.mp, dmg * SKILLS.shield.mult);
       h.mp -= soak;
@@ -856,6 +886,8 @@ export class ZoneRoom extends DurableObject<Env> {
       const to = this.social.turn(owner, m), p = rollGear(lv, to.cls, boss ? 0.2 : this.contest?.exalted ?? 0.02, boss);
       spawn('item', 1, p.base, p.up, p.opts, to);
     }
+    const mate = rollMate(lv, boss);
+    if (mate) spawn('item', 1, mate);
     if (secureRandom() < (boss ? 0.6 : 0.012)) {
       const to = this.social.turn(owner, m), id = rollLesson(lv, to.cls);
       if (id) spawn('item', 1, id, 0, '', to);
@@ -987,7 +1019,7 @@ export class ZoneRoom extends DurableObject<Env> {
       this.slowAt = now + 1000;
       this.balanceBots();
       const players = this.players();
-      if (this.zone.wings) for (const p of players) if (!p.gear.wings && !p.leaving) this.travel(p, this.zone.portals[0].to, `Nothing holds you up in ${this.zone.name} without wings.`);
+      if (this.zone.wings) for (const p of players) if (!flies(Object.values(p.gear)) && !p.leaving) this.travel(p, this.zone.portals[0].to, `Nothing holds you up in ${this.zone.name} without wings.`);
       if (this.zone.safe && players.length && players.every((p) => now - p.lastInput > TOWN_SLEEP_MS)) {
         players.forEach((p) => this.ctx.waitUntil(this.flush(p)));
         this.social.sleep();
@@ -1020,6 +1052,7 @@ export class ZoneRoom extends DurableObject<Env> {
     const calm = now - h.lastHurt > 4000, home = this.zone.safe || (isTown(this.zone.id) && calm && dist(h, this.zone.spawn) < this.zone.safeRadius);
     h.hp = Math.min(h.d.maxHp, h.hp + h.d.maxHp * dt * ((home ? 0.12 : calm ? 0.02 : 0.004) + h.d.recover / 500) + (h.has('heal', now) ? h.buffs.get('heal')!.k * dt : 0));
     h.mp = Math.min(h.d.maxMp, h.mp + h.d.maxMp * dt * (home ? 0.12 : 0.025));
+    this.tend(h, dt, calm, home, now);
 
     if (h.bot && this.contest) this.contest.drive(h, now);
     else if (h.bot && this.zone.safe) this.patrol(h, now);
@@ -1054,7 +1087,7 @@ export class ZoneRoom extends DurableObject<Env> {
     h.moving = false;
     if (h.goal) {
       const ox = h.x, oz = h.z;
-      if (step(this.zone, h, h.goal.x, h.goal.z, c.speed * (now < h.slowUntil ? 0.6 : 1) * dt)) h.goal = null;
+      if (step(this.zone, h, h.goal.x, h.goal.z, c.speed * (h.mate?.pace ?? 1) * (now < h.slowUntil ? 0.6 : 1) * dt)) h.goal = null;
       h.moving = Math.abs(h.x - ox) + Math.abs(h.z - oz) > 0.01;
     }
 
