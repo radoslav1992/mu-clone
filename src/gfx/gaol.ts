@@ -3,8 +3,9 @@ import { rng, type Portal, type Zone } from '../../shared/world';
 import { gateFor, veil } from './gate';
 import { lava, shaft, sigil } from './ground';
 import type { Kit } from './kit';
-import { bone, brazier, lathe, skull, type Stage } from './lands';
-import { boulder, instanced, rockMaterial, type Spot } from './nature';
+import { brazier, lathe, type Stage } from './lands';
+import { bone, skull } from './remains';
+import { pebble, instanced, rockMaterial, type Spot } from './nature';
 import { tube, type V3 } from './sculpt';
 import { surfaceMaterial } from './surfaces';
 
@@ -117,7 +118,7 @@ export function gaol(s: Stage, zone: Zone) {
     fires.push({ x: p.x + Math.cos(a) * 1.5, y: 1.4, z: p.z + Math.sin(a) * 1.5, size: 0, power: up ? 1.2 : 0.7, color: next });
   }
   gateFor(k, group, fires, 'gaol', { ...zone.portals[0] }, '#b0a49e', 'crypt');
-  instanced(group, boulder(21, 1, 0.7), rockMaterial(0.7), rubble, '#9a8e8a', 65, false);
-  const ivory = surfaceMaterial('plaster', { vertexColors: false, tri: 0.8 }); instanced(group, bone(), ivory, bones, '#e8d8b4', 66, false); instanced(group, skull(), ivory, skulls, '#f0e0bc', 67, false);
+  instanced(group, pebble(21, 0.7), rockMaterial(0.7), rubble, '#9a8e8a', 65, false);
+  const ivory = surfaceMaterial('plaster', { vertexColors: false, tri: 0.8 }); instanced(group, bone(low), ivory, bones, '#e8d8b4', 66, false); instanced(group, skull(low), ivory, skulls, '#f0e0bc', 67, false);
   const sea = lava(); sea.position.y = -17; group.add(sea);
 }

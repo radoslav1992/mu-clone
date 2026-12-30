@@ -50,7 +50,7 @@ function geo(pos: number[], nor: number[] | null, idx: number[]) {
 
 /** Cuts one plate and hangs it on a bone. Limbs get their mirror image too. */
 export function sheet(r: RigBuilder, bone: B, S: Surf, m: Metal, o: Cut = {}) {
-  const k = detail.low ? 0.6 : 1, nu = Math.max(3, Math.round((o.nu ?? (o.wrap ? 22 : 14)) * k)), nv = Math.max(1, Math.round((o.nv ?? 6) * k)), th = o.th ?? 0.006, d = o.d ?? (() => 0);
+  const k = detail.low ? 0.52 : 1, nu = Math.max(3, Math.round((o.nu ?? (o.wrap ? 22 : 14)) * k)), nv = Math.max(1, Math.round((o.nv ?? 6) * k)), th = o.th ?? 0.006, d = o.d ?? (() => 0);
   const P = (u: number, v: number, off: number, out: THREE.Vector3) => S(o.wrap ? u - Math.floor(u) : u, v, off + d(o.wrap ? u - Math.floor(u) : u, v), out);
   const N = (u: number, v: number, out: THREE.Vector3) => {
     const e = 0.012, ua = o.wrap ? u - e : Math.max(0, u - e), ub = o.wrap ? u + e : Math.min(1, u + e), va = Math.max(0, v - e), vb = Math.min(1, v + e);
@@ -78,7 +78,7 @@ export function sheet(r: RigBuilder, bone: B, S: Surf, m: Metal, o: Cut = {}) {
   // The border: a step up, a rounded face, and over the edge to the inside.
   const band = trim ? o.band ?? 0.011 : 0, lip = o.lip ?? 0.0032, [eb, et, es] = o.edges ?? [1, 1, 1];
   const run = (path: [number, number][], loop: boolean, w: number) => {
-    const p3: number[] = [], i3: number[] = [], prof: [number, number][] = w > 0.0125 && !detail.low ? [[w, -0.0008], [w * 0.92, lip * 0.8], [w * 0.7, lip * 0.8], [w * 0.6, lip * 0.2], [w * 0.45, lip * 1.3], [w * 0.14, lip * 1.5], [0, lip * 0.5], [0, -th]] : w ? [[w, -0.0008], [w * 0.9, lip], [w * 0.3, lip * 1.15], [0.0002, lip * 0.5], [0, -th]] : [[0.0035, 0.0004], [0.0006, -0.0008], [0, -th]], c = prof.length;
+    const p3: number[] = [], i3: number[] = [], prof: [number, number][] = w > 0.0125 && !detail.low ? [[w, -0.0008], [w * 0.92, lip * 0.8], [w * 0.7, lip * 0.8], [w * 0.6, lip * 0.2], [w * 0.45, lip * 1.3], [w * 0.14, lip * 1.5], [0, lip * 0.5], [0, -th]] : w && detail.low ? [[w, -0.0008], [w * 0.45, lip * 1.2], [0, -th]] : w ? [[w, -0.0008], [w * 0.9, lip], [w * 0.3, lip * 1.15], [0.0002, lip * 0.5], [0, -th]] : detail.low ? [[0.003, 0.0004], [0, -th]] : [[0.0035, 0.0004], [0.0006, -0.0008], [0, -th]], c = prof.length;
     path.forEach(([u, v], s) => {
       // Walks inwards from the edge until the border is as wide as asked for.
       const walk = (du: number, dv: number) => { const at: number[] = [], w0 = prof[0][0]; let k = 0, len = 0; P(u, v, 0, Q); D1.copy(Q); at.push(0); while (k < 0.45 && len < w0) { k += 0.015; P(u + du * k, v + dv * k, 0, D2); len += D2.distanceTo(D1); D1.copy(D2); at.push(len); } return (w2: number) => { if (!w2) return 0; let i = 1; while (i < at.length - 1 && at[i] < w2) i++; return Math.min(0.45, (i - 1 + Math.min(1, (w2 - at[i - 1]) / Math.max(1e-6, at[i] - at[i - 1]))) * 0.015); }; };

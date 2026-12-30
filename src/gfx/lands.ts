@@ -3,9 +3,10 @@ import { rng, type Box, type PropKind, type Zone } from '../../shared/world';
 import { gateFor } from './gate';
 import { sigil } from './ground';
 import { chamferBox, type Kit } from './kit';
-import { boulder, instanced, join, rockMaterial, type Spot } from './nature';
+import { pebble, instanced, join, rockMaterial, type Spot } from './nature';
 import { RigBuilder } from './rig';
-import { Clay, tube, type V3 } from './sculpt';
+import { bone, cocoon, effigy, shrouded, skeletonLaid, skull } from './remains';
+import { Clay, detail, tube, type V3 } from './sculpt';
 import { lit, type Fire } from './shading';
 import { surfaceMaterial, type SurfaceId } from './surfaces';
 import { tex } from './textures';
@@ -54,13 +55,6 @@ export function ruin(k: Kit, b: Box, set: SurfaceId, tone: [string, string], see
 
 const GHOST = '#4fffb4', TORCH = '#ff9440';
 
-export const skull = () => carve(0.026, 0.03, (c) => {
-  c.ball(0, [0, 0.19, 0], [0.15, 0.155, 0.17]).ball(0, [0, 0.08, 0.1], [0.095, 0.09, 0.085]);
-  for (const s of [-1, 1]) c.ball(0, [s * 0.062, 0.16, 0.16], [0.042, 0.045, 0.06], { mode: 'cut', k: 0.012 });
-  c.ball(0, [0, 0.1, 0.2], [0.018, 0.03, 0.03], { mode: 'cut', k: 0.01 });
-});
-export const bone = () => join([tube([[-0.34, 0.05, 0], [0, 0.06, 0.02], [0.34, 0.05, 0]], [0.034, 0.024, 0.034], { seg: 6, steps: 4 }), ...[-1, 1].flatMap((s) => [0.035, -0.035].map((z) => new THREE.IcosahedronGeometry(0.05, 1).translate(s * 0.36, 0.05, z)))]);
-
 /** A cluster of shafts with a leafed head, and the first stones of the vault it used to carry. */
 function pier() {
   const parts: THREE.BufferGeometry[] = [chamferBox(2.0, 0.3, 2.0, 0.06).translate(0, 0.15, 0), new THREE.CylinderGeometry(0.86, 0.98, 0.34, 8).rotateY(0.39).translate(0, 0.46, 0), new THREE.CylinderGeometry(0.5, 0.52, 4.1, 16).translate(0, 2.6, 0)];
@@ -75,16 +69,14 @@ function pier() {
 }
 
 /** Stone coffins: one shut under its owner's likeness, one pushed open, one long since emptied. */
-function tomb(kind: number) {
+function tomb(kind: number, low: boolean) {
   const parts = [chamferBox(1.5, 0.22, 2.7, 0.05).translate(0, 0.11, 0), chamferBox(1.36, 0.12, 2.52, 0.04).translate(0, 0.28, 0)];
   for (const [x, w, d] of [[-0.52, 0.16, 2.3], [0.52, 0.16, 2.3]]) parts.push(chamferBox(w, 0.72, d, 0.03).translate(x, 0.68, 0));
   for (const z of [-1.07, 1.07]) parts.push(chamferBox(1.2, 0.72, 0.16, 0.03).translate(0, 0.68, z));
   for (const s of [-1, 1]) for (let i = 0; i < 4; i++) parts.push(chamferBox(0.1, 0.6, 0.12, 0.03).translate(s * 0.62, 0.66, -0.9 + i * 0.6));
   const lid = [chamferBox(1.42, 0.2, 2.6, 0.06).translate(0, 0.1, 0), chamferBox(1.16, 0.12, 2.3, 0.05).translate(0, 0.25, 0)];
   if (kind === 0) {
-    const p = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1) => lid.push(new THREE.SphereGeometry(r, 12, 9).scale(sx, sy, sz).translate(x, y, z));
-    p(0.17, 0, 0.42, -0.82, 0.95, 1, 1.1); p(0.36, 0, 0.36, -0.28, 0.95, 0.6, 1.1); p(0.32, 0, 0.34, 0.4, 0.9, 0.55, 2.0); p(0.14, 0, 0.42, 1.08, 1.7, 1.1, 0.7);
-    lid.push(chamferBox(0.66, 0.12, 0.42, 0.05).translate(0, 0.32, -0.88), chamferBox(0.1, 0.07, 1.35, 0.02).translate(0, 0.62, 0.12), chamferBox(0.42, 0.07, 0.09, 0.02).translate(0, 0.62, -0.34));
+    lid.push(chamferBox(0.66, 0.12, 0.42, 0.05).translate(0, 0.33, -0.86), effigy(low).scale(1, 0.85, 0.94).translate(0, 0.27, 0.02));
     parts.push(join(lid).translate(0, 1.03, 0));
   } else if (kind === 1) parts.push(join(lid).rotateY(0.32).rotateZ(-0.16).translate(0.62, 0.98, 0.1), chamferBox(1.0, 0.05, 2.1, 0.01).translate(0, 0.42, 0));
   else parts.push(join(lid).rotateZ(-1.15).translate(1.02, 0.52, 0.1), chamferBox(1.0, 0.05, 2.1, 0.01).translate(0, 0.42, 0));
@@ -112,8 +104,9 @@ function cryptWall(s: Stage, r: () => number, x: number, z: number, ry: number, 
           // Shelves for the dead, two high.
           for (const y of [0.72, 1.92]) {
             k.box('rock', dark, 2.3, 0.86, 0.06, { y }, { shade: 1 }); k.box('crypt', '#d0c8bc', 2.6, 0.16, 0.34, { y: y - 0.14 }); k.box('crypt', '#b8b0a4', 2.5, 0.14, 0.2, { y: y + 0.86 });
-            if (r() < 0.72) { k.add('cloth', new THREE.SphereGeometry(0.5, 12, 8), '#b8ac92', { x: 0.12, y: y + 0.2, z: 0.05, sx: 1.7, sy: 0.38, sz: 0.36 }, { shade: 0.55 }); k.add('cloth', new THREE.SphereGeometry(0.16, 10, 8), '#c8bca0', { x: -0.86, y: y + 0.22, z: 0.06 }, { shade: 0.55 }); }
-            else for (let j = 0; j < 7; j++) k.add('cloth', new THREE.SphereGeometry(0.13, 9, 7), j % 2 ? '#d8ceb4' : '#bcb096', { x: -0.9 + j * 0.3, y: y + 0.13, z: 0.07, sz: 1.1 }, { shade: 0.5 });
+            const q = r();
+            if (q < 0.72) k.add('cloth', q < 0.4 ? shrouded(detail.low) : skeletonLaid(detail.low), q < 0.4 ? '#b8ac92' : '#d8ceb4', { y: y + 0.03, z: 0.06 }, { shade: 0.7 });
+            else for (let j = 0; j < 6; j++) k.add('cloth', skull(detail.low), j % 2 ? '#d8ceb4' : '#c4b898', { x: -0.86 + j * 0.34, y: y + 0.01, z: 0.07, ry: (r() - 0.5) * 0.9 }, { shade: 0.7 });
           }
         } else if (kind === 1) {
           // An arched niche, an urn, and candles somebody still lights.
@@ -152,25 +145,26 @@ export function barrow(s: Stage, zone: Zone) {
   for (const c of zone.circles) if (c.prop === 'brazier') { const g = cold(c.x, c.z); k.at({ x: c.x, z: c.z, ry: c.rot }, () => brazier(k, g ? ['#48ffb0', '#0c8a5c'] : undefined, 'crypt')); fires.push({ x: c.x, y: 1.4, z: c.z, size: 1, power: 1, color: g ? GHOST : TORCH }); }
   const stone = surfaceMaterial('crypt', { vertexColors: false, tri: 0.34, gain: 1.15 }), tombs = spots(zone, 'tomb');
   instanced(group, pier(), stone, spots(zone, 'pier'), '#f0e8dc', 61, true, 0.2);
-  for (let v = 0; v < 3; v++) instanced(group, tomb(v), stone, tombs.filter((_, i) => (i * 7) % 5 % 3 === v), '#fff4e4', 62 + v, true, 0.3);
+  for (let v = 0; v < 3; v++) instanced(group, tomb(v, low), stone, tombs.filter((_, i) => (i * 7) % 5 % 3 === v), '#fff4e4', 62 + v, true, 0.3);
   // Rubble lies along the walls, bones lie anywhere.
   const rubble: Spot[] = [], bones: Spot[] = [], skulls: Spot[] = [], walls = zone.boxes.filter((b) => b.hw !== b.hd);
   for (let i = 0; i < (low ? 260 : 620); i++) { const b = walls[i % walls.length], u = (r() * 2 - 1) * Math.max(b.hw, b.hd), v = (r() < 0.5 ? -1 : 1) * (1.1 + r() * r() * 1.6), long = b.hw > b.hd; rubble.push({ x: b.x + (long ? u : v), z: b.z + (long ? v : u), rot: r() * 6, s: 0.07 + r() * r() * 0.3, y: 0.02 }); }
   for (let i = 0; i < (low ? 170 : 380); i++) { const x = (r() * 2 - 1) * 70, z = (r() * 2 - 1) * 70; if (open(zone, x, z, 0.3)) (i % 3 ? bones : skulls).push({ x, z, rot: r() * 6, s: 0.7 + r() * 0.5, tilt: i % 3 ? 0 : (r() - 0.5) * 0.8, y: i % 3 ? 0 : -0.02 }); }
   const ivory = surfaceMaterial('plaster', { vertexColors: false, tri: 1.4, gain: 1.25 });
-  instanced(group, boulder(21, 1, 0.7), rockMaterial(0.7), rubble, '#a8a298', 65, false); instanced(group, bone(), ivory, bones, '#f0e4c8', 66, false); instanced(group, skull(), ivory, skulls, '#f8ecd0', 67, false);
+  instanced(group, pebble(21, 0.7), rockMaterial(0.7), rubble, '#a8a298', 65, false); instanced(group, bone(low), ivory, bones, '#f0e4c8', 66, false); instanced(group, skull(low), ivory, skulls, '#f8ecd0', 67, false);
   // Silk: across the floor, in the corners, and wound about whoever came last.
   const floor: Spot[] = [], hung: Spot[] = [], cocoons: Spot[] = [];
   for (const c of zone.camps) if (c.mob === 'weaver' || c.mob === 'matriarch') {
     const X = Math.round((c.x - 18) / 36) * 36 + 18, Z = Math.round((c.z - 18) / 36) * 36 + 18;
     for (let i = 0; i < 5; i++) floor.push({ x: X + (r() * 2 - 1) * 11, z: Z + (r() * 2 - 1) * 11, rot: r() * 6, s: 4 + r() * 5, y: 0.04 + i * 0.006 });
     hung.push({ x: X - 14.6, z: Z - 14.6, rot: Math.PI / 4, s: 5.6, y: 2.5 }, { x: X - 9.6, z: Z - 13.4, rot: 0.2, s: 4.4, y: 2.2 }, { x: X - 13.4, z: Z + 9.6, rot: 1.4, s: 4.4, y: 2.2 }, { x: X + 9.6, z: Z - 13.2, rot: Math.PI / 2 - 0.15, s: 4.2, y: 2.1 });
-    for (let i = 0; i < 16; i++) { const p = [[-9.6, -9.6], [9.6, -9.6], [9.6, 9.6], [-9.6, 9.6]][i % 4], a = r() * 6.28, d = 1.15 + r() * 0.7; cocoons.push({ x: X + p[0] + Math.cos(a) * d, z: Z + p[1] + Math.sin(a) * d, rot: r() * 6, s: 0.55 + r() * 0.55, tilt: (r() - 0.5) * 0.5 }); }
+    // Three to a pillar, a third of a turn apart, so that no two ever touch.
+    for (let i = 0; i < 12; i++) { const p = [[-9.6, -9.6], [9.6, -9.6], [9.6, 9.6], [-9.6, 9.6]][i % 4], a = i % 4 + Math.floor(i / 4) * 2.09 + r() * 0.5, d = 1.5 + r() * 0.3; cocoons.push({ x: X + p[0] + Math.cos(a) * d, z: Z + p[1] + Math.sin(a) * d, rot: r() * 6, s: 0.8 + r() * 0.35, tilt: (r() - 0.5) * 0.22 }); }
     fires.push({ x: X, y: 1, z: Z, size: 0, power: 0.3, color: c.mob === 'weaver' ? '#a8c088' : '#d84a4a' });
   }
   const silk = lit(new THREE.MeshLambertMaterial({ map: tex.web(), transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }), 'web');
   instanced(group, new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), silk, floor, '#a8b0a4', 68, false, 0.2); instanced(group, new THREE.PlaneGeometry(1, 1), silk, hung, '#d8dcd0', 69, false, 0.2);
-  instanced(group, lathe([[0, 0], [0.22, 0.06], [0.42, 0.42], [0.46, 0.9], [0.34, 1.45], [0.14, 1.75], [0.04, 2.1], [0, 2.1]], 12), surfaceMaterial('cloth', { vertexColors: false, tri: 1.2, gain: 1.7 }), cocoons, '#d8d8c8', 70, true, 0.3);
+  instanced(group, cocoon(low), surfaceMaterial('cloth', { vertexColors: false, tri: 1.2, gain: 1.7 }), cocoons, '#d8d8c8', 70, true, 0.3);
   throne(s, zone);
   const mark = sigil(15, '#1fd890', 0.42); mark.position.set(49, 0.035, -49); group.add(mark);
   gateFor(k, group, fires, 'barrow', zone.portals[0], '#c8c0b4', 'crypt');
@@ -187,7 +181,7 @@ function throne({ kit: k, fires }: Stage, zone: Zone) {
     k.add('glow', new THREE.OctahedronGeometry(0.5), '#1fd890', { y: 5.1, z: -0.76, sx: 0.36, sy: 0.8, sz: 0.24 }, { shade: 0.3 });
     // Something larger was built into it: ribs that close over the seat like a hand.
     for (const s of [-1, 1]) for (let i = 0; i < 4; i++) k.add('cloth', tube([[s * (1.3 + i * 0.22), 0.5, -1.5 + i * 0.5], [s * (2.3 + i * 0.1), 2.6, -1.4 + i * 0.55], [s * (2.0 + i * 0.08), 4.6 - i * 0.25, -1.0 + i * 0.62], [s * (0.9 + i * 0.12), 5.7 - i * 0.4, -0.5 + i * 0.7]], [0.2, 0.18, 0.12, 0.02], { seg: 7, steps: 14 }), bone, {}, { shade: 0.5 });
-    for (let i = 0; i < 26; i++) { const a = i * 2.4, d = 1.55 + (i % 5) * 0.2; k.add('cloth', new THREE.SphereGeometry(0.15, 9, 7), i % 2 ? bone : '#b8ac8c', { x: Math.cos(a) * d, y: 0.92 - (d - 1.5) * 0.75, z: Math.sin(a) * d * 0.9, sz: 1.15, ry: i }, { shade: 0.5 }); }
+    for (let i = 0; i < 26; i++) { const a = i * 2.4, d = 1.55 + (i % 5) * 0.2; k.add('cloth', skull(detail.low), i % 2 ? bone : '#b8ac8c', { x: Math.cos(a) * d, y: 0.78 - (d - 1.5) * 0.75, z: Math.sin(a) * d * 0.9, ry: 1.571 - a + Math.sin(i * 7.3) * 0.35 }, { shade: 0.7 }); }
     for (const s of [-1, 1]) k.at({ x: s * 1.95, y: 0.3, z: 1.0, sx: 0.8, sy: 0.8, sz: 0.8 }, () => brazier(k, ['#48ffb0', '#0c8a5c'], 'crypt'));
   });
   const cr = Math.cos(c.rot), sr = Math.sin(c.rot);

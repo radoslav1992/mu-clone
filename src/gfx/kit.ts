@@ -130,7 +130,7 @@ export class Kit {
 }
 
 /** Blown glass with something in it: dark at the heart, bright where the light comes through its edge. */
-const glassMaterial = () => lit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0 }), 'glass', { emissive: '{ float edge = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))); totalEmissiveRadiance += vColor * (0.18 + 0.85 * edge * edge * edge); }' });
+const glassMaterial = () => lit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0 }), 'glass', { emissive: '{ float edge = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))); totalEmissiveRadiance += vColor.rgb * (0.05 + 0.4 * edge * edge * edge); }' });
 const mats = new Map<string, THREE.Material>();
 export function setMaterial(set: SetId) {
   let m = mats.get(set);

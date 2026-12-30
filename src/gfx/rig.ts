@@ -99,6 +99,14 @@ const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(
 const v = new THREE.Vector3(), n3 = new THREE.Matrix3(), col = new THREE.Color();
 const FLIP = new THREE.Matrix4().makeScale(-1, 1, 1);
 
+/** Shoes: how far along the foot the tip lies, how the sides close towards it, and any point on the upper. */
+const TIP = 1.07, toe = (t: number) => (t < 0.62 ? 1 : Math.sqrt(Math.max(0, 1 - ((t - 0.62) / (TIP - 0.62)) ** 2)));
+export const shoeAt = (f: Figure, t: number, a: number, off: number): V3 => {
+  a = ((a % 6.28319) + 6.28319) % 6.28319;
+  const S = f.seg.foot, k = toe(t), r = f.radius('foot', Math.min(t, 0.56), a, 1) + off, low = 1 - 0.34 * THREE.MathUtils.smoothstep(t, 0.5, 0.95), side = Math.sin(a) * r * k - Math.max(0, t - 0.6) * 0.03, up = Math.cos(a) * r * (a < Math.PI / 2 || a > Math.PI * 1.5 ? k * low : 1), l = S.L * t;
+  return [S.a[0] + S.d[0] * l + S.f[0] * up + S.o[0] * side, Math.max(0.003, S.a[1] + S.d[1] * l + S.f[1] * up + S.o[1] * side), S.a[2] + S.d[2] * l + S.f[2] * up + S.o[2] * side];
+};
+
 export class RigBuilder {
   private pos: number[] = [];
   private nor: number[] = [];
@@ -214,8 +222,29 @@ export class RigBuilder {
     }
     const from = this.pos.length / 3; part(o.bones ? 'skeleton' : o.bare ? 'bare' : 'trunk', o.trunk); if (!o.bones && !o.mask) this.under = [from, this.pos.length / 3];
     if (o.hands) { part(o.open ? 'palm' : 'fist', () => o.hands); part('fist', () => o.hands, -1, -1); }
-    if (o.feet) part('feet', () => o.feet);
+    if (o.feet) {
+      // Feet in leather or steel have a shoe about them, not toes.
+      const h = o.feet, S = f.seg.foot, shod = !o.bones && [Skin.leather, Skin.plate, Skin.cloth, Skin.mail, Skin.etched].includes(h.layer ?? Skin.cloth);
+      if (!shod) part('feet', () => h); else { part('feet', (x, y, z) => (((Math.abs(x) - S.a[0]) * S.d[0] + (y - S.a[1]) * S.d[1] + (z - S.a[2]) * S.d[2]) / S.L > 0.5 ? null : h)); this.shoe(f, h); }
+    }
     return this;
+  }
+
+  /** A toe box that closes the front of a shoe, and a sole under it. */
+  private shoe(f: Figure, h: Hide) {
+    const S = f.seg.foot, na = detail.low ? 12 : 20, nt = detail.low ? 5 : 9, TAU = Math.PI * 2, u = (h.puff ?? 0) + 0.0015, at = (t: number, a: number, off: number) => shoeAt(f, t, a, off);
+    const loft = (rows: V3[][], o: PartOpts, close: boolean) => {
+      const pos = rows.flat(2), n = rows[0].length, idx: number[] = []; for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j < n; j++) { const a = i * n + j, b = i * n + ((j + 1) % n); idx.push(a, a + n, b, b, a + n, b + n); }
+      if (close) for (const [i, w] of [[0, 1], [rows.length - 1, -1]] as const) for (let j = 1; j + 1 < n; j++) { const a = i * n; if (w > 0) idx.push(a, a + j, a + j + 1); else idx.push(a, a + j + 1, a + j); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+      // Whichever way it was drawn, it faces out.
+      const c = new THREE.Vector3(), A = new THREE.Vector3(), Q = new THREE.Vector3(), W = new THREE.Vector3(); for (let i = 0; i < n; i++) c.add(A.fromArray(pos, (n + i) * 3)); c.divideScalar(n); const [a, b, d] = [idx[n * 6], idx[n * 6 + 1], idx[n * 6 + 2]]; A.fromArray(pos, a * 3); Q.fromArray(pos, b * 3).sub(A); W.fromArray(pos, d * 3).sub(A);
+      if (Q.cross(W).dot(A.sub(c)) < 0) for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]];
+      g.setIndex(idx); g.computeVertexNormals(); this.pair(g, B.shinL, { ...o, fit: true });
+    };
+    loft(Array.from({ length: nt + 1 }, (_, i) => { const t = i === nt ? TIP - 0.002 : 0.46 + (0.6 * i) / nt; return Array.from({ length: na }, (_, j) => at(t, (j / na) * TAU, u)); }), { c: h.c, metal: h.metal, slot: h.slot, glow: h.glow, layer: h.layer ?? Skin.cloth }, true);
+    const n = 15, edge = (t: number, s: number) => { const heel = t < 0.06 ? Math.sqrt(Math.max(0, 1 - ((0.06 - t) / 0.13) ** 2)) : 1; return s * (f.radius('foot', Math.max(0, Math.min(0.56, t)), s > 0 ? 1.75 : TAU - 1.75, 1) + u + 0.0035) * toe(t) * heel - Math.max(0, t - 0.6) * 0.03; };
+    loft(Array.from({ length: n }, (_, i) => { const t = -0.069 + (TIP + 0.067) * (i / (n - 1)), l = S.L * t, x = S.a[0] + S.d[0] * l, z = S.a[2] + S.d[2] * l, p = (s: number, y: number, k = 0): V3 => { const e = edge(t, s) - s * k; return [x + S.o[0] * e, y, z + S.o[2] * e]; }; return [p(-1, 0.0005), p(-1, 0.015), p(-1, 0.0165, 0.006), p(1, 0.0165, 0.006), p(1, 0.015), p(1, 0.0005)]; }), { c: '#1b130e', layer: Skin.leather, slot: h.slot }, true);
   }
 
   /** Strips of hair between two lines of points, root and tip by turns, cut out of the page of strands. Seen from both sides. With `along`, strands run from one end of the lines to the other instead. */

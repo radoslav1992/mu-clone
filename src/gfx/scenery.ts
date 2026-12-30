@@ -12,7 +12,7 @@ import { heaven } from './heaven';
 import { Kit, mat4 } from './kit';
 import { barrow, deep, open, sands, type Stage } from './lands';
 import { heroGeometry, outfit } from './models';
-import { barkMaterial, boughMaterial, boulder, broadleaf, brokenColumn, conifer, deadTree, flowerMaterial, grassClump, grassMaterial, headstone, iceCluster, iceMaterial, instanced, join, lawn, leafMaterial, litter, rockMaterial, shrub, type Spot } from './nature';
+import { barkMaterial, boughMaterial, boulder, pebble, broadleaf, brokenColumn, conifer, deadTree, flowerMaterial, grassClump, grassMaterial, strawMaterial, tussock, headstone, iceCluster, iceMaterial, instanced, join, lawn, leafMaterial, litter, rockMaterial, shrub, type Spot } from './nature';
 import { arena as hollowring, type Crowd } from './ring';
 import { PROP_KIT, anvil, fence, forge, glass, house, lantern, stall, vault } from './props';
 import { posed } from './rig';
@@ -245,7 +245,7 @@ export class Scenery {
       if (r() > (patch(x / 150 + 0.5, z / 150 + 0.5) - 0.5) * 5 || pathDistance(zone, x, z) < 2.4 || zone.pools!.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + 0.5)) continue;
       tufts.push({ x, z, rot: r() * 6, s: 0.45 + r() * 0.5 });
     }
-    instanced(this.group, grassClump(), grassMaterial(2.1), tufts, '#f4d8a4', 16, false, 0.4);
+    for (let v = 0; v < 2; v++) instanced(this.group, tussock(5 + v * 9, low ? 14 : 24), strawMaterial(), tufts.filter((_, i) => i % 2 === v), v ? '#83775a' : '#6e6248', 16 + v, false, 0.4);
     gate(k, this.group, this.fires, -64.7, -64.7, Math.PI / 4, RIME_GATE, '#e6ecf0', 'flag');
     gateFor(k, this.group, this.fires, 'rime', zone.portals.find((p) => p.to === 'deep')!, '#cfe0dc', 'flag');
     gateFor(k, this.group, this.fires, 'rime', zone.portals.find((p) => p.to === 'gaol')!, '#b8a8a0', 'crypt');
@@ -271,7 +271,7 @@ export class Scenery {
     // Fist-sized stones, thicker along the paths and around the boulders.
     const chips: Spot[] = [];
     for (let i = 0; i < (low ? 350 : 1100); i++) { const c = rocks[i % rocks.length], a = r() * 6.283, d = i % 2 ? 0.9 + r() * r() * 3.4 : 0; chips.push({ x: d ? c.x + Math.cos(a) * d * c.s : (r() * 2 - 1) * 72, z: d ? c.z + Math.sin(a) * d * c.s : (r() * 2 - 1) * 72, rot: a, s: 0.05 + r() * r() * 0.2, y: 0.01 }); }
-    instanced(this.group, boulder(21, 1, 0.6), stone, chips, '#968f86', 17, false);
+    instanced(this.group, pebble(21, 0.6), stone, chips, '#968f86', 17, false);
     instanced(this.group, brokenColumn(), surfaceMaterial('flag', { vertexColors: false, tri: 0.3 }), of('column').map((c, i) => ({ ...c, tilt: i % 3 === 0 ? 0.12 : 0 })), '#f0e8dc', 14);
     const graves = of('grave').map((c) => ({ ...c, tilt: (r() - 0.5) * 0.3 })), slab = rockMaterial(0.8);
     for (let v = 0; v < 3; v++) instanced(this.group, headstone(v), slab, graves.filter((_, i) => i % 3 === v), '#e8e4de', 15 + v);
@@ -319,7 +319,7 @@ export class Scenery {
 
   /** Feeds sparks and drifting motes into the shared particle pool around the camera target. */
   update(dt: number, p: Particles, x: number, z: number, fire: THREE.Color, scale: number) {
-    this.fog.position.set(x, 0.55, z);
+    this.fog.position.set(x, 0.04, z);
     for (const f of this.flakes) { const u = (f.material as THREE.ShaderMaterial).uniforms; u.c.value.set(x, 0, z); u.px.value = scale; }
     this.slab?.update(dt);
     this.crowd?.update(dt);

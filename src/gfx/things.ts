@@ -43,3 +43,16 @@ let mat: THREE.MeshStandardMaterial | null = null;
 export function thingMaterial() {
   return (mat ??= lit(new THREE.MeshStandardMaterial({ map: pic, vertexColors: true, roughness: 0.82, metalness: 0, alphaTest: 0.42, side: THREE.DoubleSide, bumpMap: pic, bumpScale: 1.6 }), 'thing') as THREE.MeshStandardMaterial);
 }
+
+/** The same shape with fewer corners: all that lie in one cell of a grid become one. */
+export function coarse(g: THREE.BufferGeometry, cell: number) {
+  const p = g.attributes.position, at = new Map<string, number>(), sum: number[] = [], n: number[] = [], to = new Uint32Array(p.count), idx: number[] = [];
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), key = `${Math.round(x / cell)},${Math.round(y / cell)},${Math.round(z / cell)}`; let q = at.get(key);
+    if (q === undefined) { at.set(key, (q = n.length)); n.push(0); sum.push(0, 0, 0); } sum[q * 3] += x; sum[q * 3 + 1] += y; sum[q * 3 + 2] += z; n[q]++; to[i] = q;
+  }
+  const at3 = g.index, count = at3 ? at3.count : p.count;
+  for (let i = 0; i < count; i += 3) { const [a, b, c] = [0, 1, 2].map((k) => to[at3 ? at3.getX(i + k) : i + k]); if (a !== b && b !== c && a !== c) idx.push(a, b, c); }
+  const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(sum.map((v, i) => v / n[Math.floor(i / 3)]), 3)); o.setIndex(idx); o.computeVertexNormals();
+  o.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n.length * 2), 2)); return o;
+}

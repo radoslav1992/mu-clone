@@ -233,7 +233,8 @@ export function mist(color: string, density: number) {
     transparent: true, depthWrite: false,
   });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), m);
-  mesh.position.y = 0.55;
+  // Low enough that it only covers the soles: higher up it drew a hard line across boots and trunks.
+  mesh.position.y = 0.04;
   mesh.renderOrder = 3;
   return mesh;
 }

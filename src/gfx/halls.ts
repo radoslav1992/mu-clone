@@ -7,7 +7,7 @@ import { sigil } from './ground';
 import { chamferBox, mat4, type Kit } from './kit';
 import { brazier, lathe, spots, type Stage } from './lands';
 import { npcGeometry } from './models';
-import { boulder, instanced, join, rockMaterial, type Spot } from './nature';
+import { boulder, pebble, instanced, join, rockMaterial, type Spot } from './nature';
 import { lantern } from './props';
 import { posed } from './rig';
 import { tube } from './sculpt';
@@ -240,7 +240,7 @@ export function keep(s: Stage, zone: Zone) {
   for (let v = 0; v < 2; v++) instanced(group, boulder(3 + v * 8, low ? 5 : 8), stone, rocks.filter((_, i) => i % 2 === v).map((c) => ({ ...c, y: 0.1 })), '#a4adb8', 13 + v);
   const chips: Spot[] = [];
   for (let i = 0; i < (low ? 130 : 320); i++) { const c = i % 3 ? rocks[i % rocks.length] : null, a = r() * 6.28, d = 0.9 + r() * r() * 2.6; chips.push({ x: c ? c.x + Math.cos(a) * d : r() < 0.5 ? -19.5 + r() * 2 : 19.6 - r() * 2, z: c ? c.z + Math.sin(a) * d : -12 - r() * 40, rot: a, s: 0.06 + r() * r() * 0.24, y: 0.01 }); }
-  instanced(group, boulder(21, 1, 0.6), stone, chips.filter((c) => Math.abs(c.x) < 5.8 || c.z < -10.5 || (c.z > 38.6 && Math.abs(c.x) < 10.6)), '#98a2ae', 17, false);
+  instanced(group, pebble(21, 0.6), stone, chips.filter((c) => Math.abs(c.x) < 5.8 || c.z < -10.5 || (c.z > 38.6 && Math.abs(c.x) < 10.6)), '#98a2ae', 17, false);
   for (const c of zone.circles) if (c.prop === 'brazier') { k.at({ x: c.x, z: c.z }, () => brazier(k)); fires.push({ x: c.x, y: 1.4, z: c.z, size: 1, power: 1 }); }
   // Candles for everyone who went in and did not come back.
   const wax: [number, number][] = [];

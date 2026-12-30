@@ -3,7 +3,7 @@ import { pathDistance, rng, type Zone } from '../../shared/world';
 import { gateFor } from './gate';
 import { chamferBox, type Kit } from './kit';
 import { brazier, carve, open, ruin, spots, type Stage } from './lands';
-import { boulder, brokenColumn, instanced, join, rockMaterial, type Spot } from './nature';
+import { boulder, pebble, brokenColumn, instanced, join, rockMaterial, type Spot } from './nature';
 import { tube, type V3 } from './sculpt';
 import { bladeMaterial, blades } from './sea';
 import { PEEK, lit } from './shading';
@@ -23,13 +23,22 @@ function dune() {
   return g;
 }
 
-/** A ribbed column of cactus with its arms up. */
-function cactus(seed: number, low: boolean) {
-  const r = rng(seed), parts: THREE.BufferGeometry[] = [];
-  const limb = (pts: V3[], w: number) => { const g = tube(pts, [w * 0.86, w, w, w * 0.9, w * 0.35], { seg: low ? 12 : 20, steps: low ? 10 : 16 }), p = g.attributes.position, q = g.attributes.normal; const seg = low ? 12 : 20; for (let i = 0; i < p.count; i++) if ((i % (seg + 1)) % 2) p.setXYZ(i, p.getX(i) - q.getX(i) * w * 0.2, p.getY(i) - q.getY(i) * w * 0.2, p.getZ(i) - q.getZ(i) * w * 0.2); g.computeVertexNormals(); parts.push(g); };
+/** A ribbed column of cactus with its arms up, and the spines that stand along its ribs. */
+function cactus(seed: number, low: boolean, spines = false) {
+  const r = rng(seed), parts: THREE.BufferGeometry[] = [], ribs = 11, seg = ribs * (low ? 2 : 4), steps = low ? 12 : 26, needles: number[] = [];
+  const limb = (pts: V3[], w: number) => {
+    const g = tube(pts, [w * 0.8, w * 0.97, w, w * 0.92, w * 0.3], { seg, steps }), p = g.attributes.position, q = g.attributes.normal, P = new THREE.Vector3(), N = new THREE.Vector3(), T = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      const u = ((i % (seg + 1)) / seg) * ribs, rib = Math.abs((u % 1) - 0.5) * 2, dip = (1 - rib ** 1.5) * w * 0.24, row = Math.floor(i / (seg + 1)); P.fromBufferAttribute(p, i); N.fromBufferAttribute(q, i);
+      if (spines && rib > 0.99 && i % (seg + 1) < seg && row > 1 && row < steps) for (let k = 0; k < 5; k++) { const a = k * 1.257 + i, l = w * (0.2 + 0.1 * Math.sin(i * 3 + k)); T.set(N.x + Math.sin(a) * 0.75, N.y + Math.cos(a) * 0.75, N.z + Math.cos(a * 1.7) * 0.6).normalize().multiplyScalar(l).add(P); needles.push(P.x - N.z * 0.0035, P.y, P.z + N.x * 0.0035, P.x + N.z * 0.0035, P.y + 0.003, P.z - N.x * 0.0035, T.x, T.y, T.z); }
+      p.setXYZ(i, P.x - N.x * dip, P.y - N.y * dip, P.z - N.z * dip);
+    }
+    g.computeVertexNormals(); parts.push(g);
+  };
   const H = 2.5 + r() * 0.5; limb([[0, -0.1, 0], [0.02, H * 0.3, 0], [0, H * 0.6, 0.02], [0.02, H * 0.9, 0], [0.02, H, 0]], 0.27);
   for (let i = 0; i < 3; i++) { const a = i * 2.2 + r(), y = H * (0.34 + i * 0.12), c = Math.cos(a), s = Math.sin(a), h = 0.8 + r() * 0.5; limb([[c * 0.1, y, s * 0.1], [c * 0.46, y + 0.06, s * 0.46], [c * 0.62, y + 0.32, s * 0.62], [c * 0.62, y + h * 0.8, s * 0.62], [c * 0.62, y + h, s * 0.62]], 0.165); }
-  return join(parts);
+  if (!spines) return join(parts);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(needles, 3)); g.computeVertexNormals(); return join([g]);
 }
 const blooms = (seed: number) => { const r = rng(seed), H = 2.5 + r() * 0.5; return join(Array.from({ length: 6 }, (_, i) => new THREE.ConeGeometry(0.075, 0.12, 7, 1, true).rotateX(Math.PI).translate(Math.cos(i) * 0.14 * (i ? 1 : 0), H + 0.05 - (i ? 0.05 : 0), Math.sin(i) * 0.14))); };
 
@@ -120,11 +129,11 @@ export function sands(s: Stage, zone: Zone) {
   for (let v = 0; v < 2; v++) instanced(group, boulder(5 + v * 9, low ? 5 : 8), stone, rocks.filter((_, i) => i % 2 === v).map((c) => ({ ...c, y: 0.02 })), '#e8b078', 112 + v);
   instanced(group, boulder(41, low ? 4 : 7, 1.25), stone, mesas, '#d89a64', 114, false);
   const chips: Spot[] = []; for (let i = 0; i < (low ? 240 : 700); i++) { const c = rocks[i % rocks.length], a = r() * 6.283, d = 0.9 + r() * r() * 3.2; chips.push({ x: c.x + Math.cos(a) * d * c.s, z: c.z + Math.sin(a) * d * c.s, rot: a, s: 0.05 + r() * r() * 0.18, y: 0.01 }); }
-  instanced(group, boulder(21, 1, 0.6), stone, chips, '#e0ac78', 115, false);
+  instanced(group, pebble(21, 0.6), stone, chips, '#e0ac78', 115, false);
   instanced(group, brokenColumn(), surfaceMaterial('sandstone', { vertexColors: false, tri: 0.34 }), spots(zone, 'column').map((c, i) => ({ ...c, tilt: i % 3 === 0 ? 0.18 : 0 })), '#f8e8cc', 116, true, 0.15);
 
   const plant = surfaceMaterial('cloth', { vertexColors: false, tri: 1.1, gain: 1.5, relief: 0.5 }), spiny = spots(zone, 'cactus');
-  for (let v = 0; v < 2; v++) { const at = spiny.filter((_, i) => i % 2 === v); instanced(group, cactus(4 + v * 7, low), plant, at, ['#3f6a34', '#4f6e34'][v], 117 + v, true, 0.3); instanced(group, blooms(4 + v * 7), surfaceMaterial('cloth', { vertexColors: false, tri: 1, gain: 2.4, side: THREE.DoubleSide }), v ? at : [], '#e0486a', 117 + v, false, 0.2); }
+  for (let v = 0; v < 2; v++) { const at = spiny.filter((_, i) => i % 2 === v); instanced(group, cactus(4 + v * 7, low), plant, at, ['#5c7348', '#6a7748'][v], 117 + v, true, 0.3); if (!low) instanced(group, cactus(4 + v * 7, low, true), surfaceMaterial('cloth', { vertexColors: false, tri: 1, gain: 1.4, side: THREE.DoubleSide }), at, '#e8dcb4', 117 + v, false, 0.3); instanced(group, blooms(4 + v * 7), surfaceMaterial('cloth', { vertexColors: false, tri: 1, gain: 2.4, side: THREE.DoubleSide }), v ? at : [], '#e0486a', 117 + v, false, 0.2); }
   const palms = spots(zone, 'palm'), leaf = palmLeaf(), trunk = surfaceMaterial('bark', { vertexColors: false, tri: 0.8, gain: 1.5 });
   for (let v = 0; v < 2; v++) { const at = palms.filter((_, i) => i % 2 === v); instanced(group, palmTrunk(8 + v * 5), trunk, at, '#c8a880', 120 + v, true, 0.2); instanced(group, palmCrown(8 + v * 5, low), leaf, at, ['#3c5a1e', '#4c5e20'][v], 120 + v, true, 0.2); }
   // Reeds and flowers around the water.

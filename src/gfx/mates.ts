@@ -231,7 +231,7 @@ export function stablehand(r: RigBuilder) {
   const f = person(r, 'rift', { page: Page.young, hair: 'short04', dye: '#5a3a1c', chest: cloth('#b8a584'), fore: fleshOf(Page.young), leg: cloth('#5c4632'), shin: hide('#3a2618', 0.007) }), hip = f.bones[B.legL][2];
   rolled(r, f, 'arm', 0.8, '#c8b694'); vest(r, f, '#4f5a3c', '#8a7444', { low: hip - 0.02, gap: 14 });
   girdle(r, f, { trim: '#a08a58', off: 0.022, pouches: 1 }); bootTop(r, f, '#54382a');
-  collar(r, f, { c: '#8a3a2c' }, 0.045, { open: 24, flare: 0.012 });
+  collar(r, f, { c: '#9c8b6c' }, 0.06, { open: 14, flare: 0.006 });
   // A straw hat somebody has bitten a piece out of.
   const rows = 7; for (let i = 0; i < rows; i++) { const q = i / (rows - 1), R = mid(0.1, 0.225, q); r.add(new THREE.TorusGeometry(R, 0.0135, 5, 26, i > 4 ? 5.5 : PI * 2).rotateX(PI / 2).rotateY(0.9), B.head, { c: straw[i % 3], layer: Skin.hair, at: [0, 1.868 - q * q * 0.03, -0.03], rot: [-0.3, 0, 0] }); }
   for (let i = 0; i < 6; i++) r.add(new THREE.TorusGeometry(0.105 - i * i * 0.0026, 0.0135, 5, 22).rotateX(PI / 2), B.head, { c: straw[(i + 1) % 3], layer: Skin.hair, at: [0, 1.88 + i * 0.02, -0.034 - i * 0.0065], rot: [-0.3, 0, 0] });

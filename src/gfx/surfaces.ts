@@ -359,7 +359,7 @@ export function surfaceMaterial(id: SurfaceId, o: { gain?: number; metal?: numbe
     rough: `float snow = 0.0;
       #ifdef USE_FOG
         if (uSnow > 0.0) {
-          float lie = dot(normalize(vNormal), viewMatrix[1].xyz) + (texture2D(uNoise, vWorldP.xz * 0.31 + vWorldP.y * 0.17).r - 0.5) * 0.7 + (sC.a - 0.5) * 0.25 + 0.7 * exp(-max(vWorldP.y, 0.0) * 3.2);
+          float lie = dot(normalize(vNormal), viewMatrix[1].xyz) + (texture2D(uNoise, vWorldP.xz * 0.31 + vWorldP.y * 0.17).r - 0.5) * 0.7 + (sC.a - 0.5) * 0.25 + 0.62 * exp(-max(vWorldP.y, 0.0) * 11.0);
           snow = uSnow * smoothstep(0.42, 0.66, lie);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.33, 0.375, 0.435), snow);
         }

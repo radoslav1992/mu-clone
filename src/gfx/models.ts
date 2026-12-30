@@ -9,10 +9,11 @@ import { Page } from './figures';
 import { apron, bootTop, bracer, cloth, fleshOf, frontOf, hide, person, rolled, vest } from './folk';
 import { RAD, bump, lerp, sheet } from './forge';
 import { slices } from './helms';
-import { beard, bell, hood, mantlet } from './tailor';
+import { beard, bell, collar, hood, mantlet } from './tailor';
 import { knightKit, rangerKit, riftKit, warlockKit } from './outfits';
 import { pitmaster, rollkeeper } from './keepers';
 import { stablehand } from './mates';
+import { sizeOf } from './things';
 import { greyFighter, herald, widow } from './oathless';
 import { RIFT_LOOK, keeper, riftAxe, riftBow, riftStaff } from './riftwork';
 import { Clay, blade, detail, plate, steel, tube, type V3 } from './sculpt';
@@ -95,7 +96,9 @@ function bow(r: RigBuilder, tier: number) {
   for (const s of [-1, 1]) {
     r.add(tube([p(0, -0.035), p(s * R * 0.22, -0.085), p(s * R * 0.55, -0.055), p(s * R * 0.85, 0.075), p(s * R, 0.155), p(s * R * 1.06, 0.12)], [0.026, 0.029, 0.023, 0.016, 0.011, 0.007], { seg: 8, steps: 16, squash: 1.35 }), B.off, body);
     for (const k of [0.15, 0.5, 0.94]) r.add(P.ring, B.off, { ...trim, at: p(s * R * k, k < 0.3 ? -0.075 : k < 0.7 ? -0.06 : 0.128), rot: [k > 0.9 ? s * 0.9 : 0, 0, 0], scale: [0.066 - k * 0.032, 0.076 - k * 0.032, 0.1] });
-    if (tier > 1) for (let i = 0; i < Math.min(tier > 6 ? 5 : 3, tier - 1); i++) { const z = s * R * (0.3 + i * (tier > 6 ? 0.13 : 0.17)); r.add(tube([p(z, -0.075 + i * 0.012), p(z + s * 0.05, -0.15), p(z + s * 0.14, -0.19 + i * 0.03)], [0.017, 0.012, 0.002], { seg: 5, steps: 6, squash: 1.6 }), B.off, trim); }
+    // Thorns that lie along the limb and sweep to its tip, each smaller than the last.
+    const line = new THREE.CatmullRomCurve3([p(0, -0.035), p(s * R * 0.22, -0.085), p(s * R * 0.55, -0.055), p(s * R * 0.85, 0.075), p(s * R, 0.155), p(s * R * 1.06, 0.12)].map((q) => new THREE.Vector3(...q)));
+    if (tier > 1) for (let i = 0; i < Math.min(tier > 6 ? 5 : 4, tier); i++) { const u = 0.24 + i * (tier > 6 ? 0.095 : 0.12), l = 0.17 - i * 0.02, a = line.getPoint(u), b = line.getPoint(Math.min(0.99, u + l * 0.7)), d = line.getPoint(Math.min(0.99, u + l * 1.35)); r.add(tube([[a.x, a.y - 0.006, a.z], [b.x, b.y - 0.042 + i * 0.004, b.z], [d.x, d.y - 0.075 + i * 0.008, d.z]], [0.017, 0.0125, 0.0008], { seg: 7, steps: 9, squash: 1.7 }), B.off, trim); }
     if (tier > 3) r.add(P.gem, B.off, { c: GEMS[tier - 1], glow: 1, at: p(s * R * 0.55, -0.055), scale: [0.055, 0.05, 0.09], ...o });
   }
   r.add(tube([p(-R, 0.155), p(R, 0.155)], [0.0032, 0.0032], { seg: 4, steps: 1 }), B.off, { c: '#e8e0cc', glow: tier >= 4 ? 0.5 : 0.05, ...o });
@@ -192,7 +195,6 @@ export function quiver(r0: RigBuilder, tier: number) {
   const trim = { c: tier ? t.trim : '#b08c58', metal: 0.85, layer: Skin.plate, ...o }, hide = { c: ['#5b3a22', '#6a4527', '#7a7462', '#5a2a1e', '#2a3458', '#5a1226', '#1f4236', '#14506a', '#9a5e18', '#c0c4de'][tier], metal: tier > 2 ? 0.55 : 0, layer: tier > 2 ? Skin.plate : Skin.leather, ...o };
   r.add(tube([[-0.02, 1.2, -0.35], [-0.21, 1.64, -0.34]], [0.05 * k, 0.062 * k, 0.066 * k], { seg: 10, steps: 4 }), B.torso, hide);
   for (const q of tier > 1 ? [0.12, 0.5, 0.9] : [0.12, 0.9]) r.add(P.ring, B.torso, { ...trim, at: [mid(-0.02, -0.21, q), mid(1.2, 1.64, q), mid(-0.35, -0.34, q)], rot: [PI / 2 + 0.05, -0.41, 0], scale: [0.125 * k, 0.125 * k, 0.14] });
-  if (tier > 2) for (const s of [-1, 1]) for (let i = 0; i < Math.min(4, tier - 2); i++) r.add(tube([[-0.19 + s * 0.055, 1.58 - i * 0.07, -0.335], [-0.2 + s * 0.12, 1.65 - i * 0.07, -0.365], [-0.23 + s * 0.15, 1.75 - i * 0.075, -0.385]], [0.018, 0.013, 0.002], { seg: 5, steps: 6, squash: 0.5 }), B.torso, trim);
   if (tier > 2) r.add(P.gem, B.torso, { c: GEMS[tier - 1], glow: 1, at: [-0.115, 1.42, -0.416], scale: [0.05, 0.08, 0.03], ...o });
   const feather = ['#e4dcc8', '#e4dcc8', '#f0e8d0', '#ff9a4a', '#8fc8ff', '#ff6a8a', '#7affb8', '#8af0ff', '#ffdc7a', '#d0b4ff'][tier], dark = ['#a8382c', '#7a8a3a', '#8a7f68', '#5a1a10', '#2a3a78', '#4a0a1a', '#0e3a2a', '#0e4a66', '#8a3a10', '#3a2a7a'][tier];
   for (let i = 0; i < 7 + Math.max(0, Math.min(5, tier) - 1); i++) {
@@ -444,15 +446,16 @@ export function npcGeometry(id: string) {
 
     if (id === 'forge' || id === 'rootwright') {
       // Two smiths: one built like his own anvil, and one who learned the trade from tree roots.
-      const root = id === 'rootwright', skin = fleshOf(root ? Page.woman : Page.weathered), dye = root ? '#b8642a' : '#8a3a1c';
-      const f = person(r, root ? 'ranger' : 'stout', { page: root ? Page.woman : Page.weathered, hair: root ? 'braid01' : 'short01', dye, chest: root ? cloth('#8a7a58') : cloth('#6a5f4c'), arm: root ? cloth('#8a7a58') : skin, fore: skin, hands: hide('#4a3322', 0.004), leg: cloth(root ? '#5a5138' : '#4a3b2e'), shin: hide('#33241a', 0.007) });
+      const root = id === 'rootwright', skin = fleshOf(root ? Page.woman : Page.weathered), dye = root ? '#9a5426' : '#8a3a1c';
+      const f = person(r, root ? 'ranger' : 'stout', { page: root ? Page.woman : Page.weathered, hair: root ? 'ponytail01' : 'short01', dye, chest: root ? cloth('#8a7a58') : cloth('#6a5f4c'), arm: root ? cloth('#8a7a58') : skin, fore: skin, hands: hide('#4a3322', 0.004), leg: cloth(root ? '#5a5138' : '#4a3b2e'), shin: hide('#33241a', 0.007) });
       if (root) rolled(r, f, 'arm', 0.74, '#8a7a58'); else rolled(r, f, 'arm', 0.08, '#6a5f4c', { wide: 0.2 });
       apron(r, f, root ? '#3c5030' : '#5a3a24', root ? '#8aa05a' : '#8a6238', f.bones[B.shinL][2] + 0.04);
       girdle(r, f, { trim: '#a8925c', off: 0.03, pouches: 2, y: f.bones[B.legL][2] + 0.075 });
       bracer(r, f, '#4a3322', '#8a7a62', { from: 0.45 }); bootTop(r, f, '#3e2c1e');
       if (root) r.add(tube([[-0.11, 1.8, 0.05], [0, 1.85, 0.115], [0.11, 1.8, 0.05]], [0.012, 0.018, 0.012], { seg: 6, steps: 10 }), B.head, { c: '#6a8a3a', layer: Skin.leather }); else beard(r, f, dye, 0.15);
-      r.add(tube([along(-0.16), along(0.5)], [0.02, 0.022], { seg: 8, steps: 3 }), B.main, { c: '#6a4a30', layer: Skin.leather });
-      r.add(P.box, B.main, { c: '#a4a8b2', metal: 0.92, layer: Skin.plate, at: along(0.52), scale: [0.12, 0.27, 0.12] }); for (const s of [-1, 1]) r.add(P.box, B.main, { c: '#c4c8d2', metal: 0.92, layer: Skin.plate, at: along(0.52, 0, s * 0.13), scale: [0.135, 0.05, 0.135] });
+      // A smith's own hammer.
+      const [, hh] = sizeOf('ornate_war_hammer'), hk = 0.82 / hh; r.thing('ornate_war_hammer', B.main, { c: '#ffffff', metal: 0.75, layer: Skin.plate, at: along(0.2), rot: [Math.PI / 2, 0, 0], scale: [hk * 1.25, hk, hk * 1.25] });
+      collar(r, f, { c: root ? '#8a7a58' : '#6a5f4c' }, 0.055, { open: 14, flare: 0.006 });
     } else if (id === 'shop') shopkeeper(r);
     else if (id === 'alder') rangerKit(r, worn(outfit(3)), false, { page: Page.woman, hair: 'ponytail01', dye: '#2c2018' });
     else if (id === 'greywarden') { knightKit(r, worn(outfit(6, { helmet: [3, 0] }))); greatsword(r, 5); }

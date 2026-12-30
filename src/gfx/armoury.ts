@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Figure } from './figures';
 import { RAD, bump, cop, egg, lerp, over, rivets, sheet, through, type Metal, type Surf } from './forge';
-import { B, P, type RigBuilder, type V3, type Weights } from './rig';
+import { B, P, type RigBuilder, type V3, type Weights, shoeAt } from './rig';
 import { Skin } from './surfaces';
 
 /** Every piece of a harness, cut to whoever wears it. */
@@ -128,12 +128,14 @@ export function greave(r: RigBuilder, f: Figure, m: Metal, h: Hand) {
   sheet(r, B.shinL, over(f, 'shin', 0.95, 0.12, 0, Math.PI * 2, through([0, 0.022], [0.14, 0.014], [0.7, 0.019], [1, 0.016]), 0.9), m, { wrap: true, nu: 20, nv: 9, band: h.band, d: (u) => h.ridge * 1.2 * bump(((u + 0.5) % 1) - 0.5, 0.05) + fan(0, 0)(u, 0) });
 }
 export function sabaton(r: RigBuilder, f: Figure, m: Metal, h: Hand, point = 0) {
-  const n = 5;
-  for (let i = n - 1; i >= 0; i--) { const a = lerp(0.40, 0.98, i / n), b = lerp(0.40, 0.98, (i + 1.3) / n); sheet(r, B.shinL, over(f, 'foot', Math.min(1.02, b), a, -104 * RAD, 104 * RAD, 0.010 - i * 0.0012, 1), m, { nu: 12, nv: 2, band: i === n - 1 ? h.band * 0.8 : 0, d: (u, v) => 0.0035 * (1 - v) + h.ridge * 0.6 * bump(u - 0.5, 0.06) }); }
+  // Lames that ride over one another down to a toe cap, cut to the shoe beneath.
+  const n = 4, on = (t0: number, t1: number, a: number, off: number): Surf => (u, v, o, out) => out.set(...shoeAt(f, lerp(t0, t1, v), lerp(-a, a, u) * RAD, off + o));
+  sheet(r, B.shinL, on(1.055, 0.74, 97, 0.0045), m, { nu: 14, nv: 6, d: (u) => h.ridge * 0.5 * bump(u - 0.5, 0.06) });
+  for (let i = n - 1; i >= 0; i--) { const a = lerp(0.40, 0.76, i / n), b = lerp(0.40, 0.76, (i + 1.35) / n); sheet(r, B.shinL, on(b, a, 100, 0.0115 - i * 0.0012), m, { nu: 12, nv: 2, band: i === n - 1 ? h.band * 0.7 : 0, edges: [1, 0, 0], d: (u, v) => 0.003 * (1 - v) + h.ridge * 0.6 * bump(u - 0.5, 0.06) }); }
   // Ankle and heel.
   sheet(r, B.shinL, over(f, 'shin', 1.08, 0.9, 0, Math.PI * 2, through([0, 0.026], [1, 0.013]), 1), m, { wrap: true, nu: 18, nv: 2, band: h.band * 0.7, edges: [1, 0, 0] });
   sheet(r, B.shinL, over(f, 'foot', 0.42, -0.03, -112 * RAD, 112 * RAD, 0.009, 1), m, { nu: 14, nv: 3 });
-  if (point) sheet(r, B.shinL, over(f, 'foot', 1 + point, 0.9, -80 * RAD, 80 * RAD, through([0, -0.024], [1, 0.006]), 1), m, { nu: 10, nv: 3 });
+  if (point) sheet(r, B.shinL, on(1.05 + point, 0.92, 86, 0.004), m, { nu: 10, nv: 3 });
 }
 
 /** How much of the hem is missing. */

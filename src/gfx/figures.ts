@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { detail } from './sculpt';
 import type { Bones } from './rig';
 
 /**
@@ -39,6 +40,18 @@ export async function loadFigures() {
 /** The page of faces. A single pale dot stands in if it could not be had. */
 export const facePage = () => (page ??= new THREE.DataTexture(new Uint8Array([200, 160, 140, 255]), 1, 1));
 
+/** For phones: of all corners within one cell of a grid only the most central stays, and the triangles between them. */
+function fewer(m: Mesh, cell: number) {
+  const cells = new Map<string, number[]>(), to = new Uint16Array(m.n), out: number[] = [], P = m.pos;
+  for (let i = 0; i < m.n; i++) { const k = `${Math.round(P[i * 3] / cell)},${Math.round(P[i * 3 + 1] / cell)},${Math.round(P[i * 3 + 2] / cell)}`, l = cells.get(k); if (l) l.push(i); else cells.set(k, [i]); }
+  for (const l of cells.values()) {
+    const c = [0, 1, 2].map((a) => l.reduce((q, i) => q + P[i * 3 + a], 0) / l.length); let best = l[0], bd = 9;
+    for (const i of l) { const d = (P[i * 3] - c[0]) ** 2 + (P[i * 3 + 1] - c[1]) ** 2 + (P[i * 3 + 2] - c[2]) ** 2; if (d < bd) { bd = d; best = i; } } for (const i of l) to[i] = best;
+  }
+  for (let i = 0; i < m.idx.length; i += 3) { const [a, b, c] = [to[m.idx[i]], to[m.idx[i + 1]], to[m.idx[i + 2]]]; if (a !== b && b !== c && a !== c) out.push(a, b, c); }
+  return Uint16Array.from(out);
+}
+
 export class Figure {
   bones: Bones; seg: Record<SegId, Seg>; eye: number[]; top: number; ankle: P3; wrist: P3; chin: P3; mouth: P3;
   private fit: Uint16Array; private order: SegId[]; private meshes = new Map<string, Mesh>();
@@ -72,6 +85,8 @@ export class Figure {
     const rid = piece === 'fist' || piece === 'palm' ? 'handL' : piece === 'bare' ? 'trunk' : piece, r = meta.regions[rid], [po, no] = meta.bodies[this.id].parts[piece];
     const p = new Uint16Array(data, po, r.n * 3), n = new Int8Array(data, no, r.n * 3), uv = new Uint16Array(data, r.uv, r.n * 2);
     m = { n: r.n, pos: Float32Array.from(p, (v) => (v / 65535) * 3.5 - 1.5), nor: Float32Array.from(n, (v) => v / 127), idx: new Uint16Array(data, r.idx, r.f * 3), uv: Float32Array.from(uv, (v) => v / 65535), tile: r.tile ?? 0, ...(r.bone !== undefined && { bone: new Uint8Array(data, r.bone, r.n * 4), weight: new Uint8Array(data, r.weight!, r.n * 4) }) };
+    const cell = detail.low ? { trunk: 0.034, bare: 0.034, fist: 0.0135, palm: 0.0135, feet: 0.018 }[piece as string] : 0;
+    if (cell) m = { ...m, idx: fewer(m, cell) };
     this.meshes.set(piece, m);
     return m;
   }
