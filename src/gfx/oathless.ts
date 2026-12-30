@@ -239,7 +239,7 @@ export function widow(r: RigBuilder) {
   for (let i = 0; i < 7; i++) { const a = (i / 6 - 0.5) * 1.9, l = 0.23 - Math.abs(i - 3) * 0.03; r.add(tube([[Math.sin(a) * 0.075, 1.86, -0.045], [Math.sin(a) * 0.13, 1.86 + l * 0.55, -0.06], [Math.sin(a) * 0.155, 1.86 + l, -0.075]], [0.013, 0.012, 0.003], { seg: 6, steps: 8 }), B.head, silver); }
   r.add(tube(Array.from({ length: 9 }, (_, i): V3 => { const a = (i / 8 - 0.5) * 1.9; return [Math.sin(a) * 0.125, 1.86 + Math.cos(a) * 0.115, -0.06]; }), [0.008], { seg: 5, steps: 18 }), B.head, silver);
   hood(r, f, { c: '#131118', trim: '#3a3844' }, { off: 0.004, point: 0.02 });
-  cape(r, '#110f16', { w0: 0.3, w1: 1.0, len: 1.78, y: 1.97, z: -0.12, trim: '#7d8290', folds: 6 });
+  cape(r, '#110f16', { w0: 0.25, w1: 0.94, len: 1.76, y: 1.96, z: -0.165, trim: '#7d8290', folds: 6, wrap: 0.05 });
   // A lantern with one candle in it, for somebody coming home late.
   const at = (y: number): V3 => [0.39, 0.86 + y, 0.05];
   r.add(new THREE.TorusGeometry(0.042, 0.006, 5, 18), B.off, { ...silver, at: at(-0.06) }).add(P.cone, B.off, { ...steel('#3a3e48'), at: at(-0.13), scale: [0.17, 0.08, 0.17] }).add(P.cyl, B.off, { ...steel('#3a3e48'), at: at(-0.37), scale: [0.16, 0.025, 0.16] });

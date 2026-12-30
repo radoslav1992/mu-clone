@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { picture, shapes } from './larder';
 import { lit } from './shading';
 
 /** Scanned objects of the real world (all CC0, see art/README.md), thinned out for phones and painted from one shared picture. */
@@ -11,11 +12,7 @@ let list: Record<string, Entry> = {}, data = new ArrayBuffer(0), pic: THREE.Text
 const made = new Map<string, THREE.BufferGeometry>();
 
 export async function loadThings() {
-  const at = (f: string) => `${import.meta.env.BASE_URL}models/${f}`;
-  const bin = async (tries = 3): Promise<ArrayBuffer> => {
-    try { const r = await fetch(at('things.bin')); if (!r.ok) throw new Error(`things: ${r.status}`); return await r.arrayBuffer(); } catch (e) { if (tries < 2) throw e; await new Promise((ok) => setTimeout(ok, 700)); return bin(tries - 1); }
-  };
-  const [raw, tex] = await Promise.all([bin(), new THREE.TextureLoader().loadAsync(at('things.webp')).catch(() => null)]), head = new DataView(raw).getUint32(0, true);
+  const [raw, tex] = await Promise.all([shapes('things.bin'), picture('things.webp')]), head = new DataView(raw).getUint32(0, true);
   list = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, head))); data = raw.slice(4 + head);
   if (!tex) return;
   tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; pic = tex;

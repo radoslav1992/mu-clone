@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { picture, shapes } from './larder';
 import { detail } from './sculpt';
 import type { Bones } from './rig';
 
@@ -27,11 +28,7 @@ const figures = new Map<BodyId, Figure>();
 
 /** Has to finish before anybody is drawn. */
 export async function loadFigures() {
-  const at = (f: string) => `${import.meta.env.BASE_URL}models/${f}`;
-  const bin = async (tries = 3): Promise<ArrayBuffer> => {
-    try { const r = await fetch(at('figures.bin')); if (!r.ok) throw new Error(`figures: ${r.status}`); return await r.arrayBuffer(); } catch (e) { if (tries < 2) throw e; await new Promise((ok) => setTimeout(ok, 700)); return bin(tries - 1); }
-  };
-  const [raw, tex] = await Promise.all([bin(), new THREE.TextureLoader().loadAsync(at('faces.webp')).catch(() => null)]);
+  const [raw, tex] = await Promise.all([shapes('figures.bin'), picture('faces.webp')]);
   const head = new DataView(raw).getUint32(0, true);
   meta = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, head)));
   data = raw.slice(4 + head);

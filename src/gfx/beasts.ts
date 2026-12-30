@@ -436,17 +436,17 @@ export function worm(r: RigBuilder) {
 export function sunlord(r: RigBuilder) {
   const gold: Look = { c: '#c8922e', trim: '#ffe6a4', metal: 0.95, layer: Skin.plate }, lapis = '#1f4f9a', fire = '#ffb02a', g = { c: '#e0ae48', metal: 0.95, layer: Skin.plate };
   const dusk: Hide = { c: '#4a3226', layer: Skin.flesh }, f = figure('brute'), M = metal(gold.c, gold.trim, 0.95), H = smith({ bulk: 1.08, lames: 5, band: 0.013, flutes: 7, guard: 0.04 }), sh = f.bones[B.armL][2], hip = f.bones[B.legL][2]; r.on(f); r.body({ page: Page.pale, headless: true, bare: true, trunk: () => dusk, hands: dusk, feet: dusk });
-  harness(r, f, M, H, ['chest', 'shoulders', 'arms', 'hips', 'knees', 'shins']);
+  harness(r, f, M, H, ['chest', 'arms', 'hips', 'knees', 'shins']);
   // A breastplate under a collar as wide as the shoulders, in bands of gold and lapis.
   for (let i = 0; i < 4; i++) mantlet(r, f, { c: [lapis, g.c, '#a8321e', lapis][i], layer: i === 1 ? Skin.plate : Skin.cloth, trim: gold.trim }, sh - 0.13 + i * 0.045, { off: 0.022 + i * 0.007, folds: 0, grow: 0.01 - i * 0.012, band: 0.007 });
   // The scarab, holding its ember.
   r.add(P.ball, B.torso, { c: lapis, metal: 0.7, layer: Skin.plate, at: [0, 1.27, 0.19], scale: [0.11, 0.13, 0.05] }).add(P.ball, B.torso, { c: fire, glow: 1.6, layer: Skin.bone, at: [0, 1.365, 0.215], scale: [0.07, 0.07, 0.04] });
   for (const s of [-1, 1]) for (let i = 0; i < 5; i++) r.add(tube([[s * 0.05, 1.29 - i * 0.012, 0.2], [s * (0.13 + i * 0.006), 1.35 - i * 0.035, 0.182 - i * 0.004], [s * (0.21 - i * 0.012), 1.4 - i * 0.055, 0.13 - i * 0.006]], [0.012, 0.016, 0.003], { seg: 5, steps: 7, squash: 0.5 }), B.torso, i % 2 ? { ...g, c: lapis, metal: 0.7 } : g);
   // Kilt, apron and a lion's share of gold.
-  skirtOf(r, f, { c: '#e2d6b8', layer: Skin.cloth, trim: g.c }, 0.6, { folds: 18, depth: 0.009, flare: 0.14, off: 0.034, from: hip + 0.05 });
-  tabard(r, f, { c: lapis, trim: g.c }, 0.085, 0.12, 0.44, false);
+  skirtOf(r, f, { c: '#e2d6b8', layer: Skin.cloth, trim: g.c }, 0.6, { folds: 18, depth: 0.009, flare: 0.22, off: 0.056, from: hip + 0.05 });
+  tabard(r, f, { c: lapis, trim: g.c }, 0.1, 0.15, 0.5, false, 0, 0.034);
   girdle(r, f, { trim: g.c, off: 0.05, y: hip + 0.09, wide: 0.07, pouches: 0 });
-  for (let i = 0; i < 6; i++) { const a = 0.35 + i * 0.36, l = i % 2 ? 0.16 : 0.28; r.pair(tube([[0.35 + Math.cos(a) * 0.12, 1.53 + Math.sin(a) * 0.12, -0.02], [0.35 + Math.cos(a) * (0.12 + l), 1.53 + Math.sin(a) * (0.12 + l), -0.06]], [0.034, 0.002], { seg: 5, steps: 2, squash: 0.5 }), B.armL, { ...g, c: '#ffe0a0' }); }
+  for (let i = 0; i < 6; i++) { const a = 0.35 + i * 0.36, l = i % 2 ? 0.16 : 0.28; r.pair(tube([[0.35 + Math.cos(a) * 0.12, 1.455 + Math.sin(a) * 0.12, -0.03], [0.35 + Math.cos(a) * (0.12 + l), 1.455 + Math.sin(a) * (0.12 + l), -0.06]], [0.034, 0.002], { seg: 5, steps: 2, squash: 0.5 }), B.armL, { ...g, c: '#ffe0a0' }); }
   // The jackal's head, under a striped cloth.
   const h = new Clay(0.0145, { c: '#1c1512', layer: Skin.hair, k: 0.03 }), z = 0.04;
   h.limb(B.head, [0, 1.5, 0], [0, 1.72, 0.0], 0.09, 0.08).ball(B.head, [0, 1.82, z - 0.02], [0.1, 0.105, 0.12]).limb(B.head, [0, 1.8, z + 0.06], [0, 1.75, z + 0.32], 0.066, 0.034).limb(B.head, [0, 1.745, z + 0.05], [0, 1.705, z + 0.27], 0.045, 0.024, { k: 0.012 }).ball(B.head, [0, 1.772, z + 0.345], [0.026, 0.02, 0.02], { c: '#080504', layer: Skin.leather });

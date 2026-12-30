@@ -5,3 +5,9 @@ dist/
 .env*
 *.log
 .DS_Store
+
+# Working files of art/, made again by its scripts
+art/*.npz
+art/sources/
+art/out/
+__pycache__/

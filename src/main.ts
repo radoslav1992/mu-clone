@@ -20,7 +20,11 @@ document.documentElement.classList.toggle('touch', isTouch);
 document.documentElement.style.setProperty('--iron-tile', `url(${ironTexture()})`);
 document.documentElement.style.setProperty('--murk', `url(${murkTexture()})`);
 
-await Promise.all([loadFigures(), loadThings()]);
+const boot = document.querySelector<HTMLElement>('#boot');
+try { await Promise.all([loadFigures(), loadThings()]); } catch (e) {
+  if (boot) { boot.classList.add('failed'); boot.lastElementChild!.textContent = 'The game could not be loaded. Check your connection, then reload the page.'; }
+  throw e;
+}
 const canvas = document.querySelector<HTMLCanvasElement>('#world')!;
 const game = new Game(canvas, document.querySelector<HTMLCanvasElement>('#overlay')!);
 dressInterface();
@@ -137,6 +141,7 @@ async function toCharacters() {
 const back = new URLSearchParams(location.search).get('checkout');
 if (back) history.replaceState(null, '', location.pathname);
 await toCharacters();
+boot?.remove();
 if (back === 'cancelled') hud.toast('Checkout cancelled. You were not charged.', 'bad');
 else if (back && store.user) {
   // Back from the payment page: return to the game, then wait for the webhook to land.

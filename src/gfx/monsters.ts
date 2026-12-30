@@ -104,6 +104,10 @@ function golem(r: RigBuilder, skin: number) {
   both(B.foreL, 17, [0.43, 1.04, 0.01], [0.155, 0.19, 0.155], [0, 0.9, 0.1]); both(B.foreL, 41, [0.43, 0.83, 0.05], [0.145, 0.12, 0.15], [0.3, 0, 0], dark);
   for (let i = 0; i < 3; i++) both(B.foreL, 43 + i, [0.44, 0.75, -0.02 + i * 0.075], [0.06, 0.07, 0.04], [0, 0, 0.2]);
   both(B.legL, 47, [0.16, 0.76, 0.01], [0.14, 0.2, 0.15], [0, 0.4, 0]); both(B.shinL, 53, [0.17, 0.36, 0], [0.135, 0.21, 0.14], [0, 1.2, 0], dark); both(B.shinL, 59, [0.18, 0.09, 0.05], [0.155, 0.1, 0.2], [0, 0, 0]);
+  // Smaller stones packed into every joint, one on either side of it, so that no daylight shows through him when he walks.
+  both(B.hips, 61, [0.13, 0.9, 0], [0.13, 0.11, 0.14], [0, 0.3, 0], dark); both(B.legL, 67, [0.165, 0.6, 0.005], [0.11, 0.1, 0.115], [0, 0.8, 0]); both(B.shinL, 73, [0.168, 0.54, 0.0], [0.105, 0.09, 0.11], [0.4, 0, 0], dark); both(B.shinL, 79, [0.175, 0.17, 0.01], [0.115, 0.09, 0.12], [0, 0.5, 0]);
+  both(B.torso, 83, [0.27, 1.47, -0.02], [0.14, 0.14, 0.15], [0, 0.4, 0], dark); both(B.armL, 89, [0.425, 1.19, 0], [0.095, 0.085, 0.095], [0, 0.2, 0]); both(B.foreL, 97, [0.43, 1.16, 0], [0.1, 0.09, 0.1], [0.3, 0, 0], dark); both(B.foreL, 101, [0.432, 0.93, 0.03], [0.115, 0.1, 0.115], [0, 0.6, 0]);
+  stone(B.torso, 103, [0, 1.27, 0], [0.24, 0.13, 0.18], [0, 0.9, 0]); stone(B.torso, 107, [0, 1.62, 0.03], [0.13, 0.11, 0.12], [0, 0.2, 0], dark);
   if (skin === 2) {
     // Coral has branched over the shoulders and the back, and shells have settled in the joints.
     const branch = (bone: B, at: V3, dir: V3, len: number, w: number, c: string, n: number, pair: boolean) => {

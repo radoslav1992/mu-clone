@@ -153,9 +153,9 @@ export function skirtOf(r: RigBuilder, f: Figure, c: { c: string; metal?: number
 }
 
 /** A strip of cloth down the front or the back. */
-export function tabard(r: RigBuilder, f: Figure, c: { c: string; trim?: string; slot?: number }, w0: number, w1: number, low: number, back = false, tatter = 0) {
-  const hip = f.bones[B.legL][2], y0 = hip + 0.07, cz = f.seg.torso.a[2], z0 = f.radius('torso', f.t('torso', y0), back ? Math.PI : 0) + 0.032, s = back ? -1 : 1, skin: Weights = (x, y) => { const k = (1 - THREE.MathUtils.smoothstep(y, low, hip)) * 0.55, l = THREE.MathUtils.smoothstep(x, -0.12, 0.12); return [[B.skirt, 1 - k], [B.legL, k * l], [B.legR, k * (1 - l)]]; };
-  sheet(r, B.skirt, (u, v, o, w) => { const q = 1 - v, x = (u - 0.5) * lerp(w0, w1, q ** 0.7), f2 = 0.011 * q * Math.sin(u * Math.PI * 5 + q * 1.4) + 0.006 * q * Math.cos(u * 21); return w.set(x * s, y0 - (y0 - low) * (q - ragged(u * 5, q, tatter)) - 0.05 * bump(u - 0.5, 0.3) * q ** 6, cz + s * (z0 + o + f2 + 0.05 * q - (Math.abs(x) * 0.5) ** 1.2 * (1 - q * 0.5))); }, { c: c.c, trim: c.trim, slot: c.slot, layer: Skin.cloth }, { nu: 14, nv: 9, th: 0.004, lining: true, skin, band: c.trim ? 0.013 : 0, lip: 0.0015, edges: [1, 0, 1] });
+export function tabard(r: RigBuilder, f: Figure, c: { c: string; trim?: string; slot?: number }, w0: number, w1: number, low: number, back = false, tatter = 0, /** Further out at the waist, to hang over a skirt. */ out = 0) {
+  const hip = f.bones[B.legL][2], y0 = hip + 0.07, cz = f.seg.torso.a[2], z0 = f.radius('torso', f.t('torso', y0), back ? Math.PI : 0) + 0.032 + out, s = back ? -1 : 1, skin: Weights = (x, y) => { const k = (1 - THREE.MathUtils.smoothstep(y, low, hip)) * 0.55, l = THREE.MathUtils.smoothstep(x, -0.12, 0.12); return [[B.skirt, 1 - k], [B.legL, k * l], [B.legR, k * (1 - l)]]; };
+  sheet(r, B.skirt, (u, v, o, w) => { const q = 1 - v, x = (u - 0.5) * lerp(w0, w1, q ** 0.7), f2 = 0.011 * q * Math.sin(u * Math.PI * 5 + q * 1.4) + 0.006 * q * Math.cos(u * 21); return w.set(x * s, y0 - (y0 - low) * (q - ragged(u * 5, q, tatter)) - 0.05 * bump(u - 0.5, 0.3) * q ** 6, cz + s * (z0 + o + f2 + (0.05 + out * 2.2) * q - (Math.abs(x) * 0.5) ** 1.2 * (1 - q * 0.5))); }, { c: c.c, trim: c.trim, slot: c.slot, layer: Skin.cloth }, { nu: 14, nv: 9, th: 0.004, lining: true, skin, band: c.trim ? 0.013 : 0, lip: 0.0015, edges: [1, 0, 1] });
 }
 
 /** A belt with a buckle, loops and a pouch or two. */

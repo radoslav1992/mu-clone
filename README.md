@@ -1,6 +1,6 @@
 # Vaelmoor
 
-A dark-fantasy 3D action RPG for desktop and mobile browsers. The server runs on Cloudflare Workers, Durable Objects and D1. Every model, texture, icon, sound and piece of music is generated in code, so the repository contains no asset files.
+A dark-fantasy 3D action RPG for desktop and mobile browsers. The server runs on Cloudflare Workers, Durable Objects and D1. The bodies, faces and some of the props start from free (CC0) human models and scans, listed with their sources in [art/README.md](art/README.md). Armour, monsters, lands, icons, sounds and music are generated in code.
 
 Design decisions and assumptions are in [NOTES.md](NOTES.md).
 
@@ -190,8 +190,11 @@ worker/       index.ts (REST routes), auth, characters, forge, crucible, shop, p
               rivalry.ts (who may strike whom, duels), guild.ts (all guilds and wars),
               ball.ts (hollowball)
 src/          game.ts (rendering loop, prediction, events), api, input, audio, music
-  gfx/        Surfaces, sculpted models, lighting, scenery, effects, item pictures
+  gfx/        Surfaces, models, lighting, scenery, effects, item pictures
+              figures.ts and things.ts read public/models/, forge.ts, armoury.ts,
+              helms.ts and tailor.ts dress the bodies, rig.ts puts a figure together
               lands.ts, sea.ts and desert.ts build the three lands past Rimewold,
               ring.ts the arena and ballfield.ts what a game of hollowball puts in it
   ui/         HUD, windows and menus
+art/          The scripts that make public/models/, with sources and licences
 ```

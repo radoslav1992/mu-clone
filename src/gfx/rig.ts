@@ -623,16 +623,21 @@ export class Rig {
 }
 
 /** Freezes a character in a pose as plain geometry, for statues and item pictures. */
-export function posed(geometry: THREE.BufferGeometry, pose: 'guard') {
+/** A figure of stone, standing with both hands on what it carries: a blade point down, or a staff upright. */
+export function posed(geometry: THREE.BufferGeometry, pose: 'guard' | 'staff') {
   const bones = skeleton(geometry.userData.bones), mesh = new THREE.SkinnedMesh(geometry);
   mesh.add(bones[0]);
   mesh.updateMatrixWorld(true);
   mesh.bind(new THREE.Skeleton(bones), new THREE.Matrix4());
-  if (pose === 'guard') {
+  {
     bones[B.armR].rotation.set(-0.42, 0, 0.42); bones[B.foreR].rotation.set(-0.95, 0, 0.72);
     bones[B.armL].rotation.set(-0.42, 0, -0.42); bones[B.foreL].rotation.set(-0.95, 0, -0.72);
-    bones[B.main].rotation.set(2.94, 0, 0.3); bones[B.head].rotation.set(0.14, 0, 0);
+    bones[B.head].rotation.set(0.14, 0, 0);
     bones[B.legL].rotation.set(0, 0, 0.09); bones[B.legR].rotation.set(0, 0, -0.09);
+    // Whatever it holds stands plumb in front of the middle, wherever the hands have ended up.
+    mesh.updateMatrixWorld(true);
+    const main = bones[B.main], arm = main.parent!, a = main.getWorldPosition(new THREE.Vector3()), b = bones[B.off].getWorldPosition(new THREE.Vector3()), stand = new THREE.Quaternion().setFromEuler(new THREE.Euler(pose === 'staff' ? -Math.PI / 2 : Math.PI / 2, 0, pose === 'staff' ? 0 : Math.PI / 2, 'YXZ'));
+    a.lerp(b, 0.5); if (pose === 'guard') { a.y -= 0.24; a.z += 0.03; } main.position.copy(arm.worldToLocal(a)); main.quaternion.copy(arm.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(stand));
   }
   mesh.updateMatrixWorld(true);
   const g = new THREE.BufferGeometry(), p = geometry.attributes.position, out = new Float32Array(p.count * 3), a = new THREE.Vector3();
