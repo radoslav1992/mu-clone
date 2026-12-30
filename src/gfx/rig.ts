@@ -4,6 +4,7 @@ import { Page, facePage, type Figure, type HairId } from './figures';
 import type { Clay } from './sculpt';
 import { lit } from './shading';
 import { Skin, skinLayers } from './surfaces';
+import { detail } from './sculpt';
 
 /**
  * A character is one geometry skinned to a small skeleton, so each costs one draw call (plus one
@@ -228,6 +229,35 @@ export class RigBuilder {
       });
       const e1 = new THREE.Vector3(...p[2]).sub(new THREE.Vector3(...p[0])), e2 = new THREE.Vector3(...p[1]).sub(new THREE.Vector3(...p[0])), out = e2.cross(e1).dot(new THREE.Vector3(...n[0])) > 0 !== mirror;
       for (let i = 0; i < rows - 1; i++) { const a = base + i * 2; if (s > 0 === out) this.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); else this.idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    }
+    return this;
+  }
+
+  /** Remembers where the creature is up to, so that fur can be laid on whatever is added after this. */
+  mark(): [number, number] { return [this.pos.length / 3, this.idx.length]; }
+  /** Lays fur, tuft by tuft, on everything added since the mark. Each tuft takes its colour and its bones from the skin under it.
+   *  `flow` says which way it lies, and `at` how long it is there (nought for bare skin). `bunch` is how many hairs a tuft holds. */
+  coat([v0, i0]: [number, number], o: { n: number; len: number; wide: number; lift?: number; tint?: [number, number]; tip?: string; bunch?: number; flow: (x: number, y: number, z: number) => V3; at?: (x: number, y: number, z: number, ny: number) => number }) {
+    const P = this.pos, N = this.nor, C = this.colr, I = this.idx, end = I.length, area = new THREE.Vector3(), a1 = new THREE.Vector3(), a2 = new THREE.Vector3(), nn = new THREE.Vector3(), f = new THREE.Vector3(), side = new THREE.Vector3(), tip = o.tip ? new THREE.Color(o.tip) : null;
+    const tx = Page.strands % 4, ty = Math.floor(Page.strands / 4), thin = detail.low ? 0.45 : 1, wide = o.wide * (detail.low ? 1.45 : 1), [dark, bright] = o.tint ?? [0.72, 1.3]; let acc = 0.5, seed = v0 * 7 + 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let t = i0; t < end; t += 3) {
+      const [a, b, c] = [I[t], I[t + 1], I[t + 2]]; if (a < v0 || b < v0 || c < v0) continue;
+      const g = (i: number, k: number) => P[i * 3 + k]; a1.set(g(b, 0) - g(a, 0), g(b, 1) - g(a, 1), g(b, 2) - g(a, 2)); a2.set(g(c, 0) - g(a, 0), g(c, 1) - g(a, 1), g(c, 2) - g(a, 2)); acc += area.crossVectors(a1, a2).length() * 0.5 * o.n * thin;
+      for (; acc > 1; acc--) {
+        let u = rnd(), w = rnd(); if (u + w > 1) { u = 1 - u; w = 1 - w; } const k = 1 - u - w, x = g(a, 0) * k + g(b, 0) * u + g(c, 0) * w, y = g(a, 1) * k + g(b, 1) * u + g(c, 1) * w, z = g(a, 2) * k + g(b, 2) * u + g(c, 2) * w;
+        nn.set(N[a * 3] * k + N[b * 3] * u + N[c * 3] * w, N[a * 3 + 1] * k + N[b * 3 + 1] * u + N[c * 3 + 1] * w, N[a * 3 + 2] * k + N[b * 3 + 2] * u + N[c * 3 + 2] * w).normalize();
+        const s = o.at ? o.at(x, y, z, nn.y) : 1; if (s <= 0.02) continue;
+        f.set(...o.flow(x, y, z)).addScaledVector(nn, -f.dot(nn)); if (f.lengthSq() < 0.02) f.set(0, -1, 0).addScaledVector(nn, nn.y); f.normalize(); side.crossVectors(nn, f).normalize(); f.addScaledVector(side, (rnd() - 0.5) * 0.5).normalize();
+        const l = o.len * s * (0.7 + rnd() * 0.65), h = (o.lift ?? 0.3) * l * (0.45 + rnd()), wd = wide * (0.55 + 0.45 * Math.min(1.4, s)) * (0.8 + rnd() * 0.4), shade = dark + (bright - dark) * rnd(), near = k > u && k > w ? a : u > w ? b : c, base = P.length / 3, fan = (o.bunch ?? 0.17), u0 = rnd() * (0.96 - fan * 2);
+        for (let i = 0; i < 6; i++) {
+          const q = (i >> 1) - 1, e = i & 1, sink = -0.004 - Math.abs(q) * wd * 0.16, m = e ? shade * 1.12 : shade * 0.62;
+          P.push(x + side.x * q * wd * 0.5 * (e ? 0.8 : 1) + nn.x * (sink + e * h) + f.x * e * l, y + side.y * q * wd * 0.5 * (e ? 0.8 : 1) + nn.y * (sink + e * h) + f.y * e * l, z + side.z * q * wd * 0.5 * (e ? 0.8 : 1) + nn.z * (sink + e * h) + f.z * e * l);
+          N.push(nn.x + side.x * q * 0.3, nn.y + side.y * q * 0.3, nn.z + side.z * q * 0.3); const T = e && tip ? 0.55 : 0; C.push((C[near * 3] * (1 - T) + (tip?.r ?? 0) * T) * m, (C[near * 3 + 1] * (1 - T) + (tip?.g ?? 0) * T) * m, (C[near * 3 + 2] * (1 - T) + (tip?.b ?? 0) * T) * m);
+          this.mat.push(0, 0, 0, Skin.hair); this.uv.push((tx + 0.02 + u0 + (q + 1) * fan) / 4, (ty + 0.02 + e * 0.94) / 4); for (let j = 0; j < 4; j++) { this.bone.push(this.bone[near * 4 + j]); this.weight.push(this.weight[near * 4 + j]); }
+        }
+        // Wound so that the lit face looks out.
+        for (const [p, q, r] of [[0, 1, 2], [1, 3, 2], [2, 3, 4], [3, 5, 4]]) this.idx.push(base + p, base + q, base + r);
+      }
     }
     return this;
   }

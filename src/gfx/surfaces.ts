@@ -242,7 +242,7 @@ export type SurfaceId = keyof typeof RECIPES;
 // ---------------------------------------------------------------- character materials
 
 /** Layers of the texture array that characters sample. Stored as normal.xy, tone, roughness. */
-export const enum Skin { cloth, plate, leather, flesh, bone, mail, hair, scale, etched }
+export const enum Skin { cloth, plate, leather, flesh, bone, mail, hair, scale, etched, bark }
 const LAYERS: [depth: number, code: string][] = [
   [10, `float H(vec2 uv) { vec2 p = uv * 40.0; float o = step(0.5, fract((floor(p.x) + floor(p.y)) * 0.5)); return mix(abs(sin(p.x * 3.1416)), abs(sin(p.y * 3.1416)), o) * 0.22 + fbm2(uv, vec2(7.0, 3.0)) * 0.9; }
     void L(vec2 uv, float h, out float t, out float r) { t = 0.55 + 0.75 * fbm(uv, 5.0) * (0.75 + 0.35 * h); r = 0.93; }`],
@@ -268,6 +268,9 @@ const LAYERS: [depth: number, code: string][] = [
   [7, `float vine(vec2 uv) { vec2 p = uv * 6.0, id = floor(p), f = fract(p) - 0.5; float w = mod(id.x + id.y, 2.0) * 2.0 - 1.0, d = length(f) + 1e-4, a = atan(f.y * w, f.x), t = log(d * 2.0) * 0.62 + a / 6.2832, l = abs(fract(t) - 0.5), lf = smoothstep(0.24, 0.0, abs(fract(a * 0.95493 + log(d) * 2.2) - 0.5)) * smoothstep(0.10, 0.2, d) * smoothstep(0.5, 0.42, d); return max(smoothstep(0.16, 0.06, l) * smoothstep(0.05, 0.10, d) * smoothstep(0.53, 0.47, d), lf * 0.7 * step(0.12, l)) + smoothstep(0.055, 0.035, d); }
     float H(vec2 uv) { return 0.5 - vine(uv) * 0.16 + (fbm(uv, 7.0) - 0.5) * 0.3; }
     void L(vec2 uv, float h, out float t, out float r) { float v = vine(uv); t = 0.80 + 0.40 * fbm(uv, 5.0) - v * 0.42; r = 0.25 + 0.22 * smoothstep(0.35, 0.72, fbm(uv + 0.4, 9.0)) + v * 0.18; }`],
+  // Old bark: long plates with deep cracks between them.
+  [34, `float H(vec2 uv) { float w = fbm2(uv, vec2(5.0, 3.0)) * 0.10; float a = ridge(vec2(uv.x + w, uv.y), vec2(9.0, 2.0)); vec4 c = cells(vec2(uv.x + w, uv.y) * vec2(9.0, 3.0), vec2(9, 3), 0.8); return a * a * 0.8 + smoothstep(0.0, 0.12, c.x) * 0.35 + (fbm(uv, 28.0) - 0.5) * 0.25; }
+    void L(vec2 uv, float h, out float t, out float r) { float k = smoothstep(0.25, 0.95, h); t = mix(0.16, 1.0, k) * (0.65 + 0.75 * fbm(uv, 6.0)); r = 0.92; }`],
 ];
 
 // ---------------------------------------------------------------- rendering the recipes

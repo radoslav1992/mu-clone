@@ -6,7 +6,7 @@ import { Page, figure, type Figure, type SegId } from './figures';
 import { horn, slices } from './helms';
 import { B, MIRROR, P, type Hide, type PartOpts, type RigBuilder, type V3, type Weights } from './rig';
 import { PI, along } from './parts';
-import { tube } from './sculpt';
+import { honed, tube } from './sculpt';
 import { Skin } from './surfaces';
 import { baldric, crackOn, tint } from './tailor';
 
@@ -94,7 +94,7 @@ const rolledRag = (r: RigBuilder, f: Figure, c: string) => sheet(r, B.shinL, ove
 /** One bit of an axe: a flat cheek, a hollow back and a long curved edge. */
 export function bit(half: number, reach: number, thick = 0.012) {
   const e = new THREE.Shape(); e.moveTo(-0.055, 0); e.quadraticCurveTo(-0.07, reach * 0.4, -half, reach * 0.66); e.quadraticCurveTo(-half * 0.4, reach * 1.02, half, reach * 0.66); e.quadraticCurveTo(0.07, reach * 0.4, 0.055, 0);
-  return new THREE.ExtrudeGeometry(e, { depth: thick, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.013, bevelSegments: 2, curveSegments: 12 }).translate(0, 0, -thick / 2);
+  return honed(e, thick * 1.9, Math.min(0.04, half * 0.28));
 }
 
 /** A lord of the pit: a slab of muscle whose skin has split over the furnace inside. */
@@ -124,7 +124,7 @@ export function pitLord(r: RigBuilder, skin: number) {
   r.add(tube([along(-0.48), along(1.0)], [0.028, 0.032, 0.03], { seg: 10, steps: 4 }), B.main, { c: '#33241a', layer: Skin.leather }).add(P.ball, B.main, { c: m.trim!, metal: 0.92, layer: Skin.plate, at: along(-0.5), scale: 0.1 }); for (let i = 0; i < 9; i++) r.add(new THREE.TorusGeometry(0.031, 0.007, 5, 16), B.main, { c: '#1c1410', layer: Skin.leather, at: along(-0.4 + i * 0.075) });
   const e = new THREE.Shape(); e.moveTo(-0.26, 0.02); e.quadraticCurveTo(-0.3, 0.22, -0.42, 0.42); e.quadraticCurveTo(-0.02, 0.62, 0.46, 0.4); e.quadraticCurveTo(0.24, 0.26, 0.2, 0.02);
   const hole = new THREE.Path(); hole.moveTo(-0.17, 0.12); hole.lineTo(0.12, 0.12); hole.lineTo(0.14, 0.2); hole.lineTo(-0.2, 0.22); e.holes.push(hole);
-  const axe = new THREE.ExtrudeGeometry(e, { depth: 0.02, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.03, bevelSegments: 2, curveSegments: 14 }).translate(0, 0, -0.01);
+  const axe = honed(e, 0.03, 0.045);
   r.add(axe, B.main, { metal: 0.92, layer: Skin.plate, c: skin ? '#a0525a' : '#8c857e', at: along(0.76), rot: [0, PI / 2, 0] }).add(axe, B.main, { c: m.trim!, metal: 0.92, layer: Skin.plate, at: along(0.76), rot: [PI, PI / 2, 0], scale: [0.55, 0.55, 0.9] });
   r.add(P.box, B.main, { c: fire, glow: 1.7, at: along(0.785, 0, 0.165), scale: [0.03, 0.09, 0.31] });
   return f;

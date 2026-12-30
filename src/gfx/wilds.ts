@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { boulder } from './nature';
 import { PI, along, cape, mid, shell, smooth, web, type Look } from './parts';
 import { B, HUMAN, P, type Bones, type Hide, type PartOpts, type RigBuilder, type Weights } from './rig';
-import { Clay, drape, tube, type ClayOpts, type V3 } from './sculpt';
+import { Clay, drape, honed, tube, type ClayOpts, type V3 } from './sculpt';
 import { Skin } from './surfaces';
 import { Page, figure } from './figures';
 import { girdle, gorget, skirtOf, tabard } from './armoury';
@@ -39,24 +39,25 @@ export const aim = (g: THREE.BufferGeometry, at: V3, dir: V3, up: V3) => {
 /** Moves smoothly from the upper bone of a wing to the outer one. */
 const wingSkin = (wrist: number, [inner, outer]: [B, B] = [B.armL, B.foreL]): Weights => (x) => { const k = smooth(Math.abs(x), wrist - 0.16, wrist + 0.2); return [[inner, 1 - k], [outer, k]]; };
 
-interface Plumage { root: V3; wrist: V3; tip: V3; len: number; /** Flight feathers, their tips, and the two rows of coverts above them. */ c: [string, string, string, string]; glow?: number; wide?: number; /** The two bones of the left wing, where they are not the arms. */ bones?: [B, B] }
+interface Plumage { thick?: number; root: V3; wrist: V3; tip: V3; len: number; /** Flight feathers, their tips, and the two rows of coverts above them. */ c: [string, string, string, string]; glow?: number; wide?: number; /** The two bones of the left wing, where they are not the arms. */ bones?: [B, B] }
 /** A spread wing: flight feathers fanned from the wrist, with two rows of coverts lying over their roots. */
 export function plumes(r: RigBuilder, o: Plumage) {
   const arm = new THREE.CatmullRomCurve3([o.root, [mid(o.root[0], o.wrist[0], 0.5), mid(o.root[1], o.wrist[1], 0.4), o.wrist[2] - 0.05] as V3, o.wrist, [mid(o.wrist[0], o.tip[0], 0.55), mid(o.wrist[1], o.tip[1], 0.45), o.wrist[2] - 0.02] as V3, o.tip].map((p) => new THREE.Vector3(...(p as V3)))), skin = wingSkin(o.wrist[0], o.bones), wide = o.wide ?? 0.15;
-  r.pair(tube(arm.getPoints(8), [0.07, 0.06, 0.05, 0.02], { seg: 7, steps: 12 }), B.armL, { c: o.c[3], layer: Skin.hair, skin });
   for (const [n, k, y, c] of [[19, 1, 0, o.c[0]], [16, 0.56, 0.022, o.c[2]], [13, 0.31, 0.044, o.c[3]]] as const) for (let i = 0; i < n; i++) {
     const t = i / (n - 1), p = arm.getPoint(t), out = Math.max(0, (t - 0.45) / 0.55), a = 0.04 + t * 0.34 + out ** 1.25 * 1.02, dir: V3 = [Math.sin(a), -0.07, -Math.cos(a)];
     const l = o.len * k * (0.72 + 0.34 * Math.sin(PI * Math.min(1, 0.1 + t * 0.8)) + 0.12 * out), at: V3 = [p.x, p.y + y + (i % 2) * 0.006, p.z + 0.02], w = wide * (k === 1 ? 1 : 0.92), shade = 0.86 + ((i * 7) % 5) * 0.065;
     r.pair(aim(leaf(l, w, 0.1, true), at, dir, [0, 1, 0]), B.armL, { c: tone(c, shade), layer: Skin.hair, skin });
     if (k === 1) r.pair(aim(leaf(l * 0.42, w * 0.86, 0.14, true), [at[0] + dir[0] * l * 0.6, at[1] + 0.008 - l * 0.075, at[2] + dir[2] * l * 0.6], [dir[0], -0.16, dir[2]], [0, 1, 0]), B.armL, { c: tone(o.c[1], shade), glow: o.glow, layer: Skin.hair, skin });
   }
+  const down = r.mark(); r.pair(tube(arm.getPoints(8), [o.thick ?? 0.07, 0.06, 0.05, 0.02], { seg: 8, steps: 14, squash: 0.8 }), B.armL, { c: o.c[3], layer: Skin.leather, skin });
+  r.coat(down, { n: 560, len: 0.12, wide: 0.075, lift: 0.14, tint: [0.8, 1.35], flow: (x) => [Math.sign(x) * 0.55, -0.05, -1] });
 }
 
 // ---------------------------------------------------------------- Elmhallow
 
 /** Thornling: a bulb that pulled up its own roots and learned to bite. */
 export function thornling(r: RigBuilder) {
-  const stem: ClayOpts = { c: '#5c7a38', layer: Skin.leather, k: 0.04 }, root = { c: '#7a5a38', layer: Skin.bone }, thorn = { c: '#d8c890', layer: Skin.bone }, petal = ['#c8486a', '#e07a90', '#a8325a'];
+  const stem: ClayOpts = { c: '#5c7a38', layer: Skin.leather, k: 0.04 }, root = { c: '#8a6a44', layer: Skin.bark }, thorn = { c: '#d8c890', layer: Skin.bone }, petal = ['#c8486a', '#e07a90', '#a8325a'];
   const c = new Clay(0.022, stem);
   c.ball(B.hips, [0, 0.98, 0], [0.12, 0.12, 0.11], { c: '#7a5a38' }).limb(B.torso, [0, 1.02, 0], [0.02, 1.3, 0.02], 0.1, 0.085).limb(B.torso, [0.02, 1.3, 0.02], [0, 1.5, 0], 0.085, 0.06).ball(B.torso, [0, 1.2, 0.05], [0.1, 0.13, 0.08], { c: '#8a9a50' });
   c.pair(B.armL, B.armR, (n, q) => c.limb(n, [q * 0.1, 1.42, 0], [q * 0.28, 1.45, 0], 0.04, 0.036).limb(n, [q * 0.28, 1.45, 0], [q * 0.36, 1.18, 0], 0.036, 0.03)); c.pair(B.foreL, B.foreR, (n, q) => c.limb(n, [q * 0.365, 1.17, 0], [q * 0.39, 0.9, 0.02], 0.032, 0.042));
@@ -97,7 +98,7 @@ export function poacher(r: RigBuilder) {
 /** Woken Elm, and Old Harrowroot whose shade kills whatever grows under it. */
 export function treant(r: RigBuilder, skin: number) {
   const lord = skin === 1, bark = lord ? '#4e4438' : '#6d5a42', pale = lord ? '#7a6c58' : '#93805e', light = lord ? '#b8ff4a' : '#ffd24a', leaves = lord ? ['#8a3a1c', '#b8601e', '#6a2418', '#c88a2a'] : ['#5a7a2e', '#7a9a3a', '#48682a', '#94a648'];
-  const c = new Clay(0.027, { c: bark, layer: Skin.bone, k: 0.06 });
+  const c = new Clay(0.027, { c: bark, layer: Skin.bark, k: 0.06 });
   c.limb(B.hips, [0, 0.92, 0], [0, 1.1, 0], 0.2, 0.21).limb(B.torso, [0, 1.08, 0], [0, 1.45, -0.03], 0.21, 0.28).ball(B.torso, [0, 1.5, -0.04], [0.34, 0.19, 0.24]).limb(B.head, [0, 1.52, 0.02], [0, 1.78, 0.07], 0.18, 0.15);
   c.pair(B.armL, B.armR, (n, q) => c.ball(n, [q * 0.36, 1.52, 0], [0.16, 0.15, 0.16]).limb(n, [q * 0.38, 1.46, 0], [q * 0.44, 1.18, 0.02], 0.105, 0.085)); c.pair(B.foreL, B.foreR, (n, q) => c.limb(n, [q * 0.44, 1.18, 0.02], [q * 0.46, 0.86, 0.04], 0.09, 0.115).ball(n, [q * 0.48, 1.02, 0.0], [0.09, 0.09, 0.08]));
   c.pair(B.legL, B.legR, (n, q) => c.limb(n, [q * 0.14, 0.95, 0], [q * 0.19, 0.52, 0.03], 0.15, 0.12)); c.pair(B.shinL, B.shinR, (n, q) => c.limb(n, [q * 0.19, 0.52, 0.03], [q * 0.2, 0.08, 0], 0.125, 0.15));
@@ -105,15 +106,18 @@ export function treant(r: RigBuilder, skin: number) {
   c.pair(B.head, B.head, (n, q) => c.limb(n, [q * 0.16, 1.86, 0.12], [q * 0.015, 1.765, 0.225], 0.04, 0.042, { c: pale, k: 0.025 }).limb(n, [q * 0.13, 1.68, 0.13], [q * 0.1, 1.55, 0.14], 0.035, 0.04, { c: pale, k: 0.03 })).limb(B.head, [0, 1.77, 0.21], [0, 1.655, 0.265], 0.022, 0.036, { c: pale, k: 0.025 }).pair(B.head, B.head, (n, q) => c.ball(n, [q * 0.08, 1.738, 0.2], [0.048, 0.026, 0.06], { mode: 'cut', k: 0.016, rot: [0, 0, q * 0.45] }).limb(n, [0, 1.6, 0.24], [q * 0.115, 1.565, 0.16], 0.028, 0.02, { mode: 'cut', k: 0.014 }));
   c.ball(B.torso, [0, 1.3, 0.24], lord ? [0.12, 0.17, 0.11] : [0.06, 0.09, 0.07], { mode: 'cut', k: 0.03 });
   r.clay(c);
+  // Real roots at the feet, and a real stump split open across the shoulders.
+  const wood = { c: lord ? '#9a8c7c' : '#d8c4a4', layer: Skin.bark }; r.thing('tree_stump_01', B.shinL, { ...wood, at: [0.2, -0.02, 0.02], rot: [0, 0.6, 0], scale: [0.36, 0.62, 0.36] }, true, 1.5); r.thing('tree_stump_02', B.torso, { ...wood, at: [0, 1.72, -0.05], rot: [PI, 0.4, 0], scale: [0.6, 0.62, 0.46] }, false, 1.4);
+  r.thing('dead_quiver_trunk', B.armL, { ...wood, at: [0.36, 1.68, 0], rot: [0, 0, PI - 0.16], scale: [0.62, 0.26, 0.62] }, true, 1.5);
   r.pair(P.ball, B.head, { c: light, glow: 2, at: [0.078, 1.737, 0.172], rot: [0, 0, 0.45], scale: [0.058, 0.026, 0.04] }); r.add(P.ball, B.head, { c: tone(light, 0.6), glow: 0.5, at: [0, 1.588, 0.17], scale: [0.17, 0.04, 0.07] }); r.add(P.ball, B.torso, { c: light, glow: lord ? 1.3 : 0.8, layer: Skin.bone, at: [0, 1.3, 0.13], scale: lord ? [0.17, 0.26, 0.1] : [0.09, 0.13, 0.08] });
   // Ropes of root climb the legs and wind about the trunk.
-  for (let i = 0; i < 9; i++) { const a = i * 0.698 + 0.2, t = (k: number, y: number, d: number): V3 => [Math.sin(a + k) * d, y, Math.cos(a + k) * d * 0.86]; r.add(tube([t(0, 0.9, 0.2), t(0.35, 1.12, 0.225), t(0.7, 1.34, 0.27), t(1.0, 1.56, 0.29)], [0.045, 0.035, 0.03, 0.012], { seg: 6, steps: 10 }), B.torso, { c: i % 2 ? pale : bark, layer: Skin.bone, skin: (_x, y) => { const k = smooth(y, 0.98, 1.16); return [[B.hips, 1 - k], [B.torso, k]]; } }); }
-  for (let i = 0; i < 6; i++) { const a = i * 1.047 + 0.3, s = Math.sin(a), z = Math.cos(a); r.pair(tube([[0.2 + s * 0.1, 0.34, z * 0.1], [0.2 + s * 0.16, 0.12, z * 0.16], [0.2 + s * 0.3, 0.01, z * 0.32]], [0.05, 0.045, 0.008], { seg: 6, steps: 7 }), B.shinL, { c: i % 2 ? pale : bark, layer: Skin.bone }); r.pair(tube([[0.18 + s * 0.11, 0.86, z * 0.12], [0.2 + s * 0.12, 0.6, z * 0.13 + 0.02], [0.2 + s * 0.09, 0.42, z * 0.1]], [0.028, 0.032, 0.02], { seg: 5, steps: 5 }), B.legL, { c: i % 2 ? pale : bark, layer: Skin.bone }); }
-  for (let i = 0; i < 4; i++) r.pair(tube([[0.44 + (i % 2) * 0.05, 0.84, -0.03 + i * 0.04], [0.5 - i * 0.02, 0.66, -0.06 + i * 0.065], [0.45 - i * 0.02, 0.48 - (i % 2) * 0.05, -0.02 + i * 0.07]], [0.042, 0.03, 0.004], { seg: 6, steps: 7 }), B.foreL, { c: i % 2 ? pale : bark, layer: Skin.bone });
+  for (let i = 0; i < 9; i++) { const a = i * 0.698 + 0.2, t = (k: number, y: number, d: number): V3 => [Math.sin(a + k) * d, y, Math.cos(a + k) * d * 0.86]; r.add(tube([t(0, 0.9, 0.2), t(0.35, 1.12, 0.225), t(0.7, 1.34, 0.27), t(1.0, 1.56, 0.29)], [0.045, 0.035, 0.03, 0.012], { seg: 6, steps: 10 }), B.torso, { c: i % 2 ? pale : bark, layer: Skin.bark, skin: (_x, y) => { const k = smooth(y, 0.98, 1.16); return [[B.hips, 1 - k], [B.torso, k]]; } }); }
+  for (let i = 0; i < 6; i++) { const a = i * 1.047 + 0.3, s = Math.sin(a), z = Math.cos(a); r.pair(tube([[0.2 + s * 0.1, 0.34, z * 0.1], [0.2 + s * 0.16, 0.12, z * 0.16], [0.2 + s * 0.3, 0.01, z * 0.32]], [0.05, 0.045, 0.008], { seg: 6, steps: 7 }), B.shinL, { c: i % 2 ? pale : bark, layer: Skin.bark }); r.pair(tube([[0.18 + s * 0.11, 0.86, z * 0.12], [0.2 + s * 0.12, 0.6, z * 0.13 + 0.02], [0.2 + s * 0.09, 0.42, z * 0.1]], [0.028, 0.032, 0.02], { seg: 5, steps: 5 }), B.legL, { c: i % 2 ? pale : bark, layer: Skin.bark }); }
+  for (let i = 0; i < 4; i++) r.pair(tube([[0.44 + (i % 2) * 0.05, 0.84, -0.03 + i * 0.04], [0.5 - i * 0.02, 0.66, -0.06 + i * 0.065], [0.45 - i * 0.02, 0.48 - (i % 2) * 0.05, -0.02 + i * 0.07]], [0.042, 0.03, 0.004], { seg: 6, steps: 7 }), B.foreL, { c: i % 2 ? pale : bark, layer: Skin.bark });
   // Boughs, twigs, and the leaves they still carry.
   const twig = (bone: B, a: V3, d: V3, l: number, w: number, n: number, pair: boolean, bare: boolean, seed: number) => {
     const e: V3 = [a[0] + d[0] * l, a[1] + d[1] * l, a[2] + d[2] * l], put = (g: THREE.BufferGeometry, o: PartOpts) => (pair ? r.pair(g, bone, o) : r.add(g, bone, o));
-    put(tube([a, [mid(a[0], e[0], 0.5) + 0.03, mid(a[1], e[1], 0.5) + 0.02, mid(a[2], e[2], 0.5)], e], [w, w * 0.72, n ? w * 0.5 : 0.004], { seg: 6, steps: 5 }), { c: seed % 2 ? pale : bark, layer: Skin.bone });
+    put(tube([a, [mid(a[0], e[0], 0.5) + 0.03, mid(a[1], e[1], 0.5) + 0.02, mid(a[2], e[2], 0.5)], e], [w, w * 0.72, n ? w * 0.5 : 0.004], { seg: 6, steps: 5 }), { c: seed % 2 ? pale : bark, layer: Skin.bark });
     if (n) { for (const s of [-1, 1]) twig(bone, [mid(a[0], e[0], 0.62), mid(a[1], e[1], 0.62), mid(a[2], e[2], 0.62)], [d[0] + s * 0.55, d[1] * 0.85 + 0.1, d[2] + s * 0.42 * (seed % 2 ? 1 : -1)], l * 0.62, w * 0.6, n - 1, pair, bare, seed * 2 + s); twig(bone, e, [d[0] * 0.8, d[1] + 0.2, d[2] * 0.8], l * 0.5, w * 0.5, 0, pair, bare, seed + 5); return; }
     if (!bare) for (let i = 0; i < 9; i++) { const q = i * 2.4 + seed, u = 1 - ((i + 0.5) / 9) * 1.5, h = Math.sqrt(Math.max(0, 1 - u * u)), n3: V3 = [Math.cos(q) * h, u, Math.sin(q) * h]; put(aim(leaf(0.2 + (i % 3) * 0.04, 0.12, 0.25), [e[0] + n3[0] * 0.09, e[1] + n3[1] * 0.08, e[2] + n3[2] * 0.09], [n3[0], n3[1] * 0.5 - 0.15, n3[2]], [n3[0] * 0.4, 1, n3[2] * 0.4]), { c: leaves[(i + seed + 12) % 4], layer: Skin.leather }); }
   };
@@ -159,7 +163,7 @@ export function brute(r: RigBuilder, skin: number) {
     r.add(new THREE.TorusGeometry(0.075, 0.009, 6, 20), B.hips, { ...iron, at: [0.225, 0.94, 0.09], rot: [0, 0.9, 0] }); for (let i = 0; i < 5; i++) { const a = -0.9 + i * 0.45; r.add(P.box, B.hips, { c: i % 2 ? '#b08a4a' : '#7a746c', metal: 0.88, at: [0.235 + Math.sin(a) * 0.03, 0.83 - Math.cos(a) * 0.03, 0.09 - Math.sin(a) * 0.08], rot: [a * 0.6, 0, 0], scale: [0.012, 0.13, 0.018] }).add(P.ring, B.hips, { c: i % 2 ? '#b08a4a' : '#7a746c', metal: 0.88, at: [0.235 + Math.sin(a) * 0.03, 0.9 - Math.cos(a) * 0.03, 0.09 - Math.sin(a) * 0.06], rot: [0, PI / 2, 0], scale: [0.04, 0.04, 0.06] }); }
     r.add(tube([along(-0.65), along(0.0), along(0.95)], [0.024, 0.027, 0.026], { seg: 8, steps: 6 }), B.main, { c: '#4a3222', layer: Skin.leather });
     const e = new THREE.Shape(); e.moveTo(0.02, -0.09); e.quadraticCurveTo(0.2, -0.1, 0.36, -0.3); e.quadraticCurveTo(0.48, 0, 0.36, 0.3); e.quadraticCurveTo(0.2, 0.1, 0.02, 0.09); e.closePath();
-    for (const s of [1, -1]) r.add(new THREE.ExtrudeGeometry(e, { depth: 0.012, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.018, bevelSegments: 2, curveSegments: 12 }).translate(0, 0, -0.006), B.main, { c: '#a8a49c', metal: 0.95, layer: Skin.plate, at: along(0.76), rot: [PI / 2, PI / 2 * (s > 0 ? 1 : 3), 0] });
+    for (const s of [1, -1]) r.add(honed(e, 0.026, 0.045), B.main, { c: '#a8a49c', metal: 0.95, layer: Skin.plate, at: along(0.76), rot: [PI / 2, PI / 2 * (s > 0 ? 1 : 3), 0] });
     for (const z of [0.62, 0.9]) r.add(P.ring, B.main, { ...iron, at: along(z), scale: [0.09, 0.09, 0.2] }); r.add(P.spike, B.main, { ...iron, at: along(1.06), rot: [PI / 2, 0, 0], scale: [0.06, 0.2, 0.06] });
     return;
   }
@@ -169,7 +173,7 @@ export function brute(r: RigBuilder, skin: number) {
   r.add(tube([along(-0.42), along(0.24)], [0.028, 0.03], { seg: 8, steps: 3 }), B.main, { c: '#2a1a14', layer: Skin.leather });
   const e = new THREE.Shape(); e.moveTo(-0.06, 0); e.lineTo(0.2, 0.06); e.quadraticCurveTo(0.3, 0.6, 0.26, 1.16); e.lineTo(0.1, 1.3); e.lineTo(0.05, 1.12); e.lineTo(-0.06, 1.1); e.closePath();
   const hole = new THREE.Path(); hole.absarc(0.14, 1.05, 0.045, 0, PI * 2, true); e.holes.push(hole);
-  r.add(new THREE.ExtrudeGeometry(e, { depth: 0.016, bevelEnabled: true, bevelSize: 0.016, bevelThickness: 0.016, bevelSegments: 2, curveSegments: 12 }).translate(0, 0, -0.008), B.main, { c: '#8a8480', metal: 0.94, layer: Skin.plate, at: along(0.2), rot: [PI / 2, -PI / 2, 0] });
+  r.add(honed(e, 0.028, 0.035), B.main, { c: '#8a8480', metal: 0.94, layer: Skin.plate, at: along(0.2), rot: [PI / 2, -PI / 2, 0] });
   for (let i = 0; i < 8; i++) r.add(P.cone, B.main, { c: '#8a8480', metal: 0.94, layer: Skin.plate, at: along(0.34 + i * 0.115, 0, -0.29 - Math.sin(i * 0.4) * 0.01), rot: [PI - 0.3, 0, 0], scale: [0.03, 0.09, 0.055] });
 }
 
@@ -214,7 +218,7 @@ export function fiend(r: RigBuilder, skin: number) {
   const g = { c: iron.trim!, metal: 0.92, layer: Skin.plate };
   r.add(tube([along(-0.3), along(0.14)], [0.026, 0.026], { seg: 8, steps: 3 }), B.foreR, { c: '#2a1a14', layer: Skin.leather }); r.add(P.ball, B.foreR, { ...g, at: along(-0.33), scale: 0.085 }); for (const s of [-1, 1]) r.add(tube([along(0.15), along(0.18, 0, s * 0.18), along(0.3, 0, s * 0.27)], [0.034, 0.026, 0.004], { seg: 7 }), B.foreR, g);
   const e = new THREE.Shape(); e.moveTo(-0.075, 0); for (let i = 0; i < 6; i++) { e.lineTo(-0.11 + i * 0.006, 0.16 + i * 0.2); e.lineTo(-0.07 + i * 0.006, 0.24 + i * 0.2); } e.lineTo(0, 1.55); for (let i = 5; i >= 0; i--) { e.lineTo(0.07 - i * 0.006, 0.24 + i * 0.2); e.lineTo(0.11 - i * 0.006, 0.16 + i * 0.2); } e.lineTo(0.075, 0); e.closePath();
-  r.add(new THREE.ExtrudeGeometry(e, { depth: 0.012, bevelEnabled: true, bevelSize: 0.014, bevelThickness: 0.016, bevelSegments: 2 }).translate(0, 0, -0.006), B.foreR, { c: '#4a3a38', metal: 0.92, layer: Skin.plate, at: along(0.17), rot: [PI / 2, PI / 2, 0] }); for (const s of [-1, 1]) r.add(P.box, B.foreR, { c: light, glow: 1.5, layer: Skin.bone, at: along(0.84, s * 0.022), scale: [0.006, 0.03, 1.1] });
+  r.add(honed(e, 0.026, 0.022), B.foreR, { c: '#4a3a38', metal: 0.92, layer: Skin.plate, at: along(0.17), rot: [PI / 2, PI / 2, 0] }); for (const s of [-1, 1]) r.add(P.box, B.foreR, { c: light, glow: 1.5, layer: Skin.bone, at: along(0.84, s * 0.022), scale: [0.006, 0.03, 1.1] });
 }
 
 // ---------------------------------------------------------------- the Firmament
@@ -225,10 +229,10 @@ export const ALOFT = 1.5;
 /** Gale Harrier: half a woman's shape, all of an eagle's temper. */
 export function harpy(r: RigBuilder) {
   const down: ClayOpts = { c: '#8f9cb4', layer: Skin.hair }, scale = { c: '#c8a04a', layer: Skin.scale }, claw = { c: '#241f22', layer: Skin.bone }, bronze: Look = { c: '#8a7a9a', trim: '#e0d4ff', metal: 0.9, layer: Skin.plate };
-  const f = figure('ranger'), feather: Hide = { c: '#8f9cb4', layer: Skin.hair, puff: 0.004 }, flesh = fleshOf(Page.maid, '#cfd0e4'); r.on(f);
-  r.body({ page: Page.maid, tone: '#cfd0e4', hair: 'long01', dye: '#dfe4f2', eyes: { c: '#ffc83a', glow: 0.8 }, trunk: (x, y, _z, b) => (b === B.torso || b === B.hips || b === B.head || (b === B.armL || b === B.armR) && Math.abs(x) < 0.235 ? (y > f.bones[B.armL][2] + 0.03 ? flesh : feather) : null), hands: null, feet: null });
+  const f = figure('ranger'), feather: Hide = { c: '#8f9cb4', layer: Skin.hair, puff: 0.004 }, flesh = fleshOf(Page.maid, '#cfd0e4'), [, sx, sy, sz] = f.bones[B.armL]; r.on(f);
+  r.body({ page: Page.maid, tone: '#cfd0e4', hair: 'long01', dye: '#dfe4f2', eyes: { c: '#ffc83a', glow: 0.8 }, trunk: (x, y, _z, b) => (b === B.torso || b === B.hips || b === B.head || ((b === B.armL || b === B.armR) && y > sy - 0.03 && Math.abs(x) < sx + 0.05) ? (y > f.bones[B.armL][2] + 0.03 ? flesh : feather) : null), hands: null, feet: null });
   r.limbs({
-    [B.armL]: [B.torso, 0.15, 1.4, -0.03], [B.foreL]: [B.armL, 0.78, 1.59, -0.02], [B.armR]: [B.torso, -0.15, 1.4, -0.03], [B.foreR]: [B.armR, -0.78, 1.59, -0.02], [B.main]: [0, 0, 0, 0], [B.off]: [0, 0, 0, 0], [B.wingL]: [0, 0, 0, 0], [B.tipL]: [0, 0, 0, 0], [B.wingR]: [0, 0, 0, 0], [B.tipR]: [0, 0, 0, 0],
+    [B.armL]: [B.torso, sx, sy, sz], [B.foreL]: [B.armL, 0.8, sy + 0.17, sz], [B.armR]: [B.torso, -sx, sy, sz], [B.foreR]: [B.armR, -0.8, sy + 0.17, sz], [B.main]: [0, 0, 0, 0], [B.off]: [0, 0, 0, 0], [B.wingL]: [0, 0, 0, 0], [B.tipL]: [0, 0, 0, 0], [B.wingR]: [0, 0, 0, 0], [B.tipR]: [0, 0, 0, 0],
     [B.legL]: [0, 0.1, 0.96, 0], [B.shinL]: [B.legL, 0.13, 0.6, 0.06], [B.legR]: [0, -0.1, 0.96, 0], [B.shinR]: [B.legR, -0.13, 0.6, 0.06], [B.cape]: [0, 0, 0.95, -0.1], [B.cape2]: [B.cape, 0, 0.8, -0.34], [B.cape3]: [B.cape2, 0, 0.68, -0.6], [B.skirt]: [B.torso, 0, 1.6, -0.08],
   });
   r.bound = [1.6, 2.6];
@@ -237,19 +241,20 @@ export function harpy(r: RigBuilder) {
   c.pair(B.legL, B.legR, (n, q) => c.limb(n, [q * 0.09, 0.94, 0], [q * 0.13, 0.62, 0.06], 0.1, 0.055).ball(n, [q * 0.115, 0.8, 0.03], [0.085, 0.14, 0.09])); c.pair(B.shinL, B.shinR, (n, q) => c.limb(n, [q * 0.13, 0.6, 0.06], [q * 0.135, 0.28, -0.03], 0.042, 0.027, scale));
   r.clay(c);
   for (let i = 0; i < 9; i++) { const a = (i / 8 - 0.5) * 2.2, l = 0.34 - Math.abs(i - 4) * 0.03; r.add(aim(leaf(l, 0.075, 0.2, true), [Math.sin(a) * 0.07, 1.87, -0.03 - Math.cos(a) * 0.02], [Math.sin(a) * 0.8, 0.9, -0.85], [0, 1, 0.6]), B.head, { c: i % 2 ? '#5a6aa0' : '#e8ecff', layer: Skin.hair }); }
-  // Breast feathers in overlapping rows, over a bronze gorget.
-  for (let row = 0; row < 6; row++) for (let i = 0; i < 11; i++) { const a = (i / 11) * 2 * PI + row * 0.29, y = 1.46 - row * 0.085, w = [0.15, 0.17, 0.168, 0.145, 0.13, 0.14][row], d = w * 0.8; r.add(aim(leaf(0.15, 0.095, 0.12, true), [Math.sin(a) * w, y, Math.cos(a) * d], [Math.sin(a) * 0.35, -1, Math.cos(a) * 0.35], [Math.sin(a), 0.2, Math.cos(a)]), row > 4 ? B.hips : B.torso, { c: tone('#96a2bc', 1.12 - row * 0.05 + ((i * 5 + row * 3) % 7) * 0.02), layer: Skin.hair }); }
+  // Feathers in overlapping rows, over her whole body and up to a collar of bronze.
+  const T = (y: number) => f.t('torso', y), low = f.bones[B.legL][2] - 0.02, rows = 13;
+  for (let row = 0; row < rows; row++) { const y = mid(low, sy - 0.005, row / (rows - 1)), n = 17, down = y < low + 0.1; for (let i = 0; i < n; i++) { const a = ((i + (row % 2) * 0.5) / n) * 2 * PI, p = f.at('torso', T(y), a, 0.004, 0.85), s = Math.sin(a), q = Math.cos(a); r.add(aim(leaf(0.115, 0.062, 0.1, true), [p.x, p.y, p.z], [s * 0.2, -1, q * 0.2], [s, 0.2, q]), down ? B.hips : B.torso, { c: tone(row % 3 ? '#8e9cba' : '#c2ccdf', 1.1 - ((i * 5 + row * 3) % 7) * 0.05), layer: Skin.hair, fit: true }); } }
   const m = metal(bronze.c, bronze.trim, 0.9), h = smith({ bulk: 0.9, lames: 2, plackart: false }); gorget(r, f, m, h, false); { const p = f.at('torso', f.t('torso', f.bones[B.armL][2] - 0.02), 0, 0.02, 1); r.add(P.gem, B.torso, { c: '#9ad8ff', glow: 1.3, at: [p.x, p.y, p.z], scale: [0.04, 0.065, 0.022], fit: true }); }
   for (let i = 0; i < 8; i++) { const a = i * 0.785; r.pair(aim(leaf(0.24, 0.1, 0.15, true), [0.115 + Math.sin(a) * 0.075, 0.82, 0.03 + Math.cos(a) * 0.08], [Math.sin(a) * 0.3, -1, Math.cos(a) * 0.3], [Math.sin(a), 0.2, Math.cos(a)]), B.legL, { c: i % 2 ? '#7a88a8' : '#98a4bc', layer: Skin.hair }); }
   for (let i = 0; i < 4; i++) { const a = [-0.5, 0, 0.5, PI][i], s = Math.sin(a), z = Math.cos(a), l = i === 3 ? 0.1 : 0.15; r.pair(tube([[0.135, 0.28, -0.03], [0.135 + s * l * 0.6, 0.23, -0.03 + z * l * 0.7], [0.135 + s * l, 0.17, -0.03 + z * l]], [0.026, 0.02, 0.017], { seg: 6, steps: 5 }), B.shinL, scale); r.pair(tube([[0.135 + s * l, 0.17, -0.03 + z * l], [0.135 + s * l * 1.35, 0.13, -0.03 + z * l * 1.4], [0.135 + s * l * 1.3, 0.05, -0.03 + z * l * 1.42]], [0.017, 0.012, 0.001], { seg: 5, steps: 5 }), B.shinL, claw); }
   const tail: Weights = (_x, _y, z) => { const a = smooth(-z, 0.2, 0.42), b = smooth(-z, 0.5, 0.72); return [[B.cape, 1 - a], [B.cape2, a * (1 - b)], [B.cape3, a * b]]; };
   for (let i = 0; i < 9; i++) { const a = (i / 8 - 0.5) * 1.1; r.add(aim(leaf(0.78 - Math.abs(i - 4) * 0.05, 0.13, 0.1, true, 6), [Math.sin(a) * 0.05, 0.98 + (i % 2) * 0.01, -0.09], [Math.sin(a) * 0.75, -0.42, -Math.cos(a)], [0, 1, -0.3]), B.cape, { c: i % 2 ? '#4a5a90' : '#8a98bc', layer: Skin.hair, skin: tail }); }
-  plumes(r, { root: [0.15, 1.4, -0.03], wrist: [0.78, 1.59, -0.02], tip: [1.42, 1.49, -0.22], len: 0.86, c: ['#5a6a9c', '#e8f0ff', '#8a9ac0', '#c8d2e4'] });
+  plumes(r, { root: [sx + 0.005, sy + 0.005, sz], wrist: [0.8, sy + 0.17, sz], tip: [1.44, sy + 0.07, sz - 0.2], len: 0.86, thick: 0.078, c: ['#5a6a9c', '#e8f0ff', '#8a9ac0', '#c8d2e4'] });
 }
 
 /** Sky Drake, Elder Drake, Vaerisyx the Storm Wyrm, and Scaurn the Red Raider. */
 export function drake(r: RigBuilder, skin: number) {
-  const lord = skin >= 2, storm = skin === 2, hide = ['#3a6a8a', '#7a2a26', '#2a2a4e', '#7e0f0c'][skin], pale = ['#a8c8c8', '#d8a868', '#8a86c8', '#c8702e'][skin], sheet = ['#5a94a8', '#a8482a', '#4a3a98', '#a01c10'][skin], light = ['#9affe8', '#ffb03a', '#c8a8ff', '#ff9a2a'][skin], horn = { c: ['#d8ccb0', '#2a1a16', '#e8e0ff', '#221816'][skin], layer: Skin.bone }, H = ALOFT, o = { c: hide, layer: Skin.scale }, trim = { c: '#d8b86a', metal: 0.9, layer: Skin.plate };
+  const lord = skin >= 2, storm = skin === 2, hide = ['#3b5a66', '#67302a', '#2c2a46', '#701612'][skin], pale = ['#a9b7a6', '#c39a68', '#8a86ac', '#b87440'][skin], sheet = ['#6a8a8c', '#8e4a30', '#473c7a', '#8a2416'][skin], shade = ['#1c2c36', '#2c1412', '#121020', '#260806'][skin], light = ['#9affe8', '#ffb03a', '#c8a8ff', '#ff9a2a'][skin], horn = { c: ['#d8ccb0', '#2a1a16', '#e8e0ff', '#221816'][skin], layer: Skin.bone }, H = ALOFT, o = { c: hide, layer: Skin.scale }, trim = { c: '#d8b86a', metal: 0.9, layer: Skin.plate };
   const neck: V3[] = [[0, H + 0.1, 0.42], [0, H + 0.26, 0.66], [0, H + 0.46, 0.82], [0, H + 0.58, 1.0]];
   r.bones = own({
     [B.hips]: [-1, 0, H, -0.1], [B.torso]: [0, 0, H + 0.02, 0.1], [B.skirt]: [B.torso, 0, H + 0.12, 0.44], [B.head]: [B.skirt, 0, H + 0.56, 0.98], [B.main]: [B.head, 0, H + 0.53, 1.06],
@@ -259,14 +264,27 @@ export function drake(r: RigBuilder, skin: number) {
   });
   r.bound = [H, 3];
   const c = new Clay(lord ? 0.022 : 0.025, { ...o, k: 0.07 });
-  c.ball(B.torso, [0, H + 0.04, 0.22], [0.23, 0.23, 0.3]).ball(B.torso, [0, H - 0.05, 0.2], [0.17, 0.17, 0.28], { c: pale }).ball(B.hips, [0, H + 0.0, -0.18], [0.18, 0.18, 0.3]).ball(B.hips, [0, H - 0.07, -0.12], [0.12, 0.13, 0.28], { c: pale });
+  c.ball(B.torso, [0, H + 0.04, 0.22], [0.215, 0.23, 0.3]).ball(B.hips, [0, H + 0.0, -0.18], [0.165, 0.175, 0.3]).ball(B.torso, [0, H + 0.2, 0.16], [0.1, 0.07, 0.2]);
+  // Broad plates across the belly, one behind another.
+  const deep = (z: number) => Math.max(Math.sqrt(Math.max(0, 1 - ((z - 0.22) / 0.31) ** 2)) * 0.235 - 0.04, Math.sqrt(Math.max(0, 1 - ((z + 0.18) / 0.32) ** 2)) * 0.178, 0.1);
+  for (let i = 0; i < 12; i++) { const z = 0.44 - i * 0.074, d = deep(z); c.ball(i < 6 ? B.torso : B.hips, [0, H - d * 0.42, z], [d * 0.74, d * 0.6 + 0.008, 0.05], { rot: [0.3, 0, 0], c: pale, k: 0.007, layer: Skin.leather }); }
   for (let i = 0; i < 3; i++) c.limb(i < 2 ? B.skirt : B.head, neck[i], neck[i + 1], [0.15, 0.115, 0.095][i], [0.115, 0.095, 0.085][i]);
-  c.pair(B.armL, B.armR, (n, q) => c.ball(n, [q * 0.18, H + 0.13, 0.22], [0.12, 0.1, 0.14])); c.pair(B.legL, B.legR, (n, q) => c.ball(n, [q * 0.16, H - 0.1, -0.2], [0.1, 0.16, 0.15]).limb(n, [q * 0.17, H - 0.14, -0.2], [q * 0.19, H - 0.36, -0.1], 0.09, 0.055)); c.pair(B.shinL, B.shinR, (n, q) => c.limb(n, [q * 0.19, H - 0.36, -0.1], [q * 0.19, H - 0.58, -0.24], 0.055, 0.036).ball(n, [q * 0.19, H - 0.61, -0.21], [0.045, 0.035, 0.07]));
+  for (let i = 0; i < 9; i++) { const t = i / 8, p = new THREE.CatmullRomCurve3(neck.map((q) => new THREE.Vector3(...q))).getPoint(t), w = mid(0.135, 0.08, t); c.ball(t < 0.72 ? B.skirt : B.head, [0, p.y - w * 0.52, p.z + w * 0.62], [w * 0.66, w * 0.3, w * 0.42], { rot: [-0.55 + t * 0.2, 0, 0], c: pale, k: 0.007, layer: Skin.leather }); }
+  c.pair(B.armL, B.armR, (n, q) => c.ball(n, [q * 0.17, H + 0.14, 0.2], [0.115, 0.095, 0.15]).limb(n, [q * 0.08, H - 0.04, 0.38], [q * 0.22, H + 0.12, 0.24], 0.075, 0.07, { k: 0.05 }).limb(n, [q * 0.07, H + 0.22, 0.02], [q * 0.22, H + 0.17, 0.2], 0.045, 0.06, { k: 0.04 }));
+  c.pair(B.legL, B.legR, (n, q) => c.ball(n, [q * 0.15, H - 0.09, -0.2], [0.085, 0.175, 0.15], { rot: [0.35, 0, 0], k: 0.04 }).limb(n, [q * 0.17, H - 0.14, -0.17], [q * 0.19, H - 0.35, -0.08], 0.088, 0.05).limb(n, [q * 0.16, H - 0.12, -0.27], [q * 0.185, H - 0.31, -0.15], 0.06, 0.03, { k: 0.025 })); c.pair(B.shinL, B.shinR, (n, q) => c.ball(n, [q * 0.19, H - 0.35, -0.075], 0.05).limb(n, [q * 0.19, H - 0.37, -0.11], [q * 0.19, H - 0.55, -0.25], 0.054, 0.028).limb(n, [q * 0.19, H - 0.54, -0.255], [q * 0.19, H - 0.63, -0.19], 0.032, 0.034).ball(n, [q * 0.19, H - 0.635, -0.17], [0.05, 0.03, 0.055]));
+  // Dark along the back, so that light seems to come from above even in shadow.
+  c.limb(B.torso, [0, H + 0.34, 0.4], [0, H + 0.24, -0.45], 0.12, 0.1, { mode: 'paint', c: shade, k: 0.14 }).limb(B.skirt, [0, H + 0.38, 0.5], [0, H + 0.72, 0.9], 0.11, 0.08, { mode: 'paint', c: shade, k: 0.1 }).pair(B.shinL, B.shinR, (n, q) => c.ball(n, [q * 0.19, H - 0.62, -0.18], [0.1, 0.13, 0.13], { mode: 'paint', c: shade, k: 0.12 }));
   // A long wedge of a head: brow, muzzle, nostrils, and a jaw that opens.
   const y = H + 0.6;
-  c.ball(B.head, [0, y + 0.02, 1.04], [0.105, 0.095, 0.13], { k: 0.04 }).limb(B.head, [0, y, 1.1], [0, y - 0.045, 1.34], 0.078, 0.05, { k: 0.03 }).limb(B.main, [0, y - 0.085, 1.06], [0, y - 0.115, 1.3], 0.048, 0.03, { c: pale, k: 0.012 }).pair(B.head, B.head, (n, q) => c.limb(n, [q * 0.045, y + 0.09, 1.1], [q * 0.085, y + 0.085, 1.02], 0.03, 0.034, { k: 0.02 }).ball(n, [q * 0.07, y + 0.045, 1.115], [0.028, 0.02, 0.032], { mode: 'cut', k: 0.012 }).ball(n, [q * 0.025, y - 0.015, 1.385], [0.012, 0.012, 0.018], { mode: 'cut', k: 0.008 }));
-  r.clay(c);
-  r.pair(P.ball, B.head, { c: light, glow: 2.2, layer: Skin.bone, at: [0.066, y + 0.045, 1.115], scale: [0.034, 0.026, 0.04] }); r.add(P.ball, B.main, { c: storm ? '#5a3aa8' : lord ? '#ff6a1a' : '#6a1a1c', glow: storm ? 0.6 : lord ? 1.1 : 0.1, at: [0, y - 0.07, 1.16], scale: [0.09, 0.03, 0.26] });
+  r.clay(c); const h = new Clay(lord ? 0.0125 : 0.0145, { ...o, k: 0.03 });
+  h.ball(B.head, [0, y + 0.015, 1.03], [0.092, 0.088, 0.125]).ball(B.head, [0, y - 0.02, 0.94], [0.075, 0.075, 0.09]).limb(B.head, [0, y + 0.022, 1.1], [0, y - 0.012, 1.33], 0.062, 0.04).limb(B.main, [0, y - 0.082, 1.02], [0, y - 0.108, 1.29], 0.046, 0.027, { c: pale, k: 0.01 }).ball(B.main, [0, y - 0.128, 1.275], [0.02, 0.022, 0.03], { c: pale, k: 0.015 }).limb(B.head, [0, y + 0.075, 1.1], [0, y + 0.03, 1.3], 0.014, 0.012, { k: 0.02 });
+  h.pair(B.head, B.head, (n, q) => {
+    h.limb(n, [q * 0.04, y + 0.075, 1.155], [q * 0.09, y + 0.095, 1.05], 0.02, 0.03, { k: 0.016 }).limb(n, [q * 0.09, y + 0.095, 1.05], [q * 0.1, y + 0.08, 0.95], 0.03, 0.02, { k: 0.016 }).ball(n, [q * 0.075, y - 0.02, 1.03], [0.045, 0.05, 0.08]).limb(n, [q * 0.082, y - 0.05, 1.05], [q * 0.05, y - 0.043, 1.2], 0.02, 0.018, { k: 0.018 }).limb(n, [q * 0.05, y - 0.043, 1.2], [q * 0.032, y - 0.04, 1.35], 0.018, 0.017, { k: 0.018 });
+    h.ball(n, [q * 0.03, y + 0.018, 1.345], [0.02, 0.018, 0.028]).ball(n, [q * 0.037, y + 0.016, 1.366], [0.0095, 0.008, 0.013], { mode: 'cut', c: shade, k: 0.006 }).ball(n, [q * 0.074, y + 0.045, 1.115], [0.021, 0.0155, 0.028], { mode: 'cut', k: 0.008 }).ball(n, [q * 0.076, y + 0.045, 1.115], [0.03, 0.022, 0.04], { mode: 'paint', c: shade, k: 0.012 });
+  });
+  h.limb(B.head, [0, y + 0.13, 0.94], [0, y + 0.07, 1.3], 0.06, 0.035, { mode: 'paint', c: shade, k: 0.06 }).limb(B.head, [0, y - 0.05, 1.1], [0, y - 0.045, 1.4], 0.07, 0.05, { mode: 'paint', c: tone(pale, 0.8), k: 0.05 });
+  r.clay(h);
+  r.pair(P.ball, B.head, { c: light, glow: 0.8, layer: Skin.bone, at: [0.068, y + 0.044, 1.113], scale: [0.032, 0.027, 0.04] }); r.pair(P.ball, B.head, { c: '#060304', layer: Skin.bone, at: [0.0805, y + 0.044, 1.121], scale: [0.007, 0.024, 0.0085] }); r.add(P.ball, B.main, { c: storm ? '#5a3aa8' : lord ? '#ff6a1a' : '#6a1a1c', glow: storm ? 0.6 : lord ? 1.1 : 0.1, at: [0, y - 0.07, 1.16], scale: [0.09, 0.03, 0.26] });
   for (let i = 0; i < 6; i++) { const z = 1.17 + i * 0.036, w = 0.056 - i * 0.006; r.pair(P.cone, B.head, { c: '#efe6cc', layer: Skin.bone, at: [w, y - 0.065 - i * 0.003, z], rot: [PI, 0, 0], scale: [0.015, i === 4 ? 0.06 : 0.034, 0.015] }); if (i < 5) r.pair(P.cone, B.main, { c: '#efe6cc', layer: Skin.bone, at: [w * 0.75, y - 0.075, z + 0.012], scale: [0.012, 0.03, 0.012] }); }
   // Horns: two swept back on the young, four on the old, and a crown of them on the lord.
   r.pair(tube([[0.06, y + 0.08, 1.0], [0.12, y + 0.17, 0.86], [0.17, y + 0.2, 0.68], [0.18, y + (lord ? 0.34 : 0.27), 0.5]], [0.04, 0.034, 0.022, 0.002], { seg: 8, steps: 14 }), B.head, horn);
@@ -281,8 +299,7 @@ export function drake(r: RigBuilder, skin: number) {
   const ridge: [B, number, number, number][] = [];
   for (let i = 0; i < 7; i++) { const t = i / 6, p = new THREE.CatmullRomCurve3(neck.map((q) => new THREE.Vector3(...q))).getPoint(1 - t); ridge.push([i < 2 ? B.head : B.skirt, p.y + mid(0.085, 0.15, t), p.z - mid(0.05, 0.03, t), 0.11 + t * 0.02]); }
   for (let i = 0; i < 6; i++) ridge.push([i < 3 ? B.torso : B.hips, H + 0.26 - i * 0.016, 0.3 - i * 0.12, 0.14 - i * 0.004]); for (let i = 0; i < 11; i++) ridge.push([B.cape, H + 0.13 - i * 0.012, -0.45 - i * 0.125, 0.11 - i * 0.007]);
-  for (const [b, py, pz, l] of ridge) r.add(P.spike, b, { ...(lord ? { c: light, glow: 0.35, layer: Skin.bone } : horn), at: [0, py + l * 0.35, pz], rot: [-0.75, PI / 4, 0], scale: [0.04, l * (lord ? 1.5 : 1.1), 0.04], skin: b === B.cape ? tail : undefined });
-  for (let i = 0; i < 9; i++) r.add(P.ball, i < 5 ? B.torso : B.hips, { c: pale, layer: Skin.bone, at: [0, H - 0.2 + (i > 5 ? (i - 5) * 0.018 : 0), 0.4 - i * 0.092], scale: [0.24 - Math.abs(i - 3) * 0.014, 0.05, 0.1] });
+  for (const [b, py, pz, l] of ridge) r.add(P.spike, b, { ...(lord ? { c: tone(light, 0.45), glow: 0.5, layer: Skin.bone } : horn), at: [0, py + l * 0.35, pz], rot: [-0.75, PI / 4, 0], scale: [0.04, l * (lord ? 1.5 : 1.1), 0.04], skin: b === B.cape ? tail : undefined });
   for (let i = 0; i < 3; i++) r.pair(tube([[0.175 + i * 0.018, H - 0.62, -0.2], [0.17 + (i - 1) * 0.045, H - 0.67, -0.1], [0.17 + (i - 1) * 0.055, H - 0.75, -0.06]], [0.02, 0.016, 0.001], { seg: 5, steps: 5 }), B.shinL, horn);
   // Wings: arm, wrist, and four long fingers with sky between them.
   const S: V3 = [0.17, H + 0.16, 0.24], W: V3 = [0.86, H + 0.34, 0.3], bend = wingSkin(0.86), rib = { ...o, skin: bend }, sail = { c: sheet, layer: Skin.leather, skin: bend };
@@ -292,7 +309,7 @@ export function drake(r: RigBuilder, skin: number) {
   if (!lord) return;
   if (!storm) {
     // Fire between his plates, and what is left of those who thought they had him: lances broken off in his shoulders, one with its banner still on.
-    for (let i = 0; i < 5; i++) r.pair(tube([[0.09, H - 0.02 - i * 0.012, 0.44 - i * 0.12], [0.17, H + 0.05, 0.4 - i * 0.12], [0.2, H + 0.12, 0.34 - i * 0.12]], [0.012, 0.016, 0.004], { seg: 5, steps: 8 }), i < 3 ? B.torso : B.hips, { c: light, glow: 1.2, layer: Skin.bone });
+    for (let i = 0; i < 5; i++) r.pair(tube([[0.09, H - 0.02 - i * 0.012, 0.44 - i * 0.12], [0.17, H + 0.05, 0.4 - i * 0.12], [0.2, H + 0.12, 0.34 - i * 0.12]], [0.012, 0.016, 0.004], { seg: 5, steps: 8 }), i < 3 ? B.torso : B.hips, { c: tone(light, 0.45), glow: 1, layer: Skin.bone });
     for (const [x, z, lx, lz, len] of [[0.1, 0.18, 0.35, -0.55, 0.62], [-0.13, 0.04, -0.5, -0.4, 0.5], [0.05, -0.12, 0.1, -0.8, 0.44]] as const) {
       const d = new THREE.Vector3(lx, 0.75, lz).normalize(), at: V3 = [x, H + 0.2, z], end: V3 = [x + d.x * len, H + 0.2 + d.y * len, z + d.z * len];
       r.add(tube([at, end], [0.017, 0.015], { seg: 6, steps: 3 }), B.torso, { c: '#5a4028', layer: Skin.leather }).add(P.cyl, B.torso, { c: '#8a8478', metal: 0.9, layer: Skin.plate, at: [x + d.x * 0.05, H + 0.2 + d.y * 0.05, z + d.z * 0.05], scale: [0.055, 0.07, 0.055] });
@@ -302,14 +319,14 @@ export function drake(r: RigBuilder, skin: number) {
     return;
   }
   // The storm sits under his scales: seams of light, a collar of gold somebody dared to fit, and stars in his wings.
-  for (let i = 0; i < 4; i++) r.pair(tube([[0.05 + i * 0.02, H + 0.24 - i * 0.02, 0.36 - i * 0.16], [0.19, H + 0.12, 0.32 - i * 0.15], [0.225, H - 0.04, 0.24 - i * 0.13], [0.15, H - 0.17, 0.2 - i * 0.12]], [0.006, 0.013, 0.012, 0.003], { seg: 5, steps: 10 }), i < 2 ? B.torso : B.hips, { c: light, glow: 0.95, layer: Skin.bone });
+  for (let i = 0; i < 4; i++) r.pair(tube([[0.05 + i * 0.02, H + 0.24 - i * 0.02, 0.36 - i * 0.16], [0.19, H + 0.12, 0.32 - i * 0.15], [0.225, H - 0.04, 0.24 - i * 0.13], [0.15, H - 0.17, 0.2 - i * 0.12]], [0.006, 0.013, 0.012, 0.003], { seg: 5, steps: 10 }), i < 2 ? B.torso : B.hips, { c: tone(light, 0.3), glow: 1, layer: Skin.bone });
   shell(r, B.skirt, [[H + 0.1, 0.185, 0.16, 0.42], [H + 0.18, 0.17, 0.15, 0.47], [H + 0.26, 0.14, 0.13, 0.55]], -PI, PI, { ...trim, trim: '#fff0c8' }, { seg: 22 }); r.add(P.gem, B.skirt, { c: light, glow: 1.6, at: [0, H + 0.1, 0.6], scale: [0.09, 0.14, 0.05] });
-  for (const [x, z] of [[0.62, -0.2], [0.82, -0.42], [1.02, -0.08], [1.12, -0.44], [1.36, -0.3], [1.3, 0.04], [1.54, -0.1], [0.42, -0.36], [1.58, -0.34]]) r.pair(P.gem, B.foreL, { c: light, glow: 1.5, layer: Skin.bone, at: [x, H + 0.27, z], scale: [0.035, 0.014, 0.035], skin: bend });
+  for (const [x, z] of [[0.62, -0.2], [0.82, -0.42], [1.02, -0.08], [1.12, -0.44], [1.36, -0.3], [1.3, 0.04], [1.54, -0.1], [0.42, -0.36], [1.58, -0.34]]) r.pair(P.gem, B.foreL, { c: tone(light, 0.4), glow: 1, layer: Skin.bone, at: [x, H + 0.27, z], scale: [0.026, 0.012, 0.026], skin: bend });
 }
 
 /** Storm Roc, and the Dusk Phoenix that burns at the edge of night. */
 export function roc(r: RigBuilder, skin: number) {
-  const fire = skin === 1, H = ALOFT, down = fire ? '#c84a22' : '#2e3e66', breast = fire ? '#ffb04a' : '#9ab0d0', tip = fire ? '#ffc23a' : '#bfe8ff', light = fire ? '#ffe08a' : '#8ae0ff', dark = fire ? '#7a2458' : '#1c2644', beak = { c: fire ? '#3a2230' : '#d8b04a', layer: Skin.bone }, glow = fire ? 0.5 : 0.12;
+  const fire = skin === 1, H = ALOFT, down = fire ? '#a83c1c' : '#36404e', breast = fire ? '#e0913a' : '#a3adb4', tip = fire ? '#f0a83a' : '#8f9aa2', dark = fire ? '#5a1c34' : '#20262f', beak = { c: fire ? '#3a2230' : '#d8b04a', layer: Skin.bone }, glow = fire ? 0.16 : 0;
   r.bones = own({
     [B.hips]: [-1, 0, H, -0.05], [B.torso]: [0, 0, H + 0.02, 0.08], [B.skirt]: [B.torso, 0, H + 0.14, 0.34], [B.head]: [B.skirt, 0, H + 0.34, 0.5], [B.main]: [B.head, 0, H + 0.34, 0.6],
     [B.armL]: [B.torso, 0.15, H + 0.12, 0.16], [B.foreL]: [B.armL, 0.8, H + 0.28, 0.24], [B.armR]: [B.torso, -0.15, H + 0.12, 0.16], [B.foreR]: [B.armR, -0.8, H + 0.28, 0.24],
@@ -317,11 +334,12 @@ export function roc(r: RigBuilder, skin: number) {
     [B.cape]: [0, 0, H, -0.34], [B.cape2]: [B.cape, 0, H - 0.04, -0.72], [B.cape3]: [B.cape2, 0, H - 0.06, -1.14],
   });
   r.bound = [H, 2.8];
+  const start = r.mark();
   const c = new Clay(0.024, { c: down, layer: Skin.hair, k: 0.06 });
   c.ball(B.torso, [0, H + 0.03, 0.14], [0.2, 0.21, 0.27]).ball(B.torso, [0, H - 0.04, 0.2], [0.155, 0.17, 0.21], { c: breast }).ball(B.hips, [0, H, -0.16], [0.14, 0.14, 0.22]).limb(B.skirt, [0, H + 0.12, 0.3], [0, H + 0.32, 0.48], 0.13, 0.09).ball(B.head, [0, H + 0.4, 0.52], [0.09, 0.09, 0.11]).limb(B.head, [-0.04, H + 0.445, 0.6], [0.04, H + 0.445, 0.6], 0.024, 0.024, { c: dark, k: 0.02 }).pair(B.head, B.head, (n, q) => c.ball(n, [q * 0.06, H + 0.415, 0.595], [0.022, 0.018, 0.026], { mode: 'cut', k: 0.01 }));
   c.pair(B.legL, B.legR, (n, q) => c.limb(n, [q * 0.1, H - 0.1, -0.1], [q * 0.12, H - 0.31, -0.07], 0.085, 0.045));
-  r.clay(c);
-  r.pair(P.ball, B.head, { c: light, glow: 2.1, layer: Skin.bone, at: [0.058, H + 0.415, 0.592], scale: [0.03, 0.026, 0.032] });
+  r.clay(c); r.coat(start, { n: 420, len: 0.1, wide: 0.07, lift: 0.2, tint: [0.75, 1.5], at: (_x, y, z) => (z > 0.5 ? 0.3 : z > 0.3 && y > H + 0.2 ? 0.62 : 1), flow: (_x, y, _z) => (y < H - 0.16 ? [0, -1, -0.15] : [0, -0.3, -1]) });
+  r.pair(P.ball, B.head, { c: fire ? '#ffc040' : '#e0b040', glow: fire ? 0.7 : 0.15, layer: Skin.bone, at: [0.058, H + 0.415, 0.592], scale: [0.026, 0.023, 0.028] }); r.pair(P.ball, B.head, { c: '#070504', layer: Skin.bone, at: [0.0665, H + 0.416, 0.599], scale: [0.011, 0.012, 0.013] });
   r.add(tube([[0, H + 0.4, 0.6], [0, H + 0.415, 0.7], [0, H + 0.37, 0.79], [0, H + 0.3, 0.8]], [0.048, 0.04, 0.022, 0.002], { seg: 9, steps: 12 }), B.head, beak); r.add(tube([[0, H + 0.355, 0.59], [0, H + 0.345, 0.68], [0, H + 0.335, 0.735]], [0.034, 0.024, 0.003], { seg: 8, steps: 6 }), B.main, beak);
   // Crest, hackles, and rows of feathers down the back and breast.
   for (let i = 0; i < 9; i++) { const a = (i / 8 - 0.5) * 1.9, l = (fire ? 0.42 : 0.3) - Math.abs(i - 4) * 0.025; r.add(aim(leaf(l, 0.06, fire ? -0.25 : 0.15, true, 5), [Math.sin(a) * 0.055, H + 0.47, 0.5], [Math.sin(a) * 0.55, 0.75, -0.9], [0, 1, 0.8]), B.head, { c: i % 2 ? tip : down, glow: i % 2 ? glow : 0, layer: Skin.hair }); }
@@ -334,6 +352,5 @@ export function roc(r: RigBuilder, skin: number) {
   const tail: Weights = (_x, _y, z) => { const a = smooth(-z, 0.52, 0.86), b = smooth(-z, 0.96, 1.3); return [[B.cape, 1 - a], [B.cape2, a * (1 - b)], [B.cape3, a * b]]; };
   const n = fire ? 9 : 11; for (let i = 0; i < n; i++) { const t = i / (n - 1) - 0.5, a = t * (fire ? 0.8 : 1.25), l = fire ? 1.5 - Math.abs(t) * 0.9 : 0.86 - Math.abs(t) * 0.16, d: V3 = [Math.sin(a), -0.08, -Math.cos(a)]; r.add(aim(leaf(l, fire ? 0.12 : 0.17, 0.05, true, 8), [Math.sin(a) * 0.08, H + 0.02 + (i % 2) * 0.012, -0.28], d, [0, 1, 0]), B.cape, { c: tone(i % 2 ? down : dark, 1 + (i % 3) * 0.12), glow: fire ? 0.12 : 0, layer: Skin.hair, skin: tail });
     r.add(aim(leaf(l * 0.26, fire ? 0.2 : 0.15, 0.1, !fire, 5), [d[0] * l * 0.8 + Math.sin(a) * 0.08, H + 0.035 - l * 0.1, -0.28 + d[2] * l * 0.8], d, [0, 1, 0]), B.cape, { c: tip, glow: glow * 1.4, layer: Skin.hair, skin: tail }); if (fire) r.add(P.ball, B.cape, { c: '#8a3aff', glow: 0.9, layer: Skin.bone, at: [d[0] * l * 0.93 + Math.sin(a) * 0.08, H + 0.02 - l * 0.1, -0.28 + d[2] * l * 0.93], scale: [0.07, 0.02, 0.1], skin: tail }); }
-  plumes(r, { root: [0.15, H + 0.12, 0.16], wrist: [0.8, H + 0.28, 0.24], tip: [1.56, H + 0.22, 0.0], len: 0.98, wide: 0.17, c: fire ? ['#a83a2a', tip, '#d8601e', '#f08a2e'] : ['#24345e', tip, '#3a4e80', '#5a70a4'], glow: glow * 1.5 });
-  if (!fire) for (let i = 0; i < 4; i++) { const x = 0.42 + i * 0.26, z = 0.02 - i * 0.03; r.pair(tube([[x, H + 0.3, z + 0.1], [x + 0.07, H + 0.3, z - 0.08], [x + 0.02, H + 0.3, z - 0.14], [x + 0.13, H + 0.28, z - 0.4]], [0.006, 0.01, 0.01, 0.002], { seg: 4, steps: 3 }), B.armL, { c: light, glow: 1.4, layer: Skin.bone, skin: wingSkin(0.8) }); }
+  plumes(r, { root: [0.15, H + 0.12, 0.16], wrist: [0.8, H + 0.28, 0.24], tip: [1.56, H + 0.22, 0.0], len: 0.98, wide: 0.17, c: fire ? ['#8a2e22', tip, '#b85420', '#d07a30'] : ['#272d37', tip, '#454f5c', '#6b7681'], glow });
 }

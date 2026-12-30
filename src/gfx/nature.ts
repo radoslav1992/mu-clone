@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { rng, type ZoneId } from '../../shared/world';
+import { pathDistance, rng, type Zone, type ZoneId } from '../../shared/world';
 import { chamferBox, mat4 } from './kit';
 import { tube } from './sculpt';
 import { lit, peek } from './shading';
 import { edgeWarp } from './ground';
 import { surfaceMaterial } from './surfaces';
 import { tex } from './textures';
-import { thing, type ThingId } from './things';
+import { thing, thingMaterial, type ThingId } from './things';
 
 const flat = (g: THREE.BufferGeometry) => { const n = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k); if (!n.attributes.uv) n.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n.attributes.position.count * 2), 2)); return n; };
 export const join = (list: THREE.BufferGeometry[]) => mergeGeometries(list.map(flat));
@@ -113,7 +113,7 @@ const STONES: ThingId[] = ['moon_rock_02', 'namaqualand_boulder_03', 'rock_07', 
 /** A scanned stone, turned and stretched to about one metre each way. Pebbles, of which there are thousands, are a sphere split along random planes. */
 export function boulder(seed: number, detail: number, tall = 0.72) {
   if (detail > 1) {
-    const g = thing(STONES[Math.abs(seed * 7 + 3) % STONES.length]).clone().rotateY(seed * 1.7); g.deleteAttribute('uv'); g.computeBoundingBox(); const { min, max } = g.boundingBox!, h = max.clone().sub(min).multiplyScalar(0.5), c = min.clone().add(h);
+    const g = thing(STONES[Math.abs(seed * 3 + (seed >> 3)) % STONES.length]).clone().rotateY(seed * 1.7); g.deleteAttribute('uv'); g.computeBoundingBox(); const { min, max } = g.boundingBox!, h = max.clone().sub(min).multiplyScalar(0.5), c = min.clone().add(h);
     g.translate(-c.x, -c.y, -c.z).scale(0.94 / h.x, (0.94 * tall) / h.y, 0.94 / h.z); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); return g;
   }
   const g0 = new THREE.IcosahedronGeometry(1, detail);
@@ -170,6 +170,22 @@ export function instanced(group: THREE.Group, geo: THREE.BufferGeometry, mat: TH
     mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
     group.add(mesh);
+  }
+}
+
+/** Scanned objects, many times over, in the colours they were found in. */
+export function strewn(group: THREE.Group, id: ThingId, items: Spot[], tint = '#ffffff', seed = 1, shadow = true) {
+  if (!items.length) return; const g = thing(id).clone(); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3)); instanced(group, g, thingMaterial(), items, tint, seed, shadow, 0.3);
+}
+/** What lies about under trees: logs, branches, ferns and stumps, off the paths and never where anything else stands. */
+export function litter(group: THREE.Group, zone: Zone, near: Spot[], list: [id: ThingId, n: number, size: number, tint?: string][], seed: number, free: (x: number, z: number, r: number) => boolean) {
+  const r = rng(seed), used: Spot[] = [];
+  for (const [id, n, size, tint] of list) {
+    const got: Spot[] = []; for (let t = 0; t < n * 14 && got.length < n; t++) {
+      const c = near[Math.floor(r() * near.length)], a = r() * 6.283, d = 1.1 + r() * 2.6, x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d; if (pathDistance(zone, x, z) < 3 || !free(x, z, 0.35) || used.some((u) => Math.hypot(u.x - x, u.z - z) < 1.3)) continue;
+      const it = { x, z, rot: r() * 6.283, s: size * (0.75 + r() * 0.5), y: -0.03 }; got.push(it); used.push(it);
+    }
+    strewn(group, id, got, tint, seed + size * 10);
   }
 }
 

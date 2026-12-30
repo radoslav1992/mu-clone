@@ -316,3 +316,8 @@ export function steel(rows: [z: number, w: number, t: number, shift?: number][],
   }
   return [flat, bevel].map((p) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(Array.from({ length: p.length / 3 }, (_, i) => i)); g.computeVertexNormals(); return g; });
 }
+
+/** A flat blade cut from an outline: thin, and ground on both sides to an edge that follows the outline. */
+export function honed(s: THREE.Shape, thick = 0.018, ground = 0.03) {
+  return new THREE.ExtrudeGeometry(s, { depth: thick * 0.24, bevelEnabled: true, bevelThickness: thick * 0.38, bevelSize: ground, bevelOffset: -ground, bevelSegments: 1, curveSegments: 12 }).translate(0, 0, -thick * 0.12);
+}
