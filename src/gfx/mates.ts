@@ -2,11 +2,15 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { MateId } from '../../shared/companions';
 import { kf } from './gaits';
-import { PI, along, belt, head, human, mid, robeSkin, shell, smooth, web } from './parts';
+import { PI, along, mid, smooth, web } from './parts';
 import { B, P, Rig, RigBuilder, rigMaterial, type Bones, type PartOpts, type Weights } from './rig';
 import { Clay, blade, skirt, tube, type ClayOpts, type V3 } from './sculpt';
 import { Skin } from './surfaces';
 import { aim, leaf, plumes, tone } from './wilds';
+import { collar } from './tailor';
+import { girdle } from './armoury';
+import { Page } from './figures';
+import { bootTop, cloth, fleshOf, hide, person, rolled, vest } from './folk';
 
 /** The creatures that go with a hero: two that carry them, and two that hang in the air by a shoulder. */
 export type SteedId = 'duskmare' | 'cloudrake';
@@ -223,15 +227,11 @@ export const rearing = (k: number) => kf(k, [[0, 0], [0.38, 1], [0.52, 1], [0.7,
 
 /** Perrin Oake, who can be found by the straw on them. */
 export function stablehand(r: RigBuilder) {
-  const linen: ClayOpts = { c: '#b8a584', layer: Skin.cloth }, skin: ClayOpts = { c: '#b98a68', layer: Skin.flesh }, boot: ClayOpts = { c: '#3a2618', layer: Skin.leather }, vest = { c: '#4f5a3c', layer: Skin.leather }, wood: PartOpts = { c: '#8a6844', layer: Skin.leather }, straw = ['#d8b45c', '#c29a44', '#e8cc7c'];
-  human(r, { torso: linen, arm: linen, fore: skin, hand: skin, leg: { c: '#5c4632', layer: Skin.leather }, shin: boot, foot: boot, bulk: 0.95, waist: 0.96 });
-  shell(r, B.torso, [[1.04, 0.158, 0.13], [1.2, 0.158, 0.128], [1.36, 0.186, 0.142], [1.48, 0.15, 0.112]], 0.42, 2 * PI - 0.42, { ...vest, trim: '#8a7444' }, { inner: true, seg: 22 });
-  shell(r, B.skirt, [[0.86, 0.2, 0.175], [1.04, 0.165, 0.138]], 0.55, 2 * PI - 0.55, { ...vest, skin: robeSkin }, { inner: true, seg: 20 });
-  shell(r, B.shinL, [[0.4, 0.07, 0.078, -0.008, 0.149], [0.5, 0.084, 0.094, -0.004, 0.147]], -PI, PI, { c: '#54382a', layer: Skin.leather }, { inner: true, seg: 14 }, true);
-  shell(r, B.foreL, [[1.09, 0.064, 0.066, 0, 0.377], [1.16, 0.07, 0.072, 0, 0.371]], -PI, PI, { c: '#c8b694', layer: Skin.cloth }, { seg: 12, sub: 1 }, true);
-  belt(r, 0.17, 0.142, '#a08a58');
-  head(r, { skin: '#b98a68', hair: '#5a3a1c', soft: true });
-  r.add(skirt([[1.47, 0.12, 0.1], [1.53, 0.105, 0.09], [1.58, 0.075, 0.075]], 8, 0.16), B.torso, { c: '#8a3a2c' });
+  const wood: PartOpts = { c: '#8a6844', layer: Skin.leather }, straw = ['#d8b45c', '#c29a44', '#e8cc7c'];
+  const f = person(r, 'rift', { page: Page.young, hair: 'short04', dye: '#5a3a1c', chest: cloth('#b8a584'), fore: fleshOf(Page.young), leg: cloth('#5c4632'), shin: hide('#3a2618', 0.007) }), hip = f.bones[B.legL][2];
+  rolled(r, f, 'arm', 0.8, '#c8b694'); vest(r, f, '#4f5a3c', '#8a7444', { low: hip - 0.02, gap: 14 });
+  girdle(r, f, { trim: '#a08a58', off: 0.022, pouches: 1 }); bootTop(r, f, '#54382a');
+  collar(r, f, { c: '#9c8b6c' }, 0.06, { open: 14, flare: 0.006 });
   // A straw hat somebody has bitten a piece out of.
   const rows = 7; for (let i = 0; i < rows; i++) { const q = i / (rows - 1), R = mid(0.1, 0.225, q); r.add(new THREE.TorusGeometry(R, 0.0135, 5, 26, i > 4 ? 5.5 : PI * 2).rotateX(PI / 2).rotateY(0.9), B.head, { c: straw[i % 3], layer: Skin.hair, at: [0, 1.868 - q * q * 0.03, -0.03], rot: [-0.3, 0, 0] }); }
   for (let i = 0; i < 6; i++) r.add(new THREE.TorusGeometry(0.105 - i * i * 0.0026, 0.0135, 5, 22).rotateX(PI / 2), B.head, { c: straw[(i + 1) % 3], layer: Skin.hair, at: [0, 1.88 + i * 0.02, -0.034 - i * 0.0065], rot: [-0.3, 0, 0] });

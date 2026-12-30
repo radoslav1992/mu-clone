@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { rng, type ZoneId } from '../../shared/world';
+import { pathDistance, rng, type Zone, type ZoneId } from '../../shared/world';
 import { chamferBox, mat4 } from './kit';
 import { tube } from './sculpt';
 import { lit, peek } from './shading';
 import { edgeWarp } from './ground';
 import { surfaceMaterial } from './surfaces';
 import { tex } from './textures';
+import { coarse, thing, thingMaterial, type ThingId } from './things';
 
 const flat = (g: THREE.BufferGeometry) => { const n = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k); if (!n.attributes.uv) n.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n.attributes.position.count * 2), 2)); return n; };
 export const join = (list: THREE.BufferGeometry[]) => mergeGeometries(list.map(flat));
@@ -32,9 +33,10 @@ export function deadTree(seed: number, low: boolean) {
     }
   };
   grow(new THREE.Vector3(0, -0.1, 0), new THREE.Vector3((r() - 0.5) * 0.35, 1, (r() - 0.5) * 0.35).normalize(), 3.3, 0.19, 3);
+  // Roots leave the trunk as buttresses and are gone into the ground a pace away.
   for (let i = 0; i < 6; i++) {
-    const a = i * 1.05 + r() * 0.5, l = 0.75 + r() * 0.5, c = Math.cos(a), s = Math.sin(a);
-    parts.push(tube([[c * 0.1, 0.42, s * 0.1], [c * 0.3, 0.13, s * 0.3], [c * l, -0.06, s * l]], [0.13, 0.095, 0.02], { seg: 5, steps: 4 }));
+    const a = i * 1.05 + r() * 0.5, l = 0.62 + r() * 0.35, c = Math.cos(a), s = Math.sin(a), t = a + (r() - 0.5) * 0.7;
+    parts.push(tube([[c * 0.07, 0.62, s * 0.07], [c * 0.2, 0.2, s * 0.2], [c * 0.38, 0.015, s * 0.38], [Math.cos(t) * l, -0.16, Math.sin(t) * l]], [0.15, 0.125, 0.085, 0.04], { seg: 7, steps: 6 }));
   }
   return join(parts);
 }
@@ -108,8 +110,15 @@ export const iceMaterial = (color = '#5b94b4', heart = [0.03, 0.15, 0.25]) => li
     totalEmissiveRadiance += uHeart * (0.35 + 1.5 * edge * edge + 0.9 * smoothstep(0.55, 0.85, vein)); }`,
 });
 
-/** A boulder: a sphere split along random planes, then weathered. */
+const STONES: ThingId[] = ['moon_rock_02', 'moon_rock_04', 'rock_07', 'boulder_01', 'moon_rock_06', 'stone_01', 'namaqualand_boulder_05'];
+/** A scanned stone, turned and stretched to about one metre each way. Pebbles, of which there are thousands, are a sphere split along random planes. */
+/** Loose stones, a hand to a head across: scans again, with few corners since there are so many. */
+export const pebble = (seed: number, tall = 0.72) => { const g = coarse(boulder(seed, 5, 1), 0.36); g.computeBoundingBox(); const h = g.boundingBox!.getSize(new THREE.Vector3()); return flat(g.scale(1.8 / h.x, (1.8 * tall) / h.y, 1.8 / h.z)); };
 export function boulder(seed: number, detail: number, tall = 0.72) {
+  if (detail > 1) {
+    const g = thing(STONES[Math.abs(seed * 3 + (seed >> 3)) % STONES.length]).clone().rotateY(seed * 1.7); g.deleteAttribute('uv'); g.computeBoundingBox(); const { min, max } = g.boundingBox!, h = max.clone().sub(min).multiplyScalar(0.5), c = min.clone().add(h);
+    g.translate(-c.x, -c.y, -c.z).scale(0.94 / h.x, (0.94 * tall) / h.y, 0.94 / h.z); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); return g;
+  }
   const g0 = new THREE.IcosahedronGeometry(1, detail);
   g0.deleteAttribute('normal'); g0.deleteAttribute('uv');
   const g = mergeVertices(g0, 1e-4), p = g.attributes.position, r = rng(seed), v = new THREE.Vector3();
@@ -167,6 +176,22 @@ export function instanced(group: THREE.Group, geo: THREE.BufferGeometry, mat: TH
   }
 }
 
+/** Scanned objects, many times over, in the colours they were found in. */
+export function strewn(group: THREE.Group, id: ThingId, items: Spot[], tint = '#ffffff', seed = 1, shadow = true) {
+  if (!items.length) return; const g = thing(id).clone(); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3)); instanced(group, g, thingMaterial(), items, tint, seed, shadow, 0.3);
+}
+/** What lies about under trees: logs, branches, ferns and stumps, off the paths and never where anything else stands. */
+export function litter(group: THREE.Group, zone: Zone, near: Spot[], list: [id: ThingId, n: number, size: number, tint?: string][], seed: number, free: (x: number, z: number, r: number) => boolean) {
+  const r = rng(seed), used: Spot[] = [];
+  for (const [id, n, size, tint] of list) {
+    const got: Spot[] = []; for (let t = 0; t < n * 14 && got.length < n; t++) {
+      const c = near[Math.floor(r() * near.length)], a = r() * 6.283, d = 1.1 + r() * 2.6, x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d; if (pathDistance(zone, x, z) < 3 || !free(x, z, 0.35) || used.some((u) => Math.hypot(u.x - x, u.z - z) < 1.3)) continue;
+      const it = { x, z, rot: r() * 6.283, s: size * (0.75 + r() * 0.5), y: -0.03 }; got.push(it); used.push(it);
+    }
+    strewn(group, id, got, tint, seed + size * 10);
+  }
+}
+
 /** Leaves and grass: cut-out cards lit from above on both sides, swaying in the wind. */
 function foliage(map: THREE.Texture, key: string, cut: number, sway: string, through: number, gain = 1) {
   return lit(new THREE.MeshLambertMaterial({ map, color: new THREE.Color().setScalar(gain), alphaTest: cut, side: THREE.DoubleSide }), key, {
@@ -189,6 +214,8 @@ function foliage(map: THREE.Texture, key: string, cut: number, sway: string, thr
   });
 }
 export const grassMaterial = (gain = 1) => foliage(tex.grass(), 'grass', 0.4, 'float b = uv.y * uv.y; transformed.x += sin(uTime * 2.1 + o.x * 0.8 + o.z * 0.6) * 0.09 * b * g; transformed.z += cos(uTime * 1.7 + o.z * 0.9) * 0.06 * b * g;', 0.05, gain);
+/** Dry blades that catch the light on both sides, and never the snow. */
+export const strawMaterial = () => lit(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 'straw', { normal: 'normal = normalize(viewMatrix[1].xyz);' });
 export const flowerMaterial = () => foliage(tex.flowers(), 'grass', 0.4, 'float b = uv.y * uv.y; transformed.x += sin(uTime * 2.1 + o.x * 0.8 + o.z * 0.6) * 0.09 * b * g; transformed.z += cos(uTime * 1.7 + o.z * 0.9) * 0.06 * b * g;', 0.05, 1.25);
 export const boughMaterial = () => foliage(tex.bough(), 'bough', 0.42, 'float b = uv.y * 0.6 + position.y * 0.05; transformed.y += sin(uTime * 1.3 + position.x * 2.0 + o.x + position.z) * 0.05 * b * g; transformed.x += sin(uTime * 0.8 + o.z) * 0.012 * position.y * g;', 0.03);
 export const leafMaterial = () => foliage(tex.leaves(), 'leaf', 0.45, 'float b = 0.35 + position.y * 0.14; transformed.x += sin(uTime * 1.1 + position.y * 1.7 + o.x + position.z * 2.0) * 0.045 * b * g; transformed.y += sin(uTime * 1.6 + position.x * 2.3 + o.z) * 0.035 * b * g;', 0.07);
@@ -232,7 +259,8 @@ export function lawn(id: ZoneId, low: boolean) {
       float grow = smoothstep(0.47, 0.30, path + (mid.r - 0.5) * 0.25) * smoothstep(0.30, 0.62, gm.b) * (1.0 - smoothstep(0.1, 0.4, gm.a)) * smoothstep(0.0, 2.0, min(rim.x, rim.y));
       grow *= smoothstep(0.0, 0.14, uLawn.y - mac.g * 0.9 + (mid.b - 0.5) * 0.5 + 0.2 * step(1.0, uLawn.y));
       float s = grow * (0.62 + 0.62 * aSpot.w) * (0.8 + 0.5 * mid.g), c = cos(aSpot.z), d = sin(aSpot.z);
-      vec3 q = position * vec3(uLawn.w, uLawn.x * s, uLawn.w) * step(0.12, grow);
+      // Towards the edge of a meadow the strips shrink to single tufts, so that no straight line shows.
+      vec3 q = position * vec3(uLawn.w * mix(0.22, 1.0, smoothstep(0.12, 0.85, grow)), uLawn.x * s, uLawn.w) * step(0.12, grow);
       q.z = -q.y * 0.42; transformed = vec3(q.x * c + q.z * d, q.y, q.z * c - q.x * d);
       // Gusts cross the field as broad waves, with a shiver on top.
       float gust = sin(wp.x * 0.22 + wp.y * 0.16 - uTime * 1.25) * 0.5 + 0.5, sway = position.y * position.y * s;
@@ -240,7 +268,7 @@ export function lawn(id: ZoneId, low: boolean) {
       vShade = mix(0.72, 1.24, gm.g) * mix(0.80, 1.20, mid.g) * mix(0.86, 1.14, mac.b) * (0.86 + 0.28 * aSpot.w) * mix(0.55, 1.0, gm.b); vDry = smoothstep(0.50, 0.72, mid.b * 0.6 + mac.r * 0.5);
     }`,
     fPars: 'uniform vec3 uRoot, uTip; varying float vShade; varying float vDry;',
-    map: `vec4 blade = texture2D(map, vMapUv); diffuseColor *= vec4(blade.rgb * 1.5, blade.a);
+    map: `vec4 blade = texture2D(map, vMapUv); blade.a *= smoothstep(0.0, 0.03 + 0.3 * pow(fract(sin(floor(vMapUv.x * 26.0) * 12.9898) * 43758.5453), 2.0), vMapUv.y); diffuseColor *= vec4(blade.rgb * 1.5, blade.a);
       diffuseColor.rgb *= mix(uRoot, uTip * mix(vec3(1.0), vec3(1.14, 0.96, 0.70), vDry), smoothstep(0.05, 0.9, vMapUv.y)) * vShade;`,
     normal: 'normal = normalize(viewMatrix[1].xyz);',
     ao: 'reflectedLight.directDiffuse *= mix(0.74, 1.06, vMapUv.y); reflectedLight.indirectDiffuse *= mix(0.72, 1.05, vMapUv.y);',
@@ -252,8 +280,20 @@ export function lawn(id: ZoneId, low: boolean) {
 }
 
 /** Three crossed cards. Normals point up so clumps blend into the ground. */
+/** A tussock of dry grass, blade by blade, for places where it stands alone and is seen against bare ground. */
+export function tussock(seed: number, blades = 22) {
+  const r = rng(seed), pos: number[] = [], nor: number[] = [];
+  for (let i = 0; i < blades; i++) {
+    const a = i * 2.4 + r() * 0.6, k = Math.sqrt(i / blades), l = 0.62 + r() * 0.42 - k * 0.2, c = Math.cos(a), s = Math.sin(a), w = 0.013 + r() * 0.007, lean = 0.12 + k * 0.62 + r() * 0.14, at = (t: number): [number, number, number] => { const o = 0.02 + k * 0.05 + lean * l * t * t; return [c * o, l * t * (1 - lean * 0.38 * t) - 0.02, s * o]; }, rows = [0, 0.4, 0.75].map((t) => ({ p: at(t), w: w * (1 - t * 0.55) })), tip = at(1);
+    const v = (q: (typeof rows)[0], e: number) => [q.p[0] - s * q.w * e, q.p[1], q.p[2] + c * q.w * e];
+    for (let j = 0; j < 2; j++) pos.push(...v(rows[j], -1), ...v(rows[j], 1), ...v(rows[j + 1], -1), ...v(rows[j], 1), ...v(rows[j + 1], 1), ...v(rows[j + 1], -1)); pos.push(...v(rows[2], -1), ...v(rows[2], 1), ...tip);
+    for (let j = 0; j < 15; j++) nor.push(c * 0.35, 0.88, s * 0.35);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); return flat(g);
+}
 export function grassClump() {
-  const g = join([0, 1.05, 2.1].map((a) => new THREE.PlaneGeometry(1, 0.8).translate(0, 0.38, 0.05).rotateY(a))), n = g.attributes.normal;
+  // Blades draw together at the foot, so a clump grows out of one spot and shows no straight edge.
+  const g = join([0, 1.05, 2.1].map((a) => { const q = new THREE.PlaneGeometry(1, 0.8, 4, 2).translate(0, 0.37, 0), p = q.attributes.position; for (let i = 0; i < p.count; i++) { const t = Math.max(0, Math.min(1, (p.getY(i) + 0.03) / 0.8)), x = p.getX(i); p.setX(i, x * (0.3 + 0.85 * t ** 0.75)); p.setY(i, p.getY(i) - Math.abs(x) * 0.16 * t); p.setZ(i, 0.05 * t); } return q.rotateY(a); })), n = g.attributes.normal;
   for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
   return g;
 }

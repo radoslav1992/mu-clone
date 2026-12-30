@@ -31,7 +31,11 @@ export function shell(r: RigBuilder, bone: B, rings: Ring[], a0: number, a1: num
   put(p.parts, body);
   if (p.rim) put(p.rim, { ...body, c: trim!, metal: Math.max(0.75, m.metal ?? 0), layer: Skin.plate });
 }
-export const lathe = (pts: [number, number][], seg = 20) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg);
+export const lathe = (pts: [number, number][], seg = 20) => {
+  // An outline drawn from the top down would come out inside out.
+  let v = 0; for (let i = 1; i < pts.length; i++) v += (pts[i][0] + pts[i - 1][0]) ** 2 * (pts[i][1] - pts[i - 1][1]);
+  return new THREE.LatheGeometry((v < 0 ? [...pts].reverse() : pts).map(([x, y]) => new THREE.Vector2(x, y)), seg);
+};
 export const mid = (a: number, b: number, t: number) => a + (b - a) * t;
 export const smooth = THREE.MathUtils.smoothstep;
 
@@ -40,8 +44,8 @@ export const capeSkin: Weights = (_x, y) => { const a = 1 - smooth(y, 0.92, 1.24
 /** Robes hang from the hips and are pushed along by the legs inside them. */
 export const robeSkin: Weights = (x, y) => { const k = (1 - smooth(y, 0.35, 1.02)) * 0.68, l = smooth(x, -0.2, 0.2); return [[B.skirt, 1 - k], [B.legL, k * l], [B.legR, k * (1 - l)]]; };
 
-export function cape(r: RigBuilder, c: string, o: { w0?: number; w1?: number; len?: number; y?: number; z?: number; tatter?: number; trim?: string; x?: number; folds?: number } = {}) {
-  const cols = detail.low ? 10 : 18, rows = detail.low ? 7 : 11, sheet = drape(o.w0 ?? 0.5, o.w1 ?? 0.86, o.len ?? 1.26, 0.13, { folds: o.folds ?? 5, wrap: 0.26, tatter: o.tatter, cols, rows }), at: V3 = [o.x ?? 0, o.y ?? 1.53, o.z ?? -0.215];
+export function cape(r: RigBuilder, c: string, o: { w0?: number; w1?: number; len?: number; y?: number; z?: number; tatter?: number; trim?: string; x?: number; folds?: number; /** How far the edges come forward over the shoulders. */ wrap?: number } = {}) {
+  const cols = detail.low ? 10 : 18, rows = detail.low ? 7 : 11, sheet = drape(o.w0 ?? 0.5, o.w1 ?? 0.86, o.len ?? 1.26, 0.13, { folds: o.folds ?? 5, wrap: o.wrap ?? 0.26, tatter: o.tatter, cols, rows }), at: V3 = [o.x ?? 0, o.y ?? 1.53, o.z ?? -0.215];
   r.add(sheet, B.cape, { c, layer: Skin.cloth, at, skin: capeSkin });
   if (!o.trim) return;
   // A cord sewn along both edges and the hem.

@@ -4,11 +4,11 @@ import type { Kit } from './kit';
 import { brazier } from './lands';
 import { tube } from './sculpt';
 import type { Fire } from './shading';
+import { sizeOf } from './things';
 
 /** Everything that people build: houses, workshops, carts, lamps, and the oath stone. */
 
 export const glass = '#ffa53c';
-const dim = (c: string, k: number) => `#${new THREE.Color(c).multiplyScalar(k).getHexString()}`;
 
 /** Two slated slopes over plastered gable ends. The ridge runs along z. */
 export function gable(k: Kit, w: number, h: number, d: number, y: number, over = 0.45) {
@@ -70,15 +70,11 @@ export function house(k: Kit, w: number, d: number, h: number, seed: number) {
   for (const x of [-0.2, 0.2]) k.drum('brick', '#b09a88', 0.13, 0.1, 0.42, { x: -w * 0.27 + x, y: h + 1.15, z: -d * 0.2 });
 }
 
-export const barrel = (k: Kit, p: { x: number; y?: number; z: number }, s = 1) => k.at({ ...p, sx: s, sy: s, sz: s }, () => {
-  k.add('wood', new THREE.LatheGeometry([[0, 0], [0.33, 0], [0.37, 0.12], [0.43, 0.5], [0.37, 0.88], [0.33, 1], [0.3, 0.96], [0, 0.96]].map(([x, y]) => new THREE.Vector2(x, y)), 14), '#a98a70');
-  for (const y of [0.14, 0.36, 0.66, 0.86]) k.add('iron', new THREE.TorusGeometry(0.372 + Math.sin(y * Math.PI) * 0.055, 0.02, 4, 18).rotateX(Math.PI / 2), '#6a625c', { y });
-});
+export const barrel = (k: Kit, p: { x: number; y?: number; z: number }, s = 1) => k.thing('wine_barrel_01', { ...p, ry: p.x * 7 + p.z * 3, sx: 1.1 * s, sy: 1.14 * s, sz: 1.1 * s });
+/** Two long boxes side by side and one or two across them, to fill a cube of the size asked for. */
 export const crate = (k: Kit, s: number, p: { x?: number; y?: number; z?: number; ry?: number }) => k.at(p, () => {
-  k.box('wood', '#b89a7c', s * 0.94, s * 0.94, s * 0.94, { y: s * 0.03 });
-  for (const x of [-1, 1]) for (const z of [-1, 1]) k.box('wood', '#8f745c', s * 0.13, s, s * 0.13, { x: x * s * 0.45, z: z * s * 0.45 });
-  for (const y of [0, 0.87]) { for (const z of [-1, 1]) k.box('wood', '#8f745c', s * 0.8, s * 0.13, s * 0.09, { y: y * s, z: z * s * 0.47 }); for (const x of [-1, 1]) k.box('wood', '#8f745c', s * 0.09, s * 0.13, s * 0.8, { y: y * s, x: x * s * 0.47 }); }
-  for (const f of [0, 1]) k.box('wood', '#8f745c', s * 0.1, s * 1.05, s * 0.06, { x: f ? s * 0.47 : 0, z: f ? 0 : s * 0.47, ry: f ? Math.PI / 2 : 0, y: 0, rz: 0.7 }, {});
+  const h = 0.52 * s, box = (x: number, y: number, z: number, ry: number, tint: string) => k.thing('wooden_crate_02', { x, y, z, ry, sx: 0.93 * s, sy: h / 0.461, sz: 0.9 * s }, tint);
+  box(-0.25 * s, 0, 0, 0.03, '#ffffff'); box(0.26 * s, 0, 0.02 * s, -0.04, '#e8dccc'); box(0, h, -0.2 * s, Math.PI / 2 + 0.05, '#f4e8d8'); k.thing('wooden_crate_01', { x: 0.05 * s, y: h, z: 0.3 * s, ry: 0.12, sx: 1.02 * s, sy: 1.35 * s, sz: 1.0 * s });
 });
 export const sack = (k: Kit, x: number, z: number, s: number, y = 0) => { k.add('cloth', new THREE.SphereGeometry(0.4, 12, 9), '#d8bd92', { x, z, y: y + 0.3 * s, sx: s, sy: s * 0.95, sz: s * 0.85, ry: x * 3 }, { shade: 0.6 }); k.add('cloth', new THREE.CylinderGeometry(0.13, 0.05, 0.16, 8), '#c0a57c', { x, z, y: y + 0.72 * s, sx: s, sy: s, sz: s }); };
 
@@ -159,7 +155,7 @@ export const PROP_KIT: Partial<Record<PropKind, (k: Kit, c: Circle) => void>> = 
     k.at({ ry: Math.PI / 2 }, () => gable(k, 1.8, 0.9, 3, 2.6, 0.3));
     k.add('wood', new THREE.CylinderGeometry(0.1, 0.1, 2.7, 10), '#8f7862', { y: 2.15, rz: Math.PI / 2 });
     k.add('cloth', new THREE.CylinderGeometry(0.14, 0.14, 0.7, 10), '#b59a70', { y: 2.15, rz: Math.PI / 2 }); k.box('cloth', '#b59a70', 0.05, 0.85, 0.05, { y: 1.25 });
-    k.drum('wood', '#8f7862', 0.17, 0.21, 0.3, { y: 1.0 });
+    k.thing('wooden_bucket_01', { y: 0.94, sx: 0.8, sy: 0.8, sz: 0.8 }); k.thing('wooden_bucket_01', { x: 1.75, z: 0.9, ry: 1 });
   },
   pillar(k, c) {
     k.box('crimson', '#d8c4c0', 2.7, 0.4, 2.7); k.box('crimson', '#c4aaa6', 2.3, 0.4, 2.3, { y: 0.4 });
@@ -196,8 +192,8 @@ export function forge(k: Kit) {
   k.add('wood', new THREE.SphereGeometry(0.5, 12, 8), '#8f7862', { x: 0.55, y: 0.85, z: -1.8, sx: 1.2, sy: 0.55, sz: 0.8 }); k.add('iron', tube([[0.1, 0.85, -1.8], [-0.35, 0.95, -1.8]], [0.1, 0.05], { seg: 6, steps: 1 }), '#8a8078');
   k.box('wood', '#8f7862', 1.7, 0.55, 0.7, { x: -3, z: 0.4, ry: 1.57 }); k.box('iron', '#1a2a34', 1.5, 0.03, 0.5, { x: -3, z: 0.4, y: 0.5, ry: 1.57 });
   for (const y of [0.75, 1.75]) k.box('wood', '#8f7862', 3, 0.12, 0.2, { x: 2.4, y, z: -2.7 });
-  for (let i = 0; i < 6; i++) { const x = 1.15 + i * 0.5; k.box('iron', '#c8ccd6', 0.1, 1.35, 0.025, { x, y: 0.8, z: -2.55 }, { shade: 0.7 }); k.box('iron', '#a8884c', 0.36, 0.07, 0.08, { x, y: 0.78, z: -2.55 }); k.box('wood', '#5a4636', 0.05, 0.3, 0.05, { x, y: 0.48, z: -2.55 }); }
-  k.add('iron', new THREE.CylinderGeometry(0.42, 0.42, 0.07, 20).rotateX(Math.PI / 2), '#9a8a70', { x: 3.4, y: 2.5, z: -2.72 }); k.add('iron', new THREE.SphereGeometry(0.14, 10, 8), '#c8a860', { x: 3.4, y: 2.5, z: -2.66 });
+  (['antique_estoc', 'wooden_axe', 'antique_estoc', 'ornate_war_hammer', 'antique_estoc', 'ornate_medieval_mace'] as const).forEach((id, i) => { const [, h] = sizeOf(id), long = id === 'antique_estoc', q = long ? 1.05 : 1.5; k.thing(id, { x: 1.15 + i * 0.5, y: (long ? 0.32 : 0.62) + (h * q) / 2, z: -2.5, ry: id === 'wooden_axe' ? Math.PI / 2 : 0, rx: -0.07, sx: q, sy: q, sz: q }, '#ffffff', 1); });
+  k.thing('kite_shield', { x: 3.35, y: 2.55, z: -2.7, sx: 0.95, sy: 0.95, sz: 0.95 }, '#ffffff', 1); k.thing('kite_shield', { x: 0.7, y: 2.6, z: -2.72, sx: 0.8, sy: 0.8, sz: 0.8 }, '#ffd8c8', 1); k.thing('wooden_bucket_01', { x: -2.35, z: 1.1, ry: 2 }); k.thing('wooden_stool_01', { x: 1.6, z: -0.6, ry: 0.4 });
   barrel(k, { x: 3.5, z: -1.7 }); barrel(k, { x: 3.7, z: -0.8 }, 0.85); crate(k, 0.7, { x: -3.5, z: 2, ry: 0.3 });
 }
 export function anvil(k: Kit) {
@@ -222,16 +218,19 @@ export function stall(k: Kit, cloth = ['#f0e2bc', '#b8323c']) {
   }
   for (const y of [1.25, 2.1]) { k.box('wood', '#a58c74', 6.4, 0.08, 0.5, { y, z: -1.38 }); for (const x of [-3, 0, 3]) k.box('wood', '#8a7360', 0.08, 0.3, 0.4, { x, y: y - 0.28, z: -1.42 }); }
   const cols = ['#ff2e28', '#2c6cff', '#2cc878', '#ffa22c'];
-  const flask = (x: number, y: number, z: number, c: string, s: number) => { k.add('glow', new THREE.SphereGeometry(0.5, 12, 9), dim(c, 0.2), { x, y: y + 0.13 * s, z, sx: 0.25 * s, sy: 0.25 * s, sz: 0.25 * s }, { shade: 0.12 }); k.drum('iron', '#c8d0d8', 0.035 * s, 0.03 * s, 0.13 * s, { x, y: y + 0.23 * s, z }, { seg: 8 }); k.drum('wood', '#b8987a', 0.038 * s, 0.038 * s, 0.05 * s, { x, y: y + 0.34 * s, z }, { seg: 8 }); };
+  const bottle = [[0, 0], [0.09, 0.0], [0.122, 0.03], [0.128, 0.085], [0.1, 0.15], [0.048, 0.195], [0.034, 0.23], [0.034, 0.285], [0.046, 0.292], [0.046, 0.306], [0, 0.306]].map(([x, y]) => new THREE.Vector2(x, y));
+  const flask = (x: number, y: number, z: number, c: string, s: number) => { k.add('glass', new THREE.LatheGeometry(bottle, 14), c, { x, y, z, sx: s, sy: s, sz: s }, { shade: 1 }); k.drum('wood', '#b8987a', 0.034 * s, 0.038 * s, 0.05 * s, { x, y: y + 0.3 * s, z }, { seg: 8 }); };
   for (let i = 0; i < 18; i++) flask(-2.9 + (i % 9) * 0.72, i < 9 ? 1.33 : 2.18, -1.38, cols[(i * 7) % 4], 0.9 + (i % 3) * 0.2);
   for (const [x, c] of [[-2.1, '#ff2e28'], [-1.75, '#2c6cff'], [-1.4, '#ff2e28'], [2.2, '#2cc878']] as const) flask(x, 1.1, 1.2, c, 1.1);
   k.box('cloth', '#8a4a52', 1.2, 0.03, 0.9, { x: 0.3, y: 1.1, z: 1.25, ry: 0.1 }); k.box('wood', '#c89a6a', 0.42, 0.09, 0.3, { x: 0.1, y: 1.13, z: 1.2, ry: 0.4 }); k.box('cloth', '#f0e6cc', 0.4, 0.07, 0.28, { x: 0.62, y: 1.13, z: 1.3, ry: -0.3 });
-  sack(k, 2.9, 0.1, 1); sack(k, 2.4, -0.4, 0.85); barrel(k, { x: -2.9, z: -0.3 }); crate(k, 0.6, { x: -2.2, z: -0.7, ry: 0.4 });
+  k.thing('ceramic_pot', { x: 1.45, y: 1.1, z: 1.2, ry: 0.5, sx: 0.9, sy: 0.9, sz: 0.9 }); k.thing('ornate_medieval_dagger', { x: 0.62, y: 1.23, z: 1.32, rx: -Math.PI / 2, rz: 0.7, sx: 1.2, sy: 1.2, sz: 1.2 }, '#ffffff', 1); k.thing('brass_candleholders', { x: -2.55, y: 1.1, z: 1.15, ry: 0.2, sx: 0.5, sy: 0.5, sz: 0.5 }, '#ffffff', 1);
+  sack(k, 2.9, 0.1, 1); sack(k, 2.4, -0.4, 0.85); k.thing('treasure_chest', { x: 0.6, z: -0.8, ry: 0.15 }); barrel(k, { x: -2.9, z: -0.3 }); crate(k, 0.6, { x: -2.2, z: -0.7, ry: 0.4 });
 }
 export function vault(k: Kit) {
   k.box('brick', '#d8cfc4', 6.4, 0.6, 8.4); k.box('brick', '#e2d8cc', 6, 4.6, 8);
   for (const z of [-4, -1.9, 1.9, 4]) k.box('flag', '#efe6da', 0.5, 4.7, 0.6, { x: 2.95, z: z * 0.97 });
   k.box('flag', '#efe6da', 6.7, 0.34, 8.7, { y: 4.6 }); k.box('flag', '#d8cfc4', 6.3, 0.3, 8.3, { y: 4.94 }); k.box('flag', '#e6dccf', 5.2, 0.8, 7, { y: 5.24 });
+  k.thing('treasure_chest', { x: 3.7, y: 0.18, z: -1.75, ry: Math.PI / 2 + 0.2, sx: 1.05, sy: 1.05, sz: 1.05 }); k.thing('treasure_chest', { x: 3.75, y: 0.18, z: 1.7, ry: Math.PI / 2 - 0.3, sx: 0.85, sy: 0.85, sz: 0.85 });
   for (let i = 0; i < 9; i++) k.box('flag', '#d8cfc4', 0.24, 0.22, 0.5, { x: 3.22, y: 4.4, z: -3.8 + i * 0.95 });
   for (const z of [-3.2, 3.2]) { k.drum('flag', '#f4ebdf', 0.44, 0.38, 3.9, { x: 3.35, y: 0.35, z }, { seg: 18 }); for (const [y, s] of [[0.1, 1.1], [4.2, 1]]) k.box('flag', '#e6dccf', s, 0.3, s, { x: 3.35, y, z }); }
   k.box('flag', '#d8cfc4', 1.6, 0.18, 4.2, { x: 3.6 });
@@ -256,8 +255,7 @@ export function fence(k: Kit, b: { hw: number; hd: number; x: number }, seed: nu
 
 /** An iron lantern on a bracket, and the light it gives. */
 export function lantern(k: Kit, fires: Fire[], x: number, y: number, z: number) {
-  k.add('iron', new THREE.ConeGeometry(0.24, 0.2, 6), '#7a7068', { x, y: y + 0.42, z }); k.drum('iron', '#7a7068', 0.17, 0.17, 0.05, { x, y: y - 0.04, z }, { seg: 6 });
-  for (let i = 0; i < 6; i++) k.box('iron', '#7a7068', 0.02, 0.34, 0.02, { x: x + Math.cos(i * 1.047) * 0.15, y, z: z + Math.sin(i * 1.047) * 0.15 });
-  k.drum('glow', '#ff9a38', 0.1, 0.1, 0.3, { x, y, z }, { seg: 6, shade: 0.7 });
+  k.thing('wooden_lantern_01', { x, y: y - 0.06, z, ry: x * 3, sx: 1.35, sy: 1.15, sz: 1.35 }, '#ffe8c8', 1);
+  k.box('glow', '#ff9a38', 0.24, 0.29, 0.258, { x, y: y + 0.06, z, ry: x * 3 }, { shade: 0.34 });
   fires.push({ x, y: y - 0.7, z, size: 0, power: 0.6, color: '#ffa850' });
 }

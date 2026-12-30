@@ -3,11 +3,10 @@ import { pathDistance, rng, type Zone } from '../../shared/world';
 import { gateFor } from './gate';
 import type { Kit } from './kit';
 import { lathe, open, spots, type Stage } from './lands';
-import { barkMaterial, boulder, broadleaf, crown, flowerMaterial, grassClump, grassMaterial, instanced, join, leafMaterial, rockMaterial, shrub, type Spot } from './nature';
+import { barkMaterial, boulder, broadleaf, crown, flowerMaterial, grassClump, grassMaterial, instanced, join, leafMaterial, litter, rockMaterial, shrub, strewn, type Spot } from './nature';
 import { PROP_KIT, anvil, barrel, crate, fence, lantern, sack, stall } from './props';
 import { tube, type V3 } from './sculpt';
 import { shafts } from './sea';
-import { surfaceMaterial } from './surfaces';
 import { leaf } from './wilds';
 
 /** Elmhallow. The folk here never cut a living tree, so everything they own is bent, woven or borrowed. */
@@ -33,14 +32,6 @@ function elder(seed: number, low: boolean) {
   }
   return { leaves: crown(r, blobs, low ? 9 : 16, 1.5, new THREE.Vector3(0, 4.6, 0)), trunk: join(wood) };
 }
-
-const stump = () => {
-  const list: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(0.42, 0.55, 0.62, 14, 3).translate(0, 0.3, 0)], p = list[0].attributes.position;
-  for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getZ(i), p.getX(i)), k = 1 + 0.09 * Math.sin(a * 5) + 0.05 * Math.sin(a * 9 + 1); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); }
-  for (let i = 0; i < 6; i++) { const a = i * 1.047 + 0.2, c = Math.cos(a), s = Math.sin(a); list.push(tube([[c * 0.4, 0.34, s * 0.4], [c * 0.62, 0.1, s * 0.62], [c * (0.9 + (i % 2) * 0.25), -0.06, s * 0.95]], [0.13, 0.1, 0.02], { seg: 5, steps: 4 })); }
-  list[0].computeVertexNormals();
-  return join(list);
-};
 
 /** Caps as wide as a table. The light under them is the only lamp some corners of the forest have. */
 function toadstools(k: Kit, c: { x: number; z: number; rot: number; s: number }, fires: Stage['fires']) {
@@ -156,7 +147,8 @@ export function grove(s: Stage, zone: Zone) {
   for (let i = 0; i < (low ? 110 : 190); i++) { const side = Math.floor(r() * 4), along = (r() * 2 - 1) * (zone.half + 10), out = zone.half + 1.5 + r() * 10, [x, z] = [[along, -out], [-out, along], [along, out + 3], [out + 3, along]][side]; if (Math.hypot(x - gateAt.x, z - gateAt.z) > 10) rim.push({ x, z, rot: r() * 6, s: 1.3 + r() * 0.8 }); }
   const wild = broadleaf(90, true); instanced(group, wild.leaves, foliage, rim, '#b8d49a', 57, false, 0.35); instanced(group, wild.trunk, bark, rim, '#a89c88', 57, false);
   instanced(group, shrub(6, low), foliage, of('bush'), '#d0eca8', 58, true, 0.35);
-  const cut = of('stump'); instanced(group, stump(), bark, cut, '#c4b498', 59); instanced(group, new THREE.CylinderGeometry(0.41, 0.41, 0.03, 16).translate(0, 0.62, 0), surfaceMaterial('wood', { vertexColors: false, tri: 0.7 }), cut, '#e8d0a0', 59);
+  const cut = of('stump'); for (let v = 0; v < 2; v++) strewn(group, v ? 'tree_stump_02' : 'tree_stump_01', cut.filter((_, i) => i % 2 === v).map((c) => ({ ...c, s: c.s * 0.95, y: -0.02 })), '#f0ecd8', 59 + v);
+  litter(group, zone, [...oaks, ...of('elder')], [['fern_02', low ? 34 : 90, 0.75, '#c8f0a0'], ['dead_tree_trunk', low ? 8 : 16, 0.9, '#d8e0c0'], ['dry_branches_medium_01', low ? 8 : 20, 0.9], ['tree_stump_02', low ? 3 : 7, 0.7, '#e0ecc8']], 93, (x, z, d) => zone.pools!.every((c) => Math.hypot(x - c.x, z - c.z) > c.r + d) && open(zone, x, z, d));
   const rocks = of('rock'); for (let v = 0; v < 2; v++) instanced(group, boulder(5 + v * 8, low ? 4 : 7), rockMaterial(0.42), rocks.filter((_, i) => i % 2 === v).map((c) => ({ ...c, y: 0.1 })), '#aeb4a4', 60 + v);
   for (const c of of('toadstool')) toadstools(k, c, fires);
   of('menhir').forEach((c, i) => { menhir(k, c, i); fires.push({ x: c.x, y: 1, z: c.z, size: 0, power: 0.5, color: GHOST }); });

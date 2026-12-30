@@ -216,7 +216,7 @@ export function deep(s: Stage, zone: Zone) {
   // The founders, still at their posts, with a lean to them now.
   const marble = surfaceMaterial('rock', { vertexColors: false, tri: 0.55, gain: 1.25 });
   spots(zone, 'idol').forEach((c, i) => {
-    const m = new THREE.Mesh(posed(heroGeometry(i % 2 ? 'warlock' : 'knight', outfit(7, { helmet: [6, 0], weapon: [6, 0] })), 'guard'), marble);
+    const m = new THREE.Mesh(posed(heroGeometry(i % 2 ? 'warlock' : 'knight', outfit(7, { helmet: [6, 0], weapon: [6, 0] })), i % 2 ? 'staff' : 'guard'), marble);
     m.position.set(c.x, [0.5, -0.4, 0.1, -1.2][i], c.z); m.rotation.set([0.1, -0.16, 0.05, 0.12][i], c.rot, [-0.12, 0.2, -0.28, 0.1][i]); m.scale.setScalar(2.35); m.castShadow = m.receiveShadow = true; group.add(m);
     k.at({ x: c.x, z: c.z, ry: c.rot + 0.2, rz: [0.05, -0.06, 0.1, 0][i] }, () => { k.box('flag', pale[1], 3.0, 0.5, 3.0, { y: -0.1 }); k.box('flag', pale[0], 2.4, 0.4, 2.4, { y: 0.35 }); });
   });

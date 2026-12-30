@@ -1,12 +1,14 @@
 import * as THREE from 'three';
+import { lit } from './shading';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { surfaceMaterial, type SurfaceId } from './surfaces';
+import { thing, thingMaterial, type ThingId } from './things';
 
 export type Place = { x?: number; y?: number; z?: number; rx?: number; ry?: number; rz?: number; sx?: number; sy?: number; sz?: number };
 export const mat4 = ({ x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1 }: Place) =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), new THREE.Vector3(sx, sy, sz));
 
-type SetId = SurfaceId | 'glow';
+type SetId = SurfaceId | 'glow' | 'thing' | 'glass';
 interface Opts {
   /** Brightness at the bottom of the part. */
   shade?: number;
@@ -15,7 +17,7 @@ interface Opts {
 }
 
 /** Texture repeats per metre, chosen so that bricks, boards and slates come out life-sized. */
-const DENSITY: Record<SetId, number> = { cobble: 0.22, flag: 0.24, brick: 0.44, roof: 0.4, wood: 1, plaster: 0.34, bark: 0.6, rock: 0.4, ash: 0.25, turf: 0.25, snow: 0.2, slush: 0.24, dirt: 0.25, crimson: 0.24, crypt: 0.3, silt: 0.25, mosaic: 0.25, sand: 0.25, sandstone: 0.4, marble: 0.28, causeway: 0.25, iron: 0.9, cloth: 1.1, glow: 1 };
+const DENSITY: Record<SetId, number> = { thing: 1, glass: 1, cobble: 0.22, flag: 0.24, brick: 0.44, roof: 0.4, wood: 1, plaster: 0.34, bark: 0.6, rock: 0.4, ash: 0.25, turf: 0.25, snow: 0.2, slush: 0.24, dirt: 0.25, crimson: 0.24, crypt: 0.3, silt: 0.25, mosaic: 0.25, sand: 0.25, sandstone: 0.4, marble: 0.28, causeway: 0.25, iron: 0.9, cloth: 1.1, glow: 1 };
 
 /**
  * A box whose edges are cut at 45 degrees. Corner normals follow the flat faces, so the cut
@@ -102,6 +104,13 @@ export class Kit {
   drum(set: SetId, color: string, r0: number, r1: number, h: number, p: Place = {}, o: Opts & { seg?: number; open?: boolean } = {}) {
     this.add(set, new THREE.CylinderGeometry(r1, r0, h, o.seg ?? 14, 1, o.open), color, { ...p, y: (p.y ?? 0) + h / 2 }, o);
   }
+  /** A scanned object, with its own colours. */
+  thing(id: ThingId, p: Place = {}, tint = '#ffffff', shade = 0.8) {
+    const g = thing(id).toNonIndexed(), n = g.attributes.position.count, col = new Float32Array(n * 3), c = new THREE.Color(tint); g.computeBoundingBox(); const { min, max } = g.boundingBox!;
+    for (let i = 0; i < n; i++) { const k = THREE.MathUtils.lerp(shade, 1.05, (g.attributes.position.getY(i) - min.y) / (max.y - min.y || 1)); col.set([c.r * k, c.g * k, c.b * k], i * 3); }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.applyMatrix4(this.parent.clone().multiply(mat4(p)));
+    const list = this.sets.get('thing'); if (list) list.push(g); else this.sets.set('thing', [g]);
+  }
   /** With `tile`, everything is split into squares of that many metres, so what is out of view costs nothing. */
   build(group: THREE.Group, tile = 0) {
     for (const [set, all] of this.sets) {
@@ -120,12 +129,14 @@ export class Kit {
   }
 }
 
+/** Blown glass with something in it: dark at the heart, bright where the light comes through its edge. */
+const glassMaterial = () => lit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0 }), 'glass', { emissive: '{ float edge = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))); totalEmissiveRadiance += vColor.rgb * (0.05 + 0.4 * edge * edge * edge); }' });
 const mats = new Map<string, THREE.Material>();
 export function setMaterial(set: SetId) {
   let m = mats.get(set);
   if (!m) {
     // Lamps and windows are several times brighter than white, so they bloom.
-    m = set === 'glow' ? new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color().setScalar(2.6) }) : surfaceMaterial(set, { metal: set === 'iron' ? 0.82 : 0 });
+    m = set === 'glow' ? new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color().setScalar(2.6) }) : set === 'thing' ? thingMaterial() : set === 'glass' ? glassMaterial() : surfaceMaterial(set, { metal: set === 'iron' ? 0.82 : 0 });
     mats.set(set, m);
   }
   return m;
