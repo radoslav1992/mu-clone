@@ -5,8 +5,8 @@ import { tube } from './sculpt';
 import { world, type Fire } from './shading';
 
 /** The light in a gate says where it leads. */
-export const SPIRE_GATE = '#ff2f3f', PLAINS_GATE = '#4a92ff', RIME_GATE = '#9fe8ff', BARROW_GATE = '#b08cff', DEEP_GATE = '#35dcc0', SANDS_GATE = '#ffbe48', GROVE_GATE = '#7ee85a', GAOL_GATE = '#ff7a3a', SKY_GATE = '#f0c8ff';
-export const gateColor = (from: ZoneId, to: ZoneId) => { for (const [id, c] of [['sky', SKY_GATE], ['gaol', GAOL_GATE], ['grove', GROVE_GATE], ['sands', SANDS_GATE], ['deep', DEEP_GATE], ['barrow', BARROW_GATE], ['spire', SPIRE_GATE], ['rime', RIME_GATE]] as const) if (from === id || to === id) return c; return PLAINS_GATE; };
+export const SPIRE_GATE = '#ff2f3f', PLAINS_GATE = '#4a92ff', RIME_GATE = '#9fe8ff', BARROW_GATE = '#b08cff', DEEP_GATE = '#35dcc0', SANDS_GATE = '#ffbe48', GROVE_GATE = '#7ee85a', GAOL_GATE = '#ff7a3a', SKY_GATE = '#f0c8ff', KEEP_GATE = '#9db4ff';
+export const gateColor = (from: ZoneId, to: ZoneId) => { for (const [id, c] of [['keep', KEEP_GATE], ['sky', SKY_GATE], ['gaol', GAOL_GATE], ['grove', GROVE_GATE], ['sands', SANDS_GATE], ['deep', DEEP_GATE], ['barrow', BARROW_GATE], ['spire', SPIRE_GATE], ['rime', RIME_GATE]] as const) if (from === id || to === id) return c; return PLAINS_GATE; };
 
 const gates = new Map<string, THREE.ShaderMaterial>();
 export function gate(k: Kit, group: THREE.Group, fires: Fire[], x: number, z: number, ry: number, color: string, stone: string, set: 'flag' | 'crimson' | 'crypt' | 'sandstone' | 'marble') {

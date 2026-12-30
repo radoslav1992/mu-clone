@@ -65,8 +65,8 @@ export function addStep(baseId: string) {
   return k === 'recovery' ? 1 : k === 'attack' ? (b.slot === 'offhand' ? 1 + b.tier : 1 + b.tier * 2) : b.tier;
 }
 
-/** Everything but jewels can carry options. */
-export const takesOpts = (baseId: string) => ITEMS[baseId].kind === 'gear';
+/** All gear can carry options but companions, which are born with them or not. */
+export const takesOpts = (baseId: string) => ITEMS[baseId].kind === 'gear' && ITEMS[baseId].slot !== 'companion';
 
 /** One line for each option, in the order they are shown. */
 export function optLines(baseId: string, opts: string | null | undefined): { kind: 'skill' | 'luck' | 'add' | 'ex'; text: string }[] {

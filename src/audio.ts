@@ -136,6 +136,25 @@ class Audio {
     this.hiss('lowpass', 900, 60, 1, 0.05, 0.85 * vol, 0.01, 0.9);
     this.hiss('bandpass', 1800, 300, 1.2, 0.12, 0.25 * vol, 0.02, 0.5);
   }
+  /** Stone giving way, and falling a long way. */
+  rumble(vol = 1) {
+    if (!this.ready('rumble', 1000)) return;
+    this.tone('sine', 58, 24, 0, 0.8 * vol, 0.05, 1.9);
+    this.hiss('lowpass', 420, 60, 1, 0, 0.7 * vol, 0.05, 2.3);
+    for (let i = 0; i < 6; i++) this.hiss('bandpass', 900 - i * 90, 200, 1.4, 0.1 + i * 0.17 + Math.random() * 0.08, 0.3 * vol, 0.006, 0.2);
+  }
+  /** Someone is thrown back on their heels. */
+  shove(vol = 1) {
+    if (!this.ready('shove', 90)) return;
+    this.hiss('bandpass', 380, 1500, 1.2, 0, 0.35 * vol, 0.01, 0.2);
+    this.tone('sine', 130, 60, 0, 0.3 * vol, 0.004, 0.15);
+  }
+  /** Someone goes over the edge. */
+  plunge(vol = 1) {
+    if (!this.ready('plunge', 200)) return;
+    this.hiss('bandpass', 1800, 180, 1.5, 0, 0.35 * vol, 0.03, 1.3);
+    this.tone('triangle', 520, 90, 0, 0.14 * vol, 0.03, 1.1);
+  }
   fire(vol = 1) {
     if (!this.ready('fire', 160)) return;
     this.hiss('bandpass', 380, 1500, 0.9, 0, 0.55 * vol, 0.16, 0.7);
@@ -167,6 +186,28 @@ class Audio {
     if (!this.ready('spirits', 300)) return;
     [330, 415, 494, 622].forEach((f, i) => { this.tone('sine', f, f * (i % 2 ? 0.7 : 1.5), i * 0.16, 0.12 * vol, 0.18, 0.95); this.tone('triangle', f * 2.01, f * 1.2, i * 0.16, 0.035 * vol, 0.2, 0.8); });
     this.hiss('bandpass', 700, 1700, 6, 0, 0.26 * vol, 0.4, 1.2);
+  }
+  /** Something with a chest the size of a cart. */
+  /** A few hundred people on stone benches. `k` is how much they liked it. */
+  crowd(k = 1, vol = 1) {
+    if (!this.ready('crowd', 700)) return;
+    this.hiss('bandpass', 620, 980, 1.1, 0, 0.34 * vol * k, 0.28, 1.5 + k);
+    this.hiss('bandpass', 1500, 1150, 1.6, 0.06, 0.2 * vol * k, 0.36, 1.2 + k);
+    for (let i = 0; i < 7; i++) { const f = 210 + Math.random() * 260; this.tone('sawtooth', f, f * (1.12 + Math.random() * 0.2), 0.05 + Math.random() * 0.5, 0.022 * vol * k, 0.22, 0.6 + Math.random() * 0.7); }
+    if (k > 0.8) for (let i = 0; i < 14; i++) this.hiss('bandpass', 1700 + Math.random() * 900, 1400, 2.4, 0.5 + i * 0.1 + Math.random() * 0.07, 0.11 * vol * k, 0.003, 0.05);
+  }
+  roar(vol = 1) {
+    if (!this.ready('roar', 900)) return;
+    [54, 81, 109].forEach((f, i) => { this.tone('sawtooth', f * 1.5, f * 0.8, i * 0.02, 0.2 * vol, 0.16, 1.25); this.tone('square', f * 2.3, f * 1.1, 0.05 + i * 0.03, 0.045 * vol, 0.2, 0.9); });
+    this.hiss('bandpass', 520, 170, 1.1, 0, 0.5 * vol, 0.14, 1.35);
+    this.hiss('lowpass', 900, 200, 0.6, 0.1, 0.3 * vol, 0.2, 1.1);
+  }
+  /** A boot against tight leather. `k` is how hard. */
+  boot(k = 0.5, vol = 1) {
+    if (!this.ready('boot', 70)) return;
+    this.tone('sine', 210 + k * 50, 62, 0, (0.45 + k * 0.35) * vol, 0.002, 0.13);
+    this.tone('triangle', 420, 150, 0, 0.16 * vol, 0.001, 0.05);
+    this.hiss('bandpass', 1700 + k * 900, 700, 1.4, 0, (0.18 + k * 0.2) * vol, 0.001, 0.05);
   }
   howl(vol = 1) {
     if (!this.ready('howl', 500)) return;
@@ -225,6 +266,14 @@ class Audio {
     this.tone('triangle', 190, 70, 0, 0.55, 0.002, 0.13);
     this.hiss('highpass', 3200, 1600, 1, 0, 0.4, 0.001, 0.05);
   }
+  /** Something heavy starts to turn, and what was thrown in it begins to sing. */
+  brew() {
+    if (!this.ready('brew', 600)) return;
+    this.tone('sawtooth', 48, 132, 0, 0.13, 0.4, 1.5);
+    this.tone('sine', 96, 320, 0, 0.22, 0.5, 1.5);
+    this.hiss('bandpass', 260, 2600, 3, 0, 0.3, 0.7, 1.5);
+    for (let i = 0; i < 9; i++) { const f = 520 * 1.122 ** i; this.tone('sine', f, f * 1.06, 0.12 + i * (0.19 - i * 0.008), 0.05 + i * 0.006, 0.01, 0.28); }
+  }
   forgeWin() {
     if (!this.ready('forgeWin', 200)) return;
     [523, 659, 784, 1047].forEach((f, i) => { this.tone('triangle', f, f, i * 0.075, 0.2, 0.01, 0.5); this.tone('sine', f * 2, f * 2, i * 0.075, 0.08, 0.01, 0.6); });
@@ -250,6 +299,23 @@ class Audio {
   fall() {
     if (!this.ready('fall', 800)) return;
     [196, 185, 147].forEach((f, i) => this.tone('sawtooth', f, f * 0.98, i * 0.24, 0.13, 0.04, 0.6));
+  }
+  /** A lid thrown open on something that shines. */
+  chest() {
+    if (!this.ready('chest', 300)) return;
+    this.hiss('bandpass', 700, 260, 5, 0, 0.3, 0.01, 0.22);
+    this.tone('triangle', 130, 74, 0.02, 0.2, 0.004, 0.2);
+    [784, 988, 1175, 1568, 1976].forEach((f, i) => this.tone('sine', f, f * 1.003, 0.14 + i * 0.07, 0.09, 0.008, 0.8));
+  }
+  /** One stride at a gallop: three hooves close together, and a gap. In the air it is one beat of the wings. */
+  hoofs(aloft: boolean, claws: boolean) {
+    if (!this.ready('hoofs', 180)) return;
+    if (aloft) return this.hiss('bandpass', 260, 700, 0.8, 0, 0.055, 0.12, 0.22);
+    [0, 0.085, 0.16].forEach((at, i) => {
+      const f = (claws ? 95 : 130) * (1 + (Math.random() - 0.5) * 0.16);
+      this.tone('sine', f, f * 0.55, at, 0.075 + i * 0.02, 0.003, 0.06);
+      this.hiss('bandpass', claws ? 700 : 1500, claws ? 400 : 900, 1.6, at, 0.03 + i * 0.008, 0.002, 0.035);
+    });
   }
   horn() {
     if (!this.ready('horn', 800)) return;

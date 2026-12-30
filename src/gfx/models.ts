@@ -4,10 +4,16 @@ import type { Appearance } from '../../shared/protocol';
 import { B, P, Part, RigBuilder, type PartOpts } from './rig';
 import { chamferBox } from './kit';
 import { BELT, FLESH, GEMS, PI, TIERS, along, belt, cape, crest, cuisses, greathelm, greaves, head, human, lathe, mantle, mid, pauldrons, robeSkin, sabatons, shell, smooth, spines, vambraces, type Look } from './parts';
+import { pitmaster, rollkeeper } from './keepers';
+import { stablehand } from './mates';
+import { greyFighter, herald, widow } from './oathless';
+import { RIFT_LOOK, keeper, riftAxe, riftBow, riftStaff } from './riftwork';
 import { Clay, blade, detail, drape, plate, skirt, tube, type ClayOpts, type V3 } from './sculpt';
 import { Skin } from './surfaces';
 
 const cache = new Map<string, THREE.BufferGeometry>();
+/** Puts a weapon in the hands: one of nine tiers, or one of the three made at the crucible. */
+export const arm = (r: RigBuilder, cls: ArmsId, tier: number) => (cls === 'knight' ? (tier === RIFT_LOOK ? riftAxe(r) : greatsword(r, tier)) : cls === 'warlock' ? (tier === RIFT_LOOK ? riftStaff(r) : staff(r, tier)) : tier === RIFT_LOOK ? riftBow(r) : bow(r, tier));
 
 export function greatsword(r: RigBuilder, tier: number) {
   const t = TIERS[tier - 1], o = { slot: 1 }, steel = ['#a59a8e', '#d2d6dc', '#e0c4a4', '#b6c6ee', '#e6a8ae', '#a9c2b0', '#9fdcea', '#ffe0a0', '#e4e0ff'][tier - 1], n = Math.min(6, tier), gem = GEMS[tier - 1];
@@ -163,7 +169,7 @@ function tome(r: RigBuilder, tier: number, turn = 0.85) {
 }
 
 /** Every ranger has arrows. A quiver from the off-hand place replaces the plain one. */
-function quiver(r: RigBuilder, tier: number) {
+export function quiver(r: RigBuilder, tier: number) {
   const t = pal(tier), o = { slot: tier ? Part.offhand : 0 }, k = 1 + Math.min(6, tier) * 0.055, rot = [0.12, 0, 0.42] as V3;
   const trim = { c: tier ? t.trim : '#b08c58', metal: 0.85, layer: Skin.plate, ...o }, hide = { c: ['#5b3a22', '#6a4527', '#7a7462', '#5a2a1e', '#2a3458', '#5a1226', '#1f4236', '#14506a', '#9a5e18', '#c0c4de'][tier], metal: tier > 2 ? 0.55 : 0, layer: tier > 2 ? Skin.plate : Skin.leather, ...o };
   r.add(tube([[-0.02, 1.2, -0.35], [-0.21, 1.64, -0.34]], [0.05 * k, 0.062 * k, 0.066 * k], { seg: 10, steps: 4 }), B.torso, hide);
@@ -434,15 +440,15 @@ function raised(r: RigBuilder, cls: ClassId, a: Appearance) {
 
 const WORN = ['helmet', 'armor', 'weapon', 'gloves', 'pants', 'boots', 'offhand'] as const;
 export function heroGeometry(cls: ClassId, a: Appearance) {
-  const [arms, held] = [a.wc ?? CLASSES[cls].arms[0], a.oc ?? CLASSES[cls].arms[0]], key = `${cls}|${WORN.map((s) => a[s]?.[0] ?? 0).join()}|${arms}|${held}|${a.g ?? 0}`;
+  const [arms, held] = [a.wc ?? CLASSES[cls].arms[0], a.oc ?? CLASSES[cls].arms[0]], key = `${cls}|${WORN.map((s) => a[s]?.[0] ?? 0).join()}|${arms}|${held}|${a.g ?? 0}|${a.veil ?? 0}`;
   let g = cache.get(key);
   if (g) cache.delete(key);
   else {
     const r = new RigBuilder();
-    if (cls === 'knight') knight(r, a); else if (cls === 'warlock') warlock(r, a); else if (cls === 'ranger') ranger(r, a); else riftblade(r, a);
+    if (a.veil) greyFighter(r); else if (cls === 'knight') knight(r, a); else if (cls === 'warlock') warlock(r, a); else if (cls === 'ranger') ranger(r, a); else riftblade(r, a);
     if (a.g) raised(r, cls, a);
     const w = a.weapon?.[0], o = a.offhand?.[0];
-    if (w) (arms === 'knight' ? greatsword : arms === 'warlock' ? staff : bow)(r, w);
+    if (w) arm(r, arms, w);
     if (o && cls !== 'ranger') (held === 'knight' ? shield : tome)(r, o);
     g = r.build();
   }
@@ -462,7 +468,7 @@ const PART: Partial<Record<EquipSlot, Part>> = { weapon: Part.weapon, helmet: Pa
 export function gearGeometry(slot: EquipSlot, cls: ArmsId, tier: number) {
   const low = detail.low, r = new RigBuilder(), a = outfit(1, { armor: null, gloves: null, pants: null, boots: null });
   detail.low = true;
-  if (slot === 'weapon') (cls === 'knight' ? greatsword : cls === 'warlock' ? staff : bow)(r, tier);
+  if (slot === 'weapon') arm(r, cls, tier);
   else if (slot === 'offhand') { if (cls === 'ranger') quiver(r, tier); else (cls === 'knight' ? shield : tome)(r, tier, 0); }
   else knight(r, { ...a, [slot]: [tier, 0] });
   detail.low = low;
@@ -622,8 +628,44 @@ export function npcGeometry(id: string) {
     else if (id === 'alder') ranger(r, outfit(3, { helmet: null, weapon: null }));
     else if (id === 'greywarden') knight(r, outfit(6, { helmet: [3, 0], weapon: [5, 0] }));
     else if (id === 'oath') sister(r);
+    else if (id === 'herald') herald(r);
+    else if (id === 'widow') widow(r);
+    else if (id === 'stable') stablehand(r);
+    else if (id === 'pit') pitmaster(r);
+    else if (id === 'guild') rollkeeper(r);
+    else if (id === 'crucible' || id === 'fenwick') keeper(r, id === 'crucible');
     else knight(r, outfit(4, { helmet: [4, 0] }));
     cache.set(key, (g = r.build()));
   }
   return g;
+}
+
+/** What raiders carry off: a chest with a barrel lid, plainer or prouder by the land it was filled in. */
+export function casketGeometry(tier: number, hue: string) {
+  const r = new RigBuilder(), i = tier - 1, W = 0.86, D = 0.54, H = 0.36, L = 0.27, NZ = 0.0;
+  const wood = [{ c: '#4a3222', layer: Skin.leather }, { c: '#3a4454', metal: 0.7, layer: Skin.plate }, { c: '#8a5a1e', metal: 0.95, layer: Skin.plate }, { c: '#2a2c36', metal: 0.85, layer: Skin.plate }, { c: '#1e1c4a', metal: 0.6, layer: Skin.plate }][i];
+  const band = { c: ['#a8683a', '#c8d2e0', '#ffd070', '#7a8498', '#e0c890'][i], metal: 0.95, layer: Skin.plate }, light = { c: hue, glow: tier > 3 ? 0.42 : 0.16, layer: Skin.bone };
+  // The box, and a lid turned on a lathe and cut in half.
+  r.add(chamferBox(W, H, D, 0.02), B.torso, { ...wood, at: [0, -0.18, NZ] });
+  r.add(new THREE.CylinderGeometry(D / 2, D / 2, W - 0.02, 26, 1, false, 0, PI).rotateZ(PI / 2), B.torso, { ...wood, at: [0, 0.015, 0], rot: [-PI / 2, 0, 0], scale: [1, L / (D / 2), 1] });
+  for (const x of [-0.4, -0.2, 0.2, 0.4]) {
+    const w = Math.abs(x) > 0.3 ? 0.075 : 0.05;
+    r.add(chamferBox(w, H + 0.02, D + 0.035, 0.008), B.torso, { ...band, at: [x, -0.18, 0] });
+    r.add(tube(Array.from({ length: 13 }, (_, k): V3 => { const q = (k / 12) * PI; return [x, 0.01 + Math.sin(q) * (L + 0.008), Math.cos(q) * (D / 2 + 0.012)]; }), [w * 0.34], { seg: 6, steps: 22 }), B.torso, band);
+    for (const y of [-0.3, -0.18, -0.06]) for (const z of [-1, 1]) r.add(P.ball, B.torso, { ...band, at: [x, y, z * (D / 2 + 0.02)], scale: 0.034 });
+  }
+  for (const y of [-0.345, -0.012]) r.add(chamferBox(W + 0.03, 0.045, D + 0.04, 0.01), B.torso, { ...band, at: [0, y, 0] });
+  for (const x of [-1, 1]) for (const z of [-1, 1]) r.add(P.ball, B.torso, { ...band, at: [x * 0.38, -0.4, z * 0.22], scale: [0.11, 0.09, 0.11] });
+  for (const x of [-1, 1]) r.add(tube([[x * 0.44, -0.1, 0.1], [x * 0.52, -0.16, 0.08], [x * 0.52, -0.16, -0.08], [x * 0.44, -0.1, -0.1]], [0.016], { seg: 6, steps: 14 }), B.torso, band);
+  // The lock: a boss with a stone in it, and a hasp over the lip of the lid.
+  r.add(P.cyl, B.torso, { ...band, at: [0, -0.07, D / 2 + 0.03], rot: [PI / 2, 0, 0], scale: [0.25, 0.05, 0.25] }).add(new THREE.TorusGeometry(0.1, 0.018, 7, 26), B.torso, { ...band, at: [0, -0.07, D / 2 + 0.055] }).add(P.gem, B.torso, { ...light, at: [0, -0.07, D / 2 + 0.06], scale: [0.13, 0.17, 0.08] });
+  r.add(chamferBox(0.1, 0.17, 0.03, 0.01), B.torso, { ...band, at: [0, 0.07, D / 2 + 0.012], rot: [-0.18, 0, 0] });
+  if (tier === 3) for (let k = 0; k < 9; k++) { const q = (k / 9) * PI * 2; for (const x of [-0.3, 0.3]) r.add(P.spike, B.torso, { ...band, at: [x + Math.sin(q) * 0.055, -0.18 + Math.cos(q) * 0.055, D / 2 + 0.012], rot: [0, 0, -q], scale: [0.02, 0.05, 0.02] }); }
+  // Runes cut into the iron, lit from inside.
+  if (tier === 4) for (const x of [-0.3, 0.3]) for (const [a, b] of [[[-0.035, -0.28], [0.0, -0.1]], [[0.0, -0.1], [0.035, -0.2]], [[-0.04, -0.2], [0.04, -0.27]]] as const) r.add(tube([[x + a[0], a[1], D / 2 + 0.006], [x + b[0], b[1], D / 2 + 0.006]], [0.011], { seg: 5, steps: 3 }), B.torso, light);
+  if (tier === 5) {
+    for (const [x, y] of [[-0.31, -0.1], [-0.27, -0.27], [0.3, -0.13], [0.33, -0.28], [0.26, -0.24], [-0.34, -0.2]]) r.add(P.gem, B.torso, { ...light, at: [x, y, D / 2 + 0.004], scale: [0.036, 0.05, 0.016] });
+    r.add(tube(Array.from({ length: 13 }, (_, k): V3 => { const q = PI * 1.5 + ((k / 12) * 2 - 1) * 2.0; return [Math.cos(q) * 0.13, 0.42 + Math.sin(q) * 0.13, 0]; }), [0.003, 0.026, 0.036, 0.026, 0.003], { seg: 7, steps: 26 }), B.torso, band).add(P.gem, B.torso, { ...light, at: [0, 0.42, 0], scale: [0.08, 0.11, 0.06] });
+  }
+  return r.build();
 }

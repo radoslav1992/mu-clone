@@ -1,11 +1,19 @@
+import { mateOf } from '../../shared/companions';
 import { expToNext } from '../../shared/formulas';
 import { BAR, BUFF_MS, SKILLS } from '../../shared/skills';
-import { ZONES, spireWindow } from '../../shared/world';
+import { RAID_NAME, raidAt, raidPlaces } from '../../shared/raids';
+import { EVENTS, EVENT_LIST, KEEP_STEPS, MUSTER_WARNING, eventWindow, isEvent } from '../../shared/events';
+import { BALL } from '../../shared/ball';
+import type { BallSide, BallView, EventView } from '../../shared/protocol';
+import { ZONES } from '../../shared/world';
+import { audio } from '../audio';
 import type { Game, Interactable } from '../game';
 import { isTouch, store } from '../state';
 import { clock, h, num, press } from './dom';
 import { icon } from './icons';
 import { MiniMap } from './minimap';
+import { DUEL, WAR } from '../../shared/rivalry';
+import { crestImg } from './crest';
 import type { Social } from './social';
 import type { WinId } from './windows';
 
@@ -26,18 +34,28 @@ export class Hud {
   private shards = h('span');
   private zone = h('b');
   private coords = h('span', { class: 'coords' });
-  private spire = h('div', { class: 'spire', role: 'status' });
+  /** Which timed event is open or due, and inside one how it goes. Outside it opens the window with all of them. */
+  private event = press(h('button', { class: 'spire', 'data-k': 'events' }, h('span', { role: 'status' })), () => { if (!isEvent(store.zone)) this.openEvents(); });
+  private openEvents = () => {};
+  private raid = h('div', { class: 'spire raid', role: 'status' });
+  /** The raid that was still to come when we last looked, so its arrival can be announced. */
+  private coming = -1;
   private prompt = h('div', { class: 'prompt' });
   /** Mounted above the windows, so messages stay visible while one is open. */
   toasts = h('div', { class: 'toasts', 'aria-live': 'polite' });
   private banner = h('div', { class: 'banner', role: 'status' });
   private death = h('div', { class: 'death', hidden: true });
+  /** The score of the duel at hand, or else of the guild's war. */
+  private bout = h('div', { class: 'bout', role: 'status', hidden: true });
+  private boutSig = '';
   private heroBtn: HTMLButtonElement;
   map: MiniMap;
   private deathAt = 0;
   private bannerTimer = 0;
 
   private buffs = h('div', { class: 'buffs' });
+  /** Who goes with the hero, how much more they can bear, and when they come back once they have had enough. */
+  private mate = h('div', { class: 'aide', role: 'img', hidden: true }, h('i'), h('span'));
 
   constructor(private game: Game, social: Social, open: (w: WinId) => void, openSkills: (place: number) => void) {
     const slot = (cls: string, id: string, label: string, key: string, fn: () => void) => {
@@ -59,7 +77,7 @@ export class Hud {
     this.mpPot = slot('pot pmp', 'mp', 'Drink mana potion', 'W', () => game.potion('mp'));
     this.auto = slot('act auto', 'hunt', 'Auto-Hunt', 'H', () => game.toggleAuto());
     const loot = slot('act loot', 'loot', 'Pick up loot', 'Space', () => game.loot());
-    const attack = slot('strike', 'attack', 'Attack nearest enemy', '', () => game.attackNearest());
+    const attack = this.attack = slot('strike', 'attack', 'Attack nearest enemy', '', () => game.strike());
 
     // On a desktop the window buttons sit in the bottom bar. On a phone the thumbs own that corner, so they go to the top.
     const nav = (w: WinId, id: string, label: string, key: string) => press(isTouch
@@ -71,11 +89,11 @@ export class Hud {
     this.map = new MiniMap(game);
     this.root = h('div', { id: 'hud', hidden: true },
       this.map.sheet,
-      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, h('div', { class: 'place' }, this.zone, this.coords), h('div', { class: 'purse' }, img('gold'), this.gold)), this.buffs, this.spire, isTouch && social.doors, social.mates, isTouch && social.chat),
+      h('div', { class: 'top-left' }, h('div', { class: 'plate' }, h('div', { class: 'place' }, this.zone, this.coords), h('div', { class: 'purse' }, img('gold'), this.gold)), h('div', { class: 'aides' }, this.mate, this.buffs), this.event, this.raid, isTouch && this.bout, isTouch && social.doors, social.mates, isTouch && social.chat),
       !isTouch && social.chat,
       h('nav', { class: 'top-right', 'aria-label': 'Windows' },
         press(h('button', { class: 'nav shards', 'aria-label': 'Astral shop', title: isTouch ? null : 'Astral shop (B)' }, img('shard'), this.shards), () => open('astral')), isTouch && doors, this.map.el),
-      this.banner, this.prompt,
+      !isTouch && this.bout, this.banner, this.prompt,
       h('div', { class: 'console' },
         this.hp.el,
         h('div', { class: 'deck' }, h('div', { class: 'slots' }, this.hpPot, this.mpPot, h('u'), this.skills, h('u'), this.auto, loot, isTouch ? attack : [h('u'), doors]), h('div', { class: 'exp' }, this.level, h('div', { class: 'track' }, this.exp), this.expText)),
@@ -85,7 +103,11 @@ export class Hud {
     store.on('me', () => this.vitals());
     store.on('cooldown', () => this.vitals());
     store.on('zone', () => { this.zone.textContent = ZONES[store.zone].name; this.tickSlow(); this.died(0); });
-    store.on('spire', () => this.tickSlow());
+    store.on('event', () => this.tickSlow());
+    store.on('duel', () => this.tickBout());
+    store.on('ball', () => this.tickBout());
+    store.on('guild', () => this.tickBout());
+    this.openEvents = () => open('events');
     store.on('user', () => { this.shards.textContent = num(store.user?.shards ?? 0); });
     store.on('character', () => this.setSkills());
     store.on('buffs', () => this.setBuffs());
@@ -110,6 +132,19 @@ export class Hud {
       if (!isTouch) b.title = s ? `${s.name} (${i + 1}): ${s.text} ${s.mana} mana. Right-click to change it.` : `Choose a skill for key ${i + 1}`;
     });
     this.vitals();
+  }
+
+  private setMate(pal: number) {
+    const id = store.character?.items.find((i) => i.location === 'equip' && mateOf(i.base_id))?.base_id, m = mateOf(id), el = this.mate, away = pal < 0;
+    el.hidden = !m || !pal;
+    if (!m || !pal) return;
+    if (el.dataset.id !== id) { el.dataset.id = id; el.querySelector('img')?.remove(); el.prepend(img(id!)); }
+    el.classList.toggle('away', away);
+    el.classList.toggle('low', !away && pal <= 30);
+    el.style.setProperty('--k', String(away ? 0 : pal / 100));
+    el.lastElementChild!.textContent = away ? String(-pal) : '';
+    const say = away ? `${m.name} comes back in ${-pal} seconds` : `${m.name}, ${pal}% of its strength left`;
+    if (el.getAttribute('aria-label') !== say) { el.setAttribute('aria-label', say); if (!isTouch) el.title = say; }
   }
 
   private setBuffs() {
@@ -137,6 +172,7 @@ export class Hud {
     this.expText.textContent = `${(k * 100).toFixed(1)}%`;
     this.level.textContent = `Level ${m.lv}`;
     this.gold.textContent = num(m.gold);
+    this.setMate(m.pal ?? 0);
     count(this.hpPot, m.hpp);
     count(this.mpPot, m.mpp);
     this.auto.classList.toggle('on', !!m.auto);
@@ -167,29 +203,99 @@ export class Hud {
   private tickSlow() {
     if (this.root.hidden) return;
     this.tickBuffs();
-    const now = store.serverNow(), s = store.spire;
-    let text = '';
-    let hot = false;
-    if (store.zone === 'spire' && s) {
-      const t = s.until ? clock(s.until - now) : '';
-      if (s.phase === 'lobby') text = `First wave in ${t}`;
-      else if (s.phase === 'wave') { text = `Wave ${s.wave} of ${s.waves}. ${s.left} left. ${t}`; hot = true; }
-      else if (s.phase === 'victory') text = `Victory. Leaving in ${t}`;
-      else if (s.phase === 'failed') text = `Defeated. Leaving in ${t}`;
-    } else if (store.zone === 'haven') {
-      const { spirePeriodMs, spireOpenMs } = store.config, w = spireWindow(now, spirePeriodMs, spireOpenMs);
-      hot = w.open;
-      text = w.open ? `Crimson Spire open, closes in ${clock(w.closesAt - now)}` : `Crimson Spire opens in ${clock(w.nextAt - now)}`;
+    const now = store.serverNow(), e = store.event, inside = isEvent(store.zone);
+    let text = '', hot = false;
+    if (inside && e?.id === store.zone) { [text, hot] = this.course(e, now); }
+    else if (!inside) {
+      // The hall that is open longest comes first, and otherwise the one that opens next.
+      const all = EVENT_LIST.map((d) => ({ d, w: eventWindow(now, store.config.hours[d.id]) })), open = all.filter((x) => x.w.open).sort((a, b) => b.w.closesAt - a.w.closesAt)[0], next = all.sort((a, b) => a.w.nextAt - b.w.nextAt)[0];
+      hot = !!open;
+      text = open ? `${open.d.name} is open, closes in ${clock(open.w.closesAt - now)}` : `${next.d.name} opens in ${clock(next.w.nextAt - now)}`;
     }
-    this.spire.hidden = !text;
-    if (this.spire.textContent !== text) this.spire.textContent = text;
-    this.spire.classList.toggle('hot', hot);
+    this.event.hidden = !text;
+    this.event.toggleAttribute('data-inside', inside);
+    if (this.event.firstElementChild!.textContent !== text) this.event.firstElementChild!.textContent = text;
+    this.event.classList.toggle('hot', hot);
+    this.tickRaid(now);
+    this.tickBout();
+  }
+
+  /** The score of a game of hollowball, for everyone in the ring. */
+  private tickBall(b: BallView) {
+    const [p, q] = b.a, open = b.p === 'call', sig = `ball|${p.n}|${q?.n}|${b.s}|${b.p === 'over' ? b.w : ''}|${this.game.playing}`;
+    this.bout.hidden = false;
+    if (sig !== this.boutSig || !this.bout.childElementCount) {
+      this.boutSig = sig;
+      this.bout.classList.add('war');
+      const name = (t: BallSide, i: number) => h('b', { class: b.w === i ? 'won' : '' }, t.n);
+      this.bout.replaceChildren(...(q
+        ? [crestImg(p.crest, 22, p.n), name(p, 0), h('strong', null, b.s[0]), h('time'), h('strong', null, b.s[1]), name(q, 1), crestImg(q.crest, 22, q.n)]
+        : [crestImg(p.crest, 22, p.n), name(p, 0), h('span', null, 'looks for a game'), h('time')]));
+    }
+    const now = store.serverNow(), t = this.bout.querySelector('time')!, text = b.p === 'over' ? 'Over' : b.p === 'goal' ? 'Goal' : b.p === 'ready' ? String(Math.max(1, Math.ceil((b.u - now) / 1000))) : clock(Math.max(0, b.u - now));
+    if (t.textContent !== text) t.textContent = text;
+    if (!isTouch) this.bout.title = open ? 'Any guild in the arena can take this up' : `The first side with ${BALL.goals} goals wins`;
+  }
+
+  private attack: HTMLElement;
+  private tickBout() {
+    this.attack.classList.toggle('ball', this.game.kicks);
+    if (store.ball) return this.tickBall(store.ball);
+    const d = this.game.duel, w = store.guild?.war, now = store.serverNow(), left = (at: number) => clock(Math.max(0, at - now));
+    const pips = (n: number) => h('span', { class: 'pips', role: 'img', 'aria-label': `${n} of ${DUEL.falls}` }, Array.from({ length: DUEL.falls }, (_, i) => h('i', { class: i < n ? 'on' : '' })));
+    this.bout.hidden = !d && !w;
+    if (!d && !w) return;
+    const sig = d ? `${d.id}|${d.s}|${d.p}` : `${w!.n}|${w!.crest}|${store.guild!.crest}|${w!.mine}|${w!.theirs}`;
+    if (sig !== this.boutSig || !this.bout.childElementCount) {
+      this.boutSig = sig;
+      this.bout.classList.toggle('war', !d);
+      const time = h('time');
+      this.bout.replaceChildren(...(d
+        ? [h('b', { class: d.w === d.a[0].id ? 'won' : '' }, d.a[0].n), pips(d.s[0]), time, pips(d.s[1]), h('b', { class: d.w === d.a[1].id ? 'won' : '' }, d.a[1].n)]
+        : [crestImg(store.guild!.crest, 22, store.guild!.name), h('b', null, store.guild!.name), h('strong', null, w!.mine), time, h('strong', null, w!.theirs), h('b', null, w!.n), crestImg(w!.crest, 22, w!.n)]));
+    }
+    const t = this.bout.querySelector('time')!, text = !d ? left(w!.until) : d.p === 'on' ? left(d.u) : d.p === 'ready' ? String(Math.max(1, Math.ceil((d.u - now) / 1000))) : d.p === 'over' ? 'Over' : 'Down';
+    if (t.textContent !== text) t.textContent = text;
+    if (!isTouch) this.bout.title = d ? `The first to ${DUEL.falls} falls wins` : `The first to ${WAR.points} points wins the war`;
+  }
+
+  /** How the event the hero is in is going, and whether it is pressing. */
+  private course(e: EventView, now: number): [string, boolean] {
+    const t = e.until ? clock(e.until - now) : '';
+    if (e.phase === 'lobby') return [e.id === 'spire' ? `First wave in ${t}` : e.id === 'keep' ? `The bell rings in ${t}` : `The horn sounds in ${t}. ${e.left} of ${EVENTS.muster.seats} here`, false];
+    if (e.phase === 'won') return [e.id === 'muster' ? `${e.who} won. Leaving in ${t}` : `Victory. Leaving in ${t}`, false];
+    if (e.phase === 'lost') return [`Defeated. Leaving in ${t}`, false];
+    if (e.phase !== 'on') return ['', false];
+    if (e.id === 'spire') return [`Wave ${e.step} of ${e.steps}. ${e.left} left. ${t}`, true];
+    if (e.id === 'keep') return [`${{ bridge: `Clear the bridge: ${e.left} left`, gate: 'Break the gate', hall: `Clear the hall: ${e.left} left`, reliquary: 'Break the reliquary', carry: e.who ? `${e.who === this.game.self?.name ? 'Carry' : `${e.who} carries`} the Dawnbrand to the Widow` : 'Pick up the Dawnbrand' }[KEEP_STEPS[e.step - 1]]}. ${t}`, true];
+    const falls = e.next ? e.next[1] - now : 0;
+    return [falls > 0 ? `${e.left} standing. The edge falls in ${clock(falls)}` : `${e.left} standing. ${t}`, falls > 0 && falls < MUSTER_WARNING];
+  }
+
+  private tickRaid(now: number) {
+    const { raidPeriodMs, raidOpenMs } = store.config, r = isEvent(store.zone) ? null : raidAt(now, raidPeriodMs, raidOpenMs);
+    let text = '';
+    if (r) {
+      const here = r.lands.includes(store.zone), left = here && r.open ? this.game.raiders : 0;
+      const name = r.kind === 'wyrm' ? 'Scaurn' : 'Gilded Host';
+      if (!r.open) text = `${name} in ${clock(r.from - now)}`;
+      else if (left) text = r.kind === 'wyrm' ? `Scaurn is here, ${clock(r.until - now)}` : `Gilded Host: ${left} left, ${clock(r.until - now)}`;
+      else text = here ? '' : `${name} raiding, ${clock(r.until - now)}`;
+      this.raid.classList.toggle('hot', left > 0);
+      if (r.open && this.coming === r.n) {
+        this.showBanner(r.kind === 'wyrm' ? 'Scaurn is on the wing' : `${RAID_NAME.host} marches`, `${r.kind === 'wyrm' ? 'He was seen over' : 'Gold was seen in'} ${raidPlaces(r.lands)}.`);
+        if (r.kind === 'wyrm') audio.roar(); else audio.horn();
+      }
+      this.coming = r.open ? -1 : r.n;
+    }
+    this.raid.hidden = !text;
+    if (this.raid.textContent !== text) this.raid.textContent = text;
   }
 
   setPrompt(i: Interactable | null) {
     this.prompt.replaceChildren();
     if (!i) return;
-    const label = i.kind === 'npc' ? `Talk to ${i.npc.name}` : i.portal.land ? i.portal.name : `Enter ${ZONES[i.portal.to].name}`;
+    const label = i.kind === 'own' ? 'Your stall is open' : i.kind === 'stall' ? `See what ${i.keeper.name} sells` : i.kind === 'npc' ? `Talk to ${i.npc.name}` : i.portal.land ? i.portal.name : `Enter ${ZONES[i.portal.to].name}`;
     this.prompt.append(press(h('button', { class: 'btn gold' }, label), () => this.game.interact(i)));
   }
 
@@ -210,10 +316,11 @@ export class Hud {
     this.banner.classList.add('on');
     this.bannerTimer = window.setTimeout(() => this.banner.classList.remove('on'), 3600);
   }
-  died(until: number) {
+  died(until: number, duel = false) {
     this.deathAt = until;
+    this.death.classList.toggle('light', duel);
     this.death.hidden = !until;
-    if (until) this.death.replaceChildren(h('strong', null, 'You have fallen'), h('span'));
+    if (until) this.death.replaceChildren(h('strong', null, duel ? 'You are down' : 'You have fallen'), h('span'));
   }
 }
 

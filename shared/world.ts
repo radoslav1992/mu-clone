@@ -3,10 +3,16 @@ import type { ClassId } from './data';
 // Zone layouts. Both sides build the same obstacles from the same seed, so the client can predict
 // movement and the server can enforce it.
 
-export type ZoneId = 'haven' | 'grove' | 'ashen' | 'rime' | 'gaol' | 'spire' | 'barrow' | 'deep' | 'sands' | 'sky';
-export type PropKind = 'tree' | 'pine' | 'rock' | 'column' | 'grave' | 'brazier' | 'statue' | 'house' | 'pillar' | 'crate' | 'forge' | 'stall' | 'vault' | 'gate' | 'well' | 'cart' | 'oak' | 'bush' | 'crystal' | 'lamp' | 'fence' | 'shrine'
+export type ZoneId = 'haven' | 'grove' | 'ashen' | 'rime' | 'gaol' | 'spire' | 'barrow' | 'deep' | 'sands' | 'sky' | 'keep' | 'muster' | 'arena';
+export type PropKind = 'tree' | 'pine' | 'rock' | 'column' | 'grave' | 'brazier' | 'statue' | 'house' | 'pillar' | 'crate' | 'forge' | 'stall' | 'vault' | 'gate' | 'well' | 'cart' | 'oak' | 'bush' | 'crystal' | 'lamp' | 'fence' | 'shrine' | 'crucible'
   | 'wall' | 'pier' | 'tomb' | 'ruin' | 'idol' | 'coral' | 'kelp' | 'shell' | 'vent' | 'dune' | 'cactus' | 'palm' | 'rib' | 'obelisk' | 'temple'
-  | 'elder' | 'stump' | 'toadstool' | 'menhir' | 'cage' | 'post' | 'stair' | 'skyrock';
+  | 'elder' | 'stump' | 'toadstool' | 'menhir' | 'cage' | 'post' | 'stair' | 'skyrock'
+  /** Open air on either side of a bridge, a wall with a gate in it, and the gate. */
+  | 'chasm' | 'rampart' | 'portcullis'
+  /** Where guilds are written into the book. */
+  | 'lectern'
+  /** Somewhere to tie a horse. */
+  | 'rail';
 
 export interface Circle { x: number; z: number; r: number; prop: PropKind; rot: number; s: number }
 export interface Box { x: number; z: number; hw: number; hd: number; prop: PropKind; rot: number; h: number }
@@ -17,11 +23,11 @@ export interface Portal {
   /** What a hero must have reached to climb it. */
   level?: number;
 }
-export interface Npc { id: 'forge' | 'shop' | 'vault' | 'oath'; name: string; title: string; x: number; z: number; rot: number; /** Which figure to draw, when it is not the one in Haven. */ look?: string }
+export interface Npc { id: 'forge' | 'shop' | 'vault' | 'oath' | 'crucible' | 'herald' | 'stable' | 'widow' | 'guild' | 'pit'; name: string; title: string; x: number; z: number; rot: number; /** Which figure to draw, when it is not the one in Haven. */ look?: string }
 /** A lord that walks the far end of a zone, comes back a few minutes after it falls, and never strays outside `roam`. */
 export interface Lord { mob: string; at: [number, number][]; roam: { x: [min: number, max: number]; z: [min: number, max: number] }; wakes: string; falls: string }
 /** A doorway between two chambers. `wide` is the axis it opens along. */
-export interface Door { x: number; z: number; wide: 'x' | 'z'; between: [number, number] }
+export interface Door { x: number; z: number; wide: 'x' | 'z'; between: [number, number]; /** Half its width, when it is not 3. */ half?: number }
 export interface Camp { mob: string; x: number; z: number; r: number; count: number }
 
 export interface Zone {
@@ -52,9 +58,14 @@ export interface Zone {
   rooms?: { of: (x: number, z: number) => number; doors: Door[] };
   /** Round floors hanging apart from each other over a drop. Nobody steps off the one they stand on. */
   floors?: { x: number; z: number; r: number }[];
-  /** There is no ground here. Only heroes who wear wings get in, and they keep them on. */
+  /** There is no ground here. Only heroes who wear wings or ride a Cloudrake get in, and they keep it that way. */
   wings?: boolean;
+  /** A fighting pit with a rail around it and a gate on each side. Heroes may strike each other in there and nowhere else. */
+  pit?: { x: number; z: number; r: number; /** The gates are shut: whoever is inside stays there, and so does whoever is not. */ shut?: boolean };
 }
+/** How thick the rail around a pit is, and half the width of its gates. */
+export const PIT_RAIL = 1;
+export const PIT_GATE = 2.3;
 
 export function rng(seed: number) {
   let a = seed >>> 0;
@@ -81,10 +92,11 @@ function buildHaven(): Zone {
     id: 'haven', name: 'Haven Citadel', safe: true, level: 1, fee: 0, shape: 'box', half: 32,
     spawn: { x: 6, z: 10 }, safeRadius: 999,
     circles: [
-      circle('statue', 0, 0, 3.1), circle('shrine', 16.8, 12.6, 2, Math.PI / 4),
+      circle('statue', 0, 0, 3.1), circle('shrine', 16.8, 12.6, 2, Math.PI / 4), circle('crucible', -6, -14.2, 2.3, Math.PI / 4),
       ...([[-8, -8], [8, -8], [-8, 8], [8, 8], [-22, 2], [2, -22], [22, -4], [-4, 22]] as const).map(([x, z]) => circle('brazier', x, z, 0.7)),
       circle('well', 20, 20, 1.7),
       ...([[-16, -7.5], [14.5, -11.5], [3.6, -11], [18, 6.6], [10.4, -0.9], [9, 14.5], [-11, 3.9], [-1.8, -17.2], [24.4, 1.8]] as const).map(([x, z], i) => circle('lamp', x, z, 0.3, i * 2.1)),
+      circle('rail', 18.6, -3.2, 1.7, Math.PI / 4), circle('lectern', -7.4, 11.6, 0.8, 0.75),
       circle('crate', 21, -14, 1.1, 0.4), circle('crate', -13, 20.5, 1.1, 1.1), circle('cart', 12.5, 17.5, 1.35, 0.6), circle('cart', -22.5, 3.6, 1.35, 1.9), circle('cart', 22, -7, 1.35, 2.7),
       ...([[-15.5, -23.5, 1.15], [-3.5, -26.5, 0.9], [9.5, -27.5, 1], [19.5, -27, 1.1], [28, -17, 1.05], [16, -7.5, 0.9], [28, -2.5, 0.85], [26, 14, 1.1], [27.5, 26, 1.2], [14, 27, 1.05], [5, 27.5, 0.95], [-11.5, 27, 1.15], [-19.5, 23, 0.9], [-9.5, 14.5, 0.8], [-25, 8.5, 0.8], [-29, -14, 0.95]] as const).map(([x, z, s], i) => circle('oak', x, z, 0.5 * s, i * 2.4, s)),
       ...([[-5.5, -24.6], [8.2, -24.4], [18.3, -15.8], [23.4, -10], [12.2, -9.6], [24, 10.5], [17.2, 23], [10.6, 23.6], [-8, 25.4], [-15.6, 18.6], [-12.2, 6.2], [-24.8, -2.4], [-15, -20.2], [-6.2, 16.8]] as const).map(([x, z], i) => circle('bush', x, z, 0.55, i * 1.9, 0.85 + (i % 3) * 0.15)),
@@ -105,9 +117,13 @@ function buildHaven(): Zone {
     ],
     npcs: [
       { id: 'forge', name: 'Brakka Emberhand', title: 'Forge Master', x: -14.2, z: -11, rot: 0.9 },
+      { id: 'crucible', name: 'Ossian Quill', title: 'Keeper of the Crucible', x: -2.9, z: -12.6, rot: 0.6 },
       { id: 'shop', name: 'Old Mirelle', title: 'Shopkeeper', x: 14, z: -16.6, rot: 0 },
       { id: 'vault', name: 'Keeper Oswin', title: 'Vault', x: -15.4, z: 12, rot: 1.57 },
       { id: 'oath', name: 'Sister Averil', title: 'Keeper of Oaths', x: 17.2, z: 15.3, rot: 0.35 },
+      { id: 'herald', name: 'Tamsin Larke', title: 'Herald', x: 8.6, z: 4.4, rot: 0.75 },
+      { id: 'stable', name: 'Perrin Oake', title: 'Stablehand', x: 16.1, z: -1.5, rot: 0.75 },
+      { id: 'guild', name: 'Ysolde Marrick', title: 'Keeper of the Rolls', x: -5.8, z: 12.6, rot: 0.75 },
     ],
     camps: [],
     paths: [[[2, -30], [0, 0], [6, 14]], [[30, 6], [0, 0], [-16, 11]], [[-13, -10], [0, 0], [14, -15]], [[-30, -7], [-14, -4], [0, 0]], [[6, 14], [4.6, 19], [-2, 30]]],
@@ -423,7 +439,7 @@ function buildGrove(): Zone {
     id: 'grove', name: 'Elmhallow', safe: false, level: 1, fee: 0, shape: 'box', half: 72,
     spawn: { x: 44, z: 48 }, safeRadius: 21,
     circles: [
-      circle('elder', 36, 38, 2.3, 0.4, 1.25),
+      circle('elder', 36, 38, 2.3, 0.4, 1.25), circle('crucible', 56.6, 49.4, 2.3, Math.PI / 4),
       ...([[48.5, 53], [39, 54.5], [48.6, 34], [30.6, 47.8], [56, 57.5], [34, 30.5]] as const).map(([x, z], i) => circle('lamp', x, z, 0.3, i * 2.1)),
       circle('crate', 29.8, 57.6, 1.1, 0.4), circle('cart', 58.4, 34.4, 1.35, 2.3), circle('crate', 48.2, 27.2, 1.1, 1.3),
     ],
@@ -434,6 +450,7 @@ function buildGrove(): Zone {
     portals: [{ to: 'haven', x: 64, z: 64, name: 'Haven Citadel' }],
     npcs: [
       { id: 'forge', name: 'Tamsin Rootwright', title: 'Forge Master', x: 29.2, z: 54, rot: 1.1, look: 'rootwright' },
+      { id: 'crucible', name: 'Isolde Fenwick', title: 'Keeper of the Crucible', x: 55.2, z: 52.6, rot: 0.2, look: 'fenwick' },
       { id: 'shop', name: 'Wren Alder', title: 'Shopkeeper', x: 54, z: 32.8, rot: 0, look: 'alder' },
       { id: 'vault', name: 'Hollin Greywarden', title: 'Vault', x: 29, z: 41, rot: 1.4, look: 'greywarden' },
     ],
@@ -579,15 +596,63 @@ function buildSpire(): Zone {
   };
 }
 
+/** A bridge over a drop, a gate, and the hall behind it. Heroes start at the near end and have to come all the way back. */
+function buildKeep(): Zone {
+  const sides = (x: number, z0: number, z1: number) => [-1, 1].map((s) => box('chasm', (s * (x + 60)) / 2, (z0 + z1) / 2, (60 - x) / 2, (z1 - z0) / 2, 0));
+  return {
+    id: 'keep', name: "Widow's Keep", safe: false, level: 15, shape: 'box', half: 54, spawn: { x: 0, z: 47 }, safeRadius: 6,
+    circles: [
+      ...([[-8.6, 41], [8.6, 41], [-17, -14.5], [17, -14.5], [-17, -49.5], [17, -49.5], [-4.6, -48.5], [4.6, -48.5]] as const).map(([x, z]) => circle('brazier', x, z, 0.7)),
+      ...[-19, -28.5, -38].flatMap((z) => [-10.5, 10.5].map((x) => circle('column', x, z, 1, 0, 1))),
+      ...([[-4.7, 25, 0.85, 0.9], [4.6, 13.5, 0.95, 1], [-4.4, 3, 0.8, 0.85], [-15.5, -24, 1, 1.1], [15.8, -35, 1.05, 1.15], [9.2, 51, 0.9, 1]] as const).map(([x, z, r, s], i) => circle('rock', x, z, r, i * 1.7, s)),
+    ],
+    boxes: [
+      ...sides(11, 38, 60), ...sides(6, -10, 38), ...sides(20, -60, -10),
+      ...[-1, 1].map((s) => box('rampart', s * 4.6, -8, 1.4, 2, 6)),
+      box('portcullis', 0, -8, 3.2, 0.9, 4.6),
+    ],
+    portals: [{ to: 'haven', x: -8.6, z: 47.5, name: 'Haven Citadel' }],
+    npcs: [{ id: 'widow', name: 'Lady Corisande', title: 'The Widow', x: 3.4, z: 50.2, rot: 2.9 }],
+    camps: [], paths: [[[0, 54], [0, -46]]],
+  };
+}
+
+/** A slab hanging in a storm. Its edges fall away while the fight goes on, so `half` shrinks in every room that shows it. */
+function buildMuster(): Zone {
+  return {
+    id: 'muster', name: 'Grey Muster', safe: false, level: 15, shape: 'box', half: 20, spawn: { x: 0, z: 0 }, safeRadius: 0,
+    circles: [], boxes: [], portals: [{ to: 'haven', x: 0, z: 0, name: 'Haven Citadel' }], npcs: [], camps: [], paths: [],
+  };
+}
+
+/** A ring of old stone with a pit in the middle. The walk around it is safe, and has the best view. */
+function buildArena(): Zone {
+  const R = 15, half = 22, mid = (R + PIT_RAIL + half) / 2;
+  // The pit is 0, and the walk around it falls into quarters, so that nobody runs along the rail with their nose to it.
+  const of = (x: number, z: number) => (Math.hypot(x, z) < R + PIT_RAIL / 2 ? 0 : 1 + (x >= 0 ? 1 : 0) + (z >= 0 ? 2 : 0));
+  const g = R + PIT_RAIL / 2, doors: Door[] = [];
+  for (const s of [-1, 1]) {
+    for (const t of [-1.1, 1.1]) doors.push({ x: t, z: s * g, wide: 'x', half: 0.7, between: [0, of(t, s * mid)] }, { x: s * g, z: t, wide: 'z', half: 0.7, between: [0, of(s * mid, t)] });
+    doors.push({ x: 0, z: s * mid, wide: 'z', half: 2, between: [of(-1, s * mid), of(1, s * mid)] }, { x: s * mid, z: 0, wide: 'x', half: 2, between: [of(s * mid, -1), of(s * mid, 1)] });
+  }
+  return {
+    id: 'arena', name: 'Hollowring', safe: false, level: 50, fee: 5000, shape: 'circle', half, spawn: { x: 2.5, z: 19 }, safeRadius: 4, pit: { x: 0, z: 0, r: R }, rooms: { of, doors },
+    circles: ([[-13.4, -13.4], [13.4, -13.4], [-13.4, 13.4], [13.4, 13.4]] as const).map(([x, z]) => circle('brazier', x * 1.12, z * 1.12, 0.7)),
+    boxes: [], portals: [{ to: 'haven', x: -8.4, z: 17.4, name: 'Haven Citadel' }],
+    npcs: [{ id: 'pit', name: 'Odo Bram', title: 'Pitmaster', x: 7.6, z: 18.4, rot: 0.6 }],
+    camps: [], paths: [],
+  };
+}
+
 export const ZONES: Record<ZoneId, Zone> = {
-  haven: buildHaven(), grove: buildGrove(), ashen: buildAshen(), rime: buildRime(), gaol: buildGaol(), spire: buildSpire(), barrow: buildBarrow(), deep: buildDeep(), sands: buildSands(), sky: buildSky(),
+  haven: buildHaven(), grove: buildGrove(), ashen: buildAshen(), rime: buildRime(), gaol: buildGaol(), spire: buildSpire(), barrow: buildBarrow(), deep: buildDeep(), sands: buildSands(), sky: buildSky(), keep: buildKeep(), muster: buildMuster(), arena: buildArena(),
 };
 /** A gate or a stair asks for a level. Riftblades slip through at two thirds of it. */
 export const needs = (level: number, cls: ClassId) => (cls === 'riftblade' ? Math.ceil((level * 2) / 3) : level);
 /** The level a hero of this class needs to enter a land. */
 export const entryLevel = (id: ZoneId, cls: ClassId) => needs(ZONES[id].level, cls);
 /** Lands with a smith, a shop and a vault. */
-export const isTown = (id: string) => isZone(id) && ZONES[id].npcs.length > 0;
+export const isTown = (id: string) => isZone(id) && ZONES[id].npcs.some((n) => n.id === 'forge');
 /** Where a hero of this class first wakes. */
 export const homeOf = (cls: ClassId): ZoneId => (cls === 'ranger' ? 'grove' : 'haven');
 /** Where the travel list leads, in the order heroes get there. */
@@ -647,6 +712,13 @@ export function resolve(zone: Zone, p: Vec, radius: number) {
     if (ox > 0 && oz > 0) {
       if (ox < oz) p.x += dx < 0 ? -ox : ox;
       else p.z += dz < 0 ? -oz : oz;
+    }
+  }
+  if (zone.pit) {
+    const { r, shut } = zone.pit, dx = p.x - zone.pit.x, dz = p.z - zone.pit.z, d = Math.hypot(dx, dz);
+    if (d > r - radius && d < r + PIT_RAIL + radius && (shut || Math.min(Math.abs(dx), Math.abs(dz)) > PIT_GATE - radius)) {
+      const to = d < r + PIT_RAIL / 2 ? r - radius : r + PIT_RAIL + radius;
+      p.x = zone.pit.x + (dx / d) * to; p.z = zone.pit.z + (dz / d) * to;
     }
   }
   if (zone.floors) {
@@ -720,7 +792,7 @@ function doorway(zone: Zone, p: Vec, tx: number, tz: number): Vec | null {
   });
   if (!best) return null;
   // Cross where the straight line would, as far as the door is wide.
-  const { x, z, wide } = best as Door, clamp = (v: number, mid: number) => Math.max(mid - 3, Math.min(mid + 3, v));
+  const { x, z, wide, half = 3 } = best as Door, clamp = (v: number, mid: number) => Math.max(mid - half, Math.min(mid + half, v));
   if (wide === 'z') { const s = of(x + 2, z) === from ? -1 : 1, k = (x - p.x) / (tx - p.x || 1); return { x: x + s * 1.4, z: clamp(k > 0 && k < 1 ? p.z + (tz - p.z) * k : z, z) }; }
   const s = of(x, z + 2) === from ? -1 : 1, k = (z - p.z) / (tz - p.z || 1);
   return { x: clamp(k > 0 && k < 1 ? p.x + (tx - p.x) * k : x, x), z: z + s * 1.4 };
@@ -767,12 +839,3 @@ function walk(zone: Zone, p: Vec, tx: number, tz: number, dist: number, radius: 
   }
   return false;
 }
-
-// ---------------------------------------------------------------- Crimson Spire schedule
-
-export function spireWindow(now: number, periodMs: number, openMs: number) {
-  const start = Math.floor(now / periodMs) * periodMs;
-  const open = now < start + openMs;
-  return { open, closesAt: start + openMs, nextAt: open ? start : start + periodMs, cycle: start };
-}
-export const SPIRE_WAVES = 7;

@@ -1,5 +1,7 @@
 import { MOBS } from '../../shared/data';
-import { ZONES, sameFloor, type PropKind, type Zone, type ZoneId } from '../../shared/world';
+import { MUSTER_HALVES, isEvent } from '../../shared/events';
+import { BALL } from '../../shared/ball';
+import { PIT_GATE, PIT_RAIL, ZONES, sameFloor, type PropKind, type Zone, type ZoneId } from '../../shared/world';
 import type { Game } from '../game';
 import { gateColor } from '../gfx/gate';
 import { PARTY_COLOR } from '../gfx/overlay';
@@ -24,10 +26,13 @@ const GROUND: Record<ZoneId, { land: string; path: string; speck: string; edge: 
   sands: { land: '#a98350', path: '#cdb184', speck: '#b8925c', edge: '#e6cd9c' },
   sky: { land: '#565a86', path: '#c4c4dc', speck: '#6a6e9c', edge: '#dcdcf4' },
   spire: { land: '#46292c', path: '#6e4644', speck: '#553236', edge: '#a35a52' },
+  keep: { land: '#4a5058', path: '#6c7178', speck: '#545b64', edge: '#8d97a4' },
+  arena: { land: '#c0a070', path: '#8a7a68', speck: '#cdae80', edge: '#e0c8a0' },
+  muster: { land: '#6a6a72', path: '#7c7c84', speck: '#74747d', edge: '#c0b8d8' },
 };
 const PROP: Partial<Record<PropKind, [fill: string, radius: number]>> = {
-  stair: ['#b8a898', 1.3], tree: ['#241d18', 0.9], pine: ['#24402f', 1.15], oak: ['#22361b', 2.1], bush: ['#2b4221', 0.9], rock: ['#6b655f', 1], column: ['#a39b8d', 0.9], grave: ['#8d877c', 0.6],
-  pillar: ['#8c7a72', 1.4], brazier: ['#ff9a3c', 0.7], crystal: ['#6fa5b5', 0.65], well: ['#54707c', 1.7], cart: ['#6e4f35', 1.2], crate: ['#6e4f35', 1], statue: ['#4d86a3', 3.1], shrine: ['#d8cbb0', 1.9],
+  lectern: ['#7a5a40', 0.8], stair: ['#b8a898', 1.3], tree: ['#241d18', 0.9], pine: ['#24402f', 1.15], oak: ['#22361b', 2.1], bush: ['#2b4221', 0.9], rock: ['#6b655f', 1], column: ['#a39b8d', 0.9], grave: ['#8d877c', 0.6],
+  pillar: ['#8c7a72', 1.4], brazier: ['#ff9a3c', 0.7], crystal: ['#6fa5b5', 0.65], well: ['#54707c', 1.7], cart: ['#6e4f35', 1.2], crate: ['#6e4f35', 1], statue: ['#4d86a3', 3.1], shrine: ['#d8cbb0', 1.9], crucible: ['#2fc4ac', 2.1],
   pier: ['#8f8a80', 1], tomb: ['#77726a', 1.1], idol: ['#c9a25a', 1.9], coral: ['#c4574a', 0.8], kelp: ['#4f7a38', 0.7], shell: ['#d8d0c0', 0.8], vent: ['#3a3430', 0.8], dune: ['#bf9860', 3.4], cactus: ['#4f7238', 0.6], palm: ['#3f6a2c', 1.5], rib: ['#f0e4c8', 0.6], obelisk: ['#8a5f2c', 1],
   elder: ['#1f3a18', 3.4], stump: ['#6a5236', 0.6], toadstool: ['#c8643a', 0.6], menhir: ['#8f948c', 1], cage: ['#38322e', 1.1], post: ['#38322e', 0.7], skyrock: ['#8a88a8', 1.3],
 };
@@ -56,6 +61,14 @@ function paint(zone: Zone, px: number) {
   g.lineWidth = 4.2;
   for (const p of zone.paths) { g.beginPath(); p.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z))); g.stroke(); }
   if (zone.id === 'haven') { disc(0, 0, 7.8); g.fill(); }
+  // The walk, the rail with its four gates, and the ring in the sand.
+  if (zone.pit) {
+    const mid = zone.pit.r + PIT_RAIL / 2, cut = Math.asin((PIT_GATE + 0.4) / mid);
+    g.lineWidth = H - mid; g.beginPath(); g.arc(0, 0, (H + mid) / 2, 0, 7); g.stroke();
+    g.lineCap = 'butt'; g.lineWidth = PIT_RAIL + 0.3; g.strokeStyle = '#4a3426';
+    for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(0, 0, mid, i * (Math.PI / 2) + cut, (i + 1) * (Math.PI / 2) - cut); g.stroke(); }
+    g.lineWidth = 0.8; g.globalAlpha = 0.5; g.beginPath(); g.arc(0, 0, 5.3, 0, 7); g.stroke();
+  }
   g.globalAlpha = 0.4;
   for (const k of zone.camps) { disc(k.x, k.z, k.r); g.fill(); }
   g.globalAlpha = 1;
@@ -63,10 +76,14 @@ function paint(zone: Zone, px: number) {
   g.strokeStyle = 'rgb(12 9 10 / .75)';
   g.lineWidth = 0.35;
   for (const k of zone.circles) { const [fill, r] = PROP[k.prop] ?? ['#777', k.r]; disc(k.x, k.z, r * k.s); g.fillStyle = fill; g.fill(); if (r > 1.2) g.stroke(); }
+  // Rings that will fall, and the drop on both sides of a bridge.
+  if (zone.id === 'muster') { g.lineWidth = 0.3; for (const n of MUSTER_HALVES) if (n < H) g.strokeRect(-n, -n, n * 2, n * 2); }
+  for (const b of zone.boxes) if (b.prop === 'chasm') { g.fillStyle = '#0d1016'; g.fillRect(b.x - b.hw, b.z - b.hd, b.hw * 2, b.hd * 2); g.lineWidth = 0.8; g.strokeStyle = col.edge; g.strokeRect(b.x - b.hw, b.z - b.hd, b.hw * 2, b.hd * 2); }
   for (const b of zone.boxes) {
+    if (b.prop === 'chasm') continue;
     g.save();
     g.translate(b.x, b.z);
-    g.fillStyle = b.prop === 'house' || b.prop === 'forge' || b.prop === 'stall' || b.prop === 'vault' || b.prop === 'fence' ? (zone.id === 'rime' ? '#5d4a43' : '#6d3c30') : { barrow: '#85817a', deep: '#8fb0a4', sands: '#7c5830' }[zone.id as string] ?? '#6d3c30';
+    g.fillStyle = b.prop === 'portcullis' ? '#b8863c' : b.prop === 'rampart' ? '#9aa4b0' : b.prop === 'house' || b.prop === 'forge' || b.prop === 'stall' || b.prop === 'vault' || b.prop === 'fence' ? (zone.id === 'rime' ? '#5d4a43' : '#6d3c30') : { barrow: '#85817a', deep: '#8fb0a4', sands: '#7c5830' }[zone.id as string] ?? '#6d3c30';
     g.fillRect(-b.hw, -b.hd, b.hw * 2, b.hd * 2);
     // The ridge of the roof and its shaded side.
     const long = b.hw > b.hd;
@@ -78,6 +95,7 @@ function paint(zone: Zone, px: number) {
     g.restore();
   }
   g.restore();
+  if (zone.id === 'keep') return c;
   area();
   g.lineWidth = 1;
   g.strokeStyle = col.edge;
@@ -121,15 +139,21 @@ export class MiniMap {
   private zone: Zone = ZONES.haven;
   private at = 0;
   private laid = '';
+  private shape = '';
 
   constructor(private game: Game) {
-    store.on('zone', () => {
-      if (this.base && this.zone.id === store.zone) return;
+    // The ground itself changes in an event: a gate opens, an edge falls away.
+    const again = () => {
+      const z = ZONES[store.zone], shape = `${z.id}|${z.half}|${z.boxes.length}`;
+      if (this.base && this.shape === shape) return;
+      this.shape = shape;
       this.zone = ZONES[store.zone];
       this.px = this.zone.half > 40 ? 6 : 10;
       this.base = paint(this.zone, this.px);
       this.laid = '';
-    });
+    };
+    store.on('zone', again);
+    store.on('event', again);
   }
 
   get open() { return !this.sheet.hidden; }
@@ -209,7 +233,7 @@ export class MiniMap {
     };
     // Stairs only lead about the same land, so they go unnamed and the floors are named instead.
     this.zone.floors?.forEach((f, i, all) => put(f.x, f.z, [i === all.length - 1 ? 'Last floor' : `${['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'][i]} floor`], '#e6dccf', [0]));
-    if (this.zone.id !== 'spire') for (const p of this.zone.portals) if (!p.land) put(p.x, p.z, [p.name], '#c5dcff', [9, -9]);
+    if (!isEvent(this.zone.id) || this.zone.id === 'keep') for (const p of this.zone.portals) if (!p.land) put(p.x, p.z, [p.name], '#c5dcff', [9, -9]);
     for (const n of this.zone.npcs) put(n.x, n.z, [n.title], '#ffe09a', [7, -7]);
     // Where floors are small, one name stands for every camp of its kind on the floor.
     const crowded = this.zone.floors, once = this.zone.camps.filter((k, i, all) => !crowded || all.findIndex((q) => q.mob === k.mob && sameFloor(this.zone, q, k)) === i);
@@ -222,7 +246,7 @@ export class MiniMap {
     g.strokeStyle = 'rgb(8 5 6 / .9)';
     const dot = ([x, y]: [number, number], r: number, color: string) => { g.beginPath(); g.arc(x, y, r * s, 0, 7); g.fillStyle = color; g.fill(); g.stroke(); };
     const gem = ([x, y]: [number, number], r: number, color: string) => { r *= s; g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.fillStyle = color; g.fill(); g.stroke(); };
-    if (zone.id !== 'spire') for (const p of zone.portals) {
+    if (!isEvent(zone.id) || zone.id === 'keep') for (const p of zone.portals) {
       const at = hold(...spot(p.x, p.z));
       dot(at, p.land ? 3.6 : 5, p.land ? (p.level ? '#ffc070' : '#a88a70') : gateColor(zone.id, p.to));
       dot(at, p.land ? 1.4 : 2.2, '#1a2440');
@@ -232,8 +256,16 @@ export class MiniMap {
     for (const a of game.actors.values()) {
       if (a === game.self || a.dying >= 0) continue;
       if (a.master) { if (a.master === game.meId) dot(spot(a.x, a.z), 2.6, MARK.hero); }
-      else if (a.mob) dot(spot(a.x, a.z), a.mob.boss ? 5.5 + Math.sin(now / 260) : 2.9, a.mob.boss ? '#ff2a4a' : MARK.foe);
-      else if (a.hero && !game.isMate(a)) dot(spot(a.x, a.z), 3.2, MARK.hero);
+      else if (a.mob) dot(spot(a.x, a.z), a.mob.boss ? 5.5 + Math.sin(now / 260) : a.mob.gilt === 'lead' ? 5 : a.mob.gilt ? 3.7 : 2.9, a.mob.boss ? '#ff2a4a' : a.mob.gilt ? '#ffc83a' : MARK.foe);
+      else if (a.hero && !game.isMate(a)) dot(spot(a.x, a.z), 3.2, game.sideColor(a.id) ?? (game.foe(a) ? MARK.foe : MARK.hero));
+    }
+    // The goals in the colours of whoever keeps them, and the ball over everything else.
+    if (game.field) {
+      const { dyes, at } = game.field, { r } = zone.pit!;
+      g.lineWidth = 3.4 * s;
+      dyes.forEach((dye, i) => { const x = i ? r : -r; g.strokeStyle = dye; g.beginPath(); g.moveTo(...spot(x, -BALL.mouth)); g.lineTo(...spot(x, BALL.mouth)); g.stroke(); });
+      g.lineWidth = 1.2; g.strokeStyle = 'rgb(8 5 6 / .9)';
+      dot(spot(at.x, at.z), 4, '#fff3d6');
     }
     // Drawn last and held on the rim when far away, so a party can find each other.
     for (const a of game.actors.values()) if (a !== game.self && game.isMate(a)) dot(hold(...spot(a.x, a.z)), 4.4, MARK.mate);

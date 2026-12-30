@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { mateOf } from '../../shared/companions';
+import { isSteed, steedGeometry } from './mates';
 import { gemMesh, relicGeometry } from './relics';
 import { rigMaterial } from './rig';
 import { detail } from './sculpt';
@@ -139,6 +141,19 @@ const KINDS = {
       float lip = smoothstep(e - 0.05, e, r) * (1.0 - smoothstep(e, e + 0.02, r));
       gl_FragColor = vec4(c * (ring * smoothstep(0.35 + k * 0.3, 0.85, n) * 1.1 + lip * (0.4 + n) * 1.8) * (1.0 - k) * (1.0 - k), 1.0);`),
   },
+  /** Ground that is about to be struck. It has to read on snow and on ash, so it covers instead of adding light. */
+  mark: {
+    geo: () => flat(2),
+    mat: () => {
+      const m = shader(`vec2 p = vUv * 2.0 - 1.0; float r = length(p), a = atan(p.y, p.x), n = texture2D(uNoise, p * 0.6 + uTime * 0.08).r;
+        float rim = smoothstep(0.90, 0.95, r) * (1.0 - smoothstep(0.97, 1.0, r)), teeth = smoothstep(0.80, 0.84, r) * (1.0 - smoothstep(0.88, 0.90, r)) * step(0.35, fract(a * 3.8197 + k * 1.2));
+        float front = smoothstep(k - 0.16, k, r) * (1.0 - smoothstep(k, k + 0.012, r)), fill = 1.0 - smoothstep(k - 0.02, k, r), late = smoothstep(0.7, 1.0, k);
+        float glow = rim * 1.0 + teeth * 0.75 + front * 0.9, cover = clamp(glow + fill * (0.30 + n * 0.22 + late * 0.2) + (1.0 - smoothstep(0.96, 1.0, r)) * 0.16, 0.0, 0.95);
+        gl_FragColor = vec4(mix(c * 0.30, mix(c, vec3(1.0, 0.92, 0.8), 0.06 + late * 0.12) * (1.35 + late * 0.9), clamp(glow + fill * n * 0.35, 0.0, 1.0)), cover * smoothstep(0.0, 0.08, k));`)();
+      m.blending = THREE.NormalBlending;
+      return m;
+    },
+  },
   vortex: {
     geo: () => flat(2),
     mat: shader(`vec2 p = vUv * 2.0 - 1.0; float r = length(p), a = atan(p.y, p.x);
@@ -231,8 +246,8 @@ const KINDS = {
     mat: shader(`float n = texture2D(uNoise, vec2(vUv.x * 2.0, vUv.y * 0.6 - uTime * 2.2)).r;
       gl_FragColor = vec4((c * smoothstep(0.3, 0.8, n) * 1.2 + mix(c, vec3(1.0), 0.6) * pow(vFace, 3.0) * 1.1) * smoothstep(k * 1.3 - 0.35, k * 1.3 + 0.1, vUv.y) * (1.0 - k) * vFace, 1.0);`),
   },
-  orb: { geo: () => new THREE.SphereGeometry(0.5, 10, 8), mat: shader('gl_FragColor = vec4(mix(c, vec3(1.0), 0.55) * 3.2, 1.0);') },
-  arrow: { geo: () => new THREE.CylinderGeometry(0.012, 0.035, 1, 5).rotateX(Math.PI / 2), mat: shader('gl_FragColor = vec4(mix(c, vec3(1.0), 0.5) * 2.4, 1.0);') },
+  orb: { geo: () => new THREE.SphereGeometry(0.5, 10, 8), mat: shader('float f = clamp(vFace, 0.0, 1.0); gl_FragColor = vec4(c * pow(f, 1.6) * 0.7 + mix(c, vec3(1.0), 0.6) * pow(f, 12.0) * 1.2, 1.0);') },
+  arrow: { geo: () => new THREE.CylinderGeometry(0.012, 0.035, 1, 5).rotateX(Math.PI / 2), mat: shader('gl_FragColor = vec4(mix(c, vec3(1.0), 0.5 * vUv.y) * (0.25 + 1.5 * vUv.y * vUv.y), 1.0);') },
   bolt: { geo: () => boltGeometry(), mat: shader('float e = 1.0 - abs(vUv.x * 2.0 - 1.0); gl_FragColor = vec4((c * pow(e, 2.6) * 1.3 + mix(c, vec3(1.0), 0.7) * smoothstep(0.80, 0.94, e) * 4.0) * (1.0 - k), 1.0);') },
 };
 type Kind = keyof typeof KINDS;
@@ -354,6 +369,12 @@ export class Fx {
   rune(x: number, z: number, r: number, color: THREE.ColorRepresentation, dur: number) {
     const m = this.spawn('rune', color, dur).mesh;
     m.position.set(x, 0.06, z);
+    m.scale.set(r, 1, r);
+  }
+  mark(x: number, z: number, r: number, color: THREE.ColorRepresentation, dur: number) {
+    const m = this.spawn('mark', color, dur).mesh;
+    // Above most of the grass, so blades do not eat the ring.
+    m.position.set(x, 0.17, z);
     m.scale.set(r, 1, r);
   }
   vortex(x: number, z: number, r: number, color: THREE.ColorRepresentation) {
@@ -573,13 +594,22 @@ export function dropMesh(kind: 'gold' | 'jewel' | 'gear', color: string, id = ''
     // The piece itself, dropped where its owner fell.
     const wings = id.startsWith('wings'), m = new THREE.Mesh(relicGeometry(wings ? 'armor_4' : id), cached(rare ? 'rare' : 'gear', () => { const r = rigMaterial(); if (rare) r.u.uRare.value.fill(1); return r.mat; }));
     m.castShadow = true;
-    const weapon = id.startsWith('weapon'), helm = id.startsWith('helmet'), small = /^(ring|pendant|orb|token)/.test(id), off = id.startsWith('offhand');
-    m.scale.setScalar(weapon ? 1.25 : small ? 0.34 : helm || /^(gloves|boots)/.test(id) ? 0.62 : 0.95);
+    const weapon = id.startsWith('weapon'), helm = id.startsWith('helmet'), feather = id.startsWith('feather'), small = /^(ring|pendant|orb|token|fruit|part|ticket)/.test(id), sword = id === 'dawnbrand', chest = id.startsWith('casket'), off = id.startsWith('offhand');
+    m.scale.setScalar(weapon ? 1.25 : sword ? 1.7 : feather ? 0.75 : small ? 0.34 : helm || /^(gloves|boots)/.test(id) ? 0.62 : 0.95);
     if (weapon) m.rotation.set(0, Math.random() * 6, id.includes('ranger') ? 0 : Math.PI / 2 - 0.08, 'YXZ'); else m.rotation.set(helm ? 0.35 : -Math.PI / 2 + 0.25, Math.random() * 6, helm ? 0.4 : 0, 'YXZ');
     if (weapon && id.includes('ranger')) m.rotation.x = Math.PI / 2;
     // Shields lie on their backs, face up.
     if (off && !id.includes('ranger')) m.rotation.set(0, Math.random() * 6, Math.PI / 2 - 0.12, 'YXZ');
-    m.position.y = weapon || off ? 0.07 : small ? 0.1 : helm ? 0.22 : 0.2;
+    if (chest) { m.scale.setScalar(0.62); m.rotation.set(0, 0.5 + Math.random() * 0.8, 0); }
+    m.position.y = chest ? 0.24 : weapon || off || feather ? 0.07 : small ? 0.1 : helm ? 0.22 : 0.2;
+    // A companion waits on its feet, looking about for somebody to follow.
+    if (id.startsWith('mate_')) {
+      const kind = mateOf(id)!.id;
+      if (isSteed(kind)) { m.geometry = steedGeometry(kind); m.scale.setScalar(0.42); }
+      m.geometry.computeBoundingBox();
+      m.rotation.set(0, (isSteed(kind) ? -0.9 : 0.2) + Math.random() * 1.1, 0);
+      m.position.y = 0.03 - m.geometry.boundingBox!.min.y * m.scale.y;
+    }
     g.add(m);
   }
   return g;

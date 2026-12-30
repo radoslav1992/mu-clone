@@ -1,15 +1,19 @@
 import type { ServerConfig, Session } from '../shared/protocol';
-import { spireWindow } from '../shared/world';
+import { isEvent } from '../shared/events';
 import { clearCookie, createGuest, login, register, requireUser, sessionCookie, sessionUserId, upgradeGuest } from './auth';
 import {
-  allocate, ascend, buyWithGold, characterList, characterView, createCharacter, dropItem, learn, loadCharacter, moveItem, sellItem, setBar, setCosmetics, swear, tidyItems, userView, zoneOf,
+  allocate, ascend, buyWithGold, characterList, characterView, createCharacter, dropItem, learn, openCasket, loadCharacter, moveItem, sellItem, setBar, setCosmetics, swear, tidyItems, userView, zoneOf,
 } from './characters';
-import { sandboxEnabled, spireTiming, type Env } from './env';
-import { craft, enrichItem, upgradeItem } from './forge';
+import { raidTiming, sandboxEnabled, timetable, type Env } from './env';
+import { combine, eat } from './crucible';
+import { enrichItem, upgradeItem } from './forge';
+import { foundGuild } from './guild';
+import { buyFromStall, openStall } from './market';
 import { ApiError, json, readJson } from './http';
 import { checkoutStatus, createCheckout, paymentWebhook, sandboxComplete } from './payments';
 import { purchase } from './shop';
 
+export { GuildHall } from './guild';
 export { PartyHall } from './party';
 export { ZoneRoom } from './zone';
 
@@ -76,13 +80,18 @@ async function characterPost(env: Env, url: URL, req: Request, path: string[]) {
     case 'sell': extra = await sellItem(env, c, body); break;
     case 'buy': await buyWithGold(env, c, body); break;
     case 'learn': await learn(env, c, body); break;
+    case 'open': extra = { found: await openCasket(env, c, body) }; break;
     case 'bar': await setBar(env, c, body); break;
     case 'stats': await allocate(env, c, body); break;
     case 'ascend': await ascend(env, c); break;
+    case 'found': await foundGuild(env, c, body); break;
+    case 'stall': await openStall(env, c, body); break;
+    case 'haggle': await buyFromStall(env, c, body); break;
     case 'swear': extra = await swear(env, c); break;
     case 'upgrade': extra = { forge: await upgradeItem(env, c, body) }; break;
     case 'enrich': extra = { forge: await enrichItem(env, c, body) }; break;
-    case 'craft': await craft(env, c, body); break;
+    case 'combine': extra = { made: await combine(env, c, body) }; break;
+    case 'eat': extra = { ate: await eat(env, c, body) }; break;
     case 'purchase': await purchase(env, user, c, body); break;
     case 'cosmetics': await setCosmetics(env, c, (await userView(env, user.id)).owned, body); break;
     default: throw new ApiError(404, 'Not found.');
@@ -92,8 +101,8 @@ async function characterPost(env: Env, url: URL, req: Request, path: string[]) {
 }
 
 async function session(env: Env, url: URL, userId: string | null, headers?: HeadersInit) {
-  const timing = spireTiming(env);
-  const config: ServerConfig = { sandbox: sandboxEnabled(env, url), spirePeriodMs: timing.periodMs, spireOpenMs: timing.openMs, now: Date.now() };
+  const raids = raidTiming(env);
+  const config: ServerConfig = { sandbox: sandboxEnabled(env, url), hours: timetable(env), raidPeriodMs: raids.periodMs, raidOpenMs: raids.openMs, now: Date.now() };
   const exists = userId && (await env.DB.prepare('SELECT 1 FROM users WHERE id = ?').bind(userId).first());
   if (!exists) return json({ user: null, characters: [], config });
   const [user, characters] = await Promise.all([userView(env, userId), characterList(env, userId)]);
@@ -108,15 +117,12 @@ async function openSocket(env: Env, url: URL, req: Request) {
   if (req.headers.get('upgrade') !== 'websocket') throw new ApiError(426, 'Expected a WebSocket.');
   const user = await requireUser(env, req);
   const c = await loadCharacter(env, user, url.searchParams.get('char') ?? '');
-  let zone = zoneOf(c);
-  if (zone === 'spire') {
-    const { periodMs, openMs } = spireTiming(env);
-    const room = env.ZONE_ROOM.get(env.ZONE_ROOM.idFromName('spire'));
-    if (!spireWindow(Date.now(), periodMs, openMs).open && !(await room.spireActive())) zone = 'haven';
-  }
-  const room = env.ZONE_ROOM.get(env.ZONE_ROOM.idFromName(zone));
+  const zone = zoneOf(c), at = (name: string) => env.ZONE_ROOM.get(env.ZONE_ROOM.idFromName(name));
+  // An event may be over by the time a hero comes back to it, or they may be out of it.
+  const name = isEvent(zone) && !(await at(c.zone).admits(c.zone, c.id)) ? 'haven' : zone === 'haven' ? zone : c.zone;
+  const room = at(name);
   const inner = new URL('https://room/join');
-  inner.searchParams.set('zone', zone);
+  inner.searchParams.set('room', name);
   inner.searchParams.set('char', c.id);
   return room.fetch(new Request(inner, req));
 }

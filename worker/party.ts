@@ -1,11 +1,10 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { ClassId } from '../shared/data';
 import { PARTY_MAX } from '../shared/social';
-import type { ZoneId } from '../shared/world';
 import type { Env } from './env';
 
 export interface Who { charId: string; name: string; cls: ClassId; level: number; /** Holds the second class. */ grown?: 1 }
-interface Member extends Who { /** Null while the hero is offline or between zones, since `awayAt`. */ zone: ZoneId | null; awayAt: number }
+interface Member extends Who { /** The name of the room they are in. Null while the hero is offline or between zones, since `awayAt`. */ zone: string | null; awayAt: number }
 /** The first member leads. A party without members has been dissolved. */
 export interface Party { id: string; rev: number; at: number; members: Member[] }
 
@@ -35,14 +34,14 @@ export class PartyHall extends DurableObject<Env> {
   }
 
   /** A hero has arrived in a zone, or gained a level there. Returns their party, if they have one. */
-  async enter(who: Who, zone: ZoneId): Promise<Party | null> {
+  async enter(who: Who, zone: string): Promise<Party | null> {
     const p = this.of(who.charId), m = p?.members.find((k) => k.charId === who.charId);
     if (!p || !m) return null;
     if (m.zone === zone && m.level === who.level && m.grown === who.grown) return p;
     Object.assign(m, who, { zone });
     return this.changed(p, zone);
   }
-  async away(charId: string, zone: ZoneId) {
+  async away(charId: string, zone: string) {
     const p = this.of(charId), m = p?.members.find((k) => k.charId === charId);
     // They may have arrived somewhere else before this word came.
     if (!p || m?.zone !== zone) return;
@@ -52,7 +51,7 @@ export class PartyHall extends DurableObject<Env> {
   }
 
   /** Adds a hero to the leader's party, starting one if needed. Returns the party, or why it cannot be. */
-  async join(lead: Who, guest: Who, zone: ZoneId): Promise<{ party?: Party; why?: string }> {
+  async join(lead: Who, guest: Who, zone: string): Promise<{ party?: Party; why?: string }> {
     if (lead.charId === guest.charId) return { why: 'You cannot invite yourself.' };
     if (this.of(guest.charId)) return { why: `${guest.name} is already in a party.` };
     let p = this.of(lead.charId);
@@ -67,14 +66,14 @@ export class PartyHall extends DurableObject<Env> {
   }
 
   /** Takes a hero out of their party. Everyone may leave, and the leader may send others away. */
-  async leave(charId: string, by: string, zone: ZoneId): Promise<Party | null> {
+  async leave(charId: string, by: string, zone: string): Promise<Party | null> {
     const p = this.of(charId);
     if (!p || (by !== charId && p.members[0].charId !== by)) return null;
     return this.remove(p, [charId], zone);
   }
 
   /** Carries party chat to the zones where the speaker is not. */
-  async say(charId: string, text: string, from: ZoneId) {
+  async say(charId: string, text: string, from: string) {
     const p = this.of(charId), m = p?.members.find((k) => k.charId === charId);
     if (!p || !m) return;
     const zones = new Set(p.members.map((k) => k.zone));
@@ -91,7 +90,7 @@ export class PartyHall extends DurableObject<Env> {
     this.schedule();
   }
 
-  private remove(p: Party, charIds: string[], zone: ZoneId | null) {
+  private remove(p: Party, charIds: string[], zone: string | null) {
     const was = p.members.map((m) => m.zone);
     p.members = p.members.filter((m) => !charIds.includes(m.charId));
     // One hero alone is no party.
@@ -100,7 +99,7 @@ export class PartyHall extends DurableObject<Env> {
   }
 
   /** Stores a party and tells every zone concerned, apart from the one that asked and gets the answer directly. */
-  private changed(p: Party, asker: ZoneId | null, also: (ZoneId | null)[] = []) {
+  private changed(p: Party, asker: string | null, also: (string | null)[] = []) {
     p.rev++;
     p.at = Date.now();
     if (p.members.length) this.ctx.waitUntil(this.ctx.storage.put(p.id, p));
@@ -112,9 +111,9 @@ export class PartyHall extends DurableObject<Env> {
     for (const z of new Set([...p.members.map((m) => m.zone), ...also])) if (z && z !== asker) this.ctx.waitUntil(this.tell(p, z));
     return p;
   }
-  private room(z: ZoneId) { return this.env.ZONE_ROOM.get(this.env.ZONE_ROOM.idFromName(z)); }
+  private room(z: string) { return this.env.ZONE_ROOM.get(this.env.ZONE_ROOM.idFromName(z)); }
 
-  private async tell(p: Party, z: ZoneId) {
+  private async tell(p: Party, z: string) {
     try {
       const here = await this.room(z).partyChanged(p);
       for (const m of p.members) if (m.zone === z && !here.includes(m.charId)) await this.away(m.charId, z);

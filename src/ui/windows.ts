@@ -1,12 +1,17 @@
 import {
-  ASCEND_BONUS_POINTS, ASCEND_LEVEL, ASTRAL_SHOP, BAG_COLS, BAG_MAX_ROWS, BUNDLES, CHARM_FROM, CLASSES, ENRICH, EQUIP_SLOTS, ITEMS, MAX_LEVEL, MAX_UPGRADE, RECIPES, UPGRADES,
+  ASCEND_BONUS_POINTS, ASCEND_LEVEL, ASTRAL_SHOP, BAG_COLS, BAG_MAX_ROWS, BUNDLES, CHARM_FROM, CLASSES, ENRICH, EQUIP_SLOTS, ITEMS, MAX_LEVEL, MAX_UPGRADE, UPGRADES,
   SET_NAMES, SET_SLOTS, VAULT_ROWS, ascendExtra, canTemper, goldShop, isSold, sellPrice, suits, usersOf, type AstralItem, type EquipSlot, type ItemBase, type ItemRow, type JewelId, type StatId, type Stats,
   MOBS } from '../../shared/data';
+import { STABLE, mateOf } from '../../shared/companions';
 import { afterMove, colOf, planMove, planTidy, rowOf, rowsUsed, sizeOf, wearProblem, type Loc, type Rows } from '../../shared/bag';
+import { FRUITS, MAX_FED, RIFT_WEAPONS, STAT_WORD, WORK, WORKS, canFeed, chanceOf, feedWorth, fruitCap, makes, workProblem, type WorkId } from '../../shared/crucible';
 import { PLACES, derive, expToNext, gearFrom, mainStat, setBonus, setSlots, upgradeMult, type Derived } from '../../shared/formulas';
 import { ADD_MAX, EXALTED, EXALTED_BASE, LUCK_FORGE, optLines, optWorth, pieceName, readOpts, takesOpts, writeOpts } from '../../shared/options';
-import type { CharacterView, ClientMsg, DealSide, DealView, ForgeResult } from '../../shared/protocol';
+import type { CharacterView, ClientMsg, CrucibleResult, DealSide, DealView, ForgeResult } from '../../shared/protocol';
 import { BAR, CLASS_SKILLS, COMBO, SKILLS, buffPower, learned, rankSkill, type SkillDef } from '../../shared/skills';
+import { EVENT_LIST, EVENTS, bracketName, eventWindow, isEvent } from '../../shared/events';
+import { RAID_NAME, raidAt } from '../../shared/raids';
+import { STANDING, STANDING_COLOR, standingOf } from '../../shared/rivalry';
 import { PARTY_BONUS, PARTY_MAX, SHARE_RANGE, TRADE_ROWS } from '../../shared/social';
 import { BEARERS, TRIALS, canSwear, className, isGrown, pointsPerLevel, proofs, trialOf } from '../../shared/trials';
 import { TRAVEL, ZONES, entryLevel, isTown } from '../../shared/world';
@@ -15,11 +20,13 @@ import { audio } from '../audio';
 import type { Actor } from '../gfx/actor';
 import { music } from '../music';
 import { isTouch, store } from '../state';
-import { h, num, pct } from './dom';
+import { clock, h, num, pct } from './dom';
+import { GuildHall } from './guildhall';
 import { bagIcon, icon } from './icons';
 import { landPicture } from './minimap';
+import { StallDesk } from './stalls';
 
-export type WinId = 'bag' | 'hero' | 'forge' | 'shop' | 'vault' | 'oath' | 'astral' | 'party' | 'trade' | 'travel' | 'menu' | 'account';
+export type WinId = 'bag' | 'hero' | 'forge' | 'shop' | 'vault' | 'oath' | 'crucible' | 'stable' | 'astral' | 'party' | 'guild' | 'pit' | 'trade' | 'stall' | 'wares' | 'travel' | 'events' | 'menu' | 'account';
 interface PieceOptions {
   quick?: (i: ItemRow) => void;
   /** Replaces selecting, and keeps the piece where it is. */
@@ -33,12 +40,13 @@ interface PieceOptions {
 type Landing = { loc: Loc | 'tray'; slot: number };
 
 const TITLE: Record<WinId, string> = {
-  bag: 'Bag', hero: 'Hero', forge: 'Forge', shop: 'Shop', vault: 'Vault', oath: 'Sister Averil', astral: 'Astral shop', party: 'Party', trade: 'Trade', travel: 'Travel', menu: 'Menu', account: 'Create your account',
+  bag: 'Bag', hero: 'Hero', forge: 'Forge', shop: 'Shop', vault: 'Vault', oath: 'Sister Averil', crucible: 'The Rift Crucible', stable: 'Stable', astral: 'Astral shop', party: 'Party', guild: 'Guild', pit: 'The pit', trade: 'Trade', stall: 'Your stall', wares: 'Stall', travel: 'Travel', events: 'Events', menu: 'Menu', account: 'Create your account',
 };
-const TOWN: WinId[] = ['forge', 'shop', 'vault', 'oath'];
-/** The forge and the shop go by the name of whoever keeps them here. */
-const titleOf = (w: WinId) => { const who = (w === 'forge' || w === 'shop') && ZONES[store.zone].npcs.find((n) => n.id === w); return who ? `${who.name.replace('Old ', '').split(' ')[0]}'s ${w === 'forge' ? 'forge' : 'wares'}` : TITLE[w]; };
-const SLOT_NAME: Record<EquipSlot, string> = { helmet: 'Helmet', armor: 'Armor', weapon: 'Weapon', wings: 'Wings', gloves: 'Gloves', pants: 'Trousers', boots: 'Boots', offhand: 'Off-hand', pendant: 'Pendant', ring: 'Ring' };
+const TOWN: WinId[] = ['forge', 'shop', 'vault', 'oath', 'crucible', 'stable', 'pit'];
+const WARES = { forge: 'forge', shop: 'wares', stable: 'stable' };
+/** The forge, the shop and the stable go by the name of whoever keeps them here. */
+const titleOf = (w: WinId) => { const who = w in WARES && ZONES[store.zone].npcs.find((n) => n.id === w); return who ? `${who.name.replace('Old ', '').split(' ')[0]}'s ${WARES[w as keyof typeof WARES]}` : TITLE[w]; };
+const SLOT_NAME: Record<EquipSlot, string> = { helmet: 'Helmet', armor: 'Armor', weapon: 'Weapon', wings: 'Wings', gloves: 'Gloves', pants: 'Trousers', boots: 'Boots', offhand: 'Off-hand', pendant: 'Pendant', ring: 'Ring', companion: 'Companion' };
 const OFFHAND_NAME = { knight: 'Shield', warlock: 'Tome', ranger: 'Quiver', riftblade: 'Off-hand' };
 const STAT_NAME: Record<StatId, string> = { str: 'Strength', agi: 'Agility', vit: 'Vitality', ene: 'Energy' };
 const STAT_TEXT: Record<StatId, string> = { str: 'Attack with a sword', agi: 'Defence and critical hits, attack with a bow', vit: 'Health', ene: 'Mana, attack with a staff' };
@@ -49,10 +57,10 @@ const glowClass = (up: number) => (up >= 9 ? ' g9' : up >= 7 ? ' g7' : '');
 type Shown = Pick<ItemRow, 'base_id' | 'upgrade'> & { opts?: string };
 const nameColor = (i: Shown) => {
   const b = ITEMS[i.base_id];
-  return readOpts(i.opts).ex ? EXALTED : b.kind !== 'gear' || b.slot === 'wings' ? b.color : i.upgrade >= 9 ? '#ffb43c' : i.upgrade >= 7 ? '#ffe27a' : i.upgrade >= 5 ? '#8fb6ff' : i.upgrade >= 3 ? '#ff9a6a' : '#ece2cc';
+  return readOpts(i.opts).ex ? EXALTED : b.kind !== 'gear' || b.slot === 'wings' || b.slot === 'companion' ? b.color : i.upgrade >= 9 ? '#ffb43c' : i.upgrade >= 7 ? '#ffe27a' : i.upgrade >= 5 ? '#8fb6ff' : i.upgrade >= 3 ? '#ff9a6a' : '#ece2cc';
 };
 const itemName = (i: Shown) => pieceName(i.base_id, i.upgrade, i.opts);
-const kindName = (id: string) => { const b = ITEMS[id]; return b.kind === 'jewel' ? 'Jewel' : b.kind === 'token' ? 'Proof' : b.kind === 'lesson' ? (b.cls === 'warlock' ? 'Scroll' : 'Orb') : b.slot === 'offhand' ? OFFHAND_NAME[b.cls!] : SLOT_NAME[b.slot!]; };
+const kindName = (id: string) => { const b = ITEMS[id]; return b.kind === 'jewel' ? 'Jewel' : b.kind === 'token' ? 'Proof' : b.kind === 'casket' ? 'Casket' : b.kind === 'part' ? 'Crucible part' : b.kind === 'fruit' ? 'Fruit' : b.kind === 'ticket' ? 'Lets you in once' : b.kind === 'relic' ? 'Relic' : b.kind === 'lesson' ? (b.cls === 'warlock' ? 'Scroll' : 'Orb') : b.slot === 'offhand' ? OFFHAND_NAME[b.cls!] : SLOT_NAME[b.slot!]; };
 const rareClass = (i: Shown) => (readOpts(i.opts).ex ? ' ex' : '');
 const cost = (s: SkillDef) => `${s.mana} mana, every ${s.cooldown / 1000} seconds`;
 const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -64,11 +72,16 @@ export interface WindowHooks {
   send(m: ClientMsg): void;
   /** The other players in this zone. */
   players(): Actor[];
+  /** The hero's number in this land, and whether they are on the field at hollowball. */
+  me(): number;
+  playing(): boolean;
   mute(name: string): void;
   /** Opens the line for chat, which a window covers on a phone. */
   speak(): void;
   /** How many pixels at the right edge the open window covers. */
   dock(px: number): void;
+  /** The crucible outside flares up: while it works, and when it has made up its mind. */
+  blaze(how: 'work' | 'good' | 'bad'): void;
 }
 
 export class Windows {
@@ -103,18 +116,35 @@ export class Windows {
   /** The place on the bar that the next chosen skill goes to. */
   private place = 0;
   private tip = h('div', { class: 'tip', role: 'tooltip', hidden: true });
+  private hall = new GuildHall({
+    button: (label, fn, o) => this.button(label, fn, o), tabs: (names) => this.tabs(names), tab: () => this.tab, render: () => this.render(),
+    toast: (t, tone) => this.hooks.toast(t, tone), send: (m) => this.hooks.send(m), players: () => this.hooks.players(), me: () => this.hooks.me(),
+    found: async (name, crest) => { const ok = !!(await this.act('found', { name, crest })); if (ok) audio.forgeWin(); return ok; },
+  });
+
+  private desk = new StallDesk({
+    button: (label, fn, o) => this.button(label, fn, o), render: () => this.render(), close: () => this.close(), toast: (t, tone) => this.hooks.toast(t, tone), send: (m) => this.hooks.send(m),
+    act: async (action, body) => !!(await this.act(action, body)), grid: (c, pick, hint) => this.grid(c, 'bag', { pick, hint }),
+    lines: (i) => this.lines(i), color: nameColor, kind: kindName,
+  });
 
   constructor(private hooks: WindowHooks) {
+    store.on('stall', () => this.stallChanged());
     store.on('character', () => this.render());
     store.on('user', () => this.render());
     store.on('me', () => {
       const m = store.me;
-      const sig = m ? `${m.gold}|${m.lv}|${m.pts}|${this.current === 'hero' ? m.exp : ''}|${m.hpp}|${m.mpp}` : '';
+      const sig = m ? `${m.gold}|${m.lv}|${m.pts}|${this.current === 'hero' ? `${m.exp},${m.inf}` : ''}|${m.hpp}|${m.mpp}` : '';
       if (sig !== this.sig) { this.sig = sig; this.render(); }
     });
     store.on('deal', () => this.dealChanged());
     for (const t of ['party', 'people'] as const) store.on(t, () => { if (this.current === 'party') this.render(); });
-    store.on('zone', () => { if (this.current && TOWN.includes(this.current) && !ZONES[store.zone].npcs.some((n) => n.id === this.current)) this.close(); else if (this.current === 'travel') this.render(); });
+    for (const t of ['guild', 'people'] as const) store.on(t, () => { if (this.current === 'guild') this.render(); });
+    store.on('zone', () => { if (this.current && TOWN.includes(this.current) && !ZONES[store.zone].npcs.some((n) => n.id === this.current)) this.close(); else if (this.current === 'travel' || this.current === 'events' || this.current === 'menu' || this.current === 'guild') this.render(); });
+    store.on('ball', () => { if (this.current === 'pit') this.render(); });
+    for (const t of ['guild', 'people'] as const) store.on(t, () => { if (this.current === 'pit') this.render(); });
+    store.on('event', () => { if (this.current === 'events') this.render(); });
+    setInterval(() => { this.tickHalls(); if (this.current === 'guild' || this.current === 'pit') this.hall.tick(this.root); }, 500);
   }
 
   /** Forge, shop and vault are only for those who stand in front of them. */
@@ -130,6 +160,8 @@ export class Windows {
     this.confirmAscend = false;
     this.parting = null;
     this.alloc = { str: 0, agi: 0, vit: 0, ene: 0 };
+    this.hall.opened();
+    this.desk.opened();
     this.root.replaceChildren();
     this.render();
     this.root.querySelector<HTMLElement>('.win')?.focus({ preventScroll: true });
@@ -194,9 +226,11 @@ export class Windows {
     this.tip.hidden = true;
     const old = this.root.querySelector<HTMLElement>('.win > .body');
     const lists = () => [...this.root.querySelectorAll('.win > .body, .pane')], scroll = lists().map((l) => l.scrollTop);
-    const focus = (document.activeElement as HTMLElement | null)?.dataset?.k;
+    const was = document.activeElement, focus = (was as HTMLElement | null)?.dataset?.k, caret = was instanceof HTMLInputElement && was.type === 'text' ? was.selectionStart : null;
     // Never wipe a half-typed form.
     if (this.current === 'account' && old && store.user?.guest) return;
+    if (this.current === 'guild' && this.hall.keep(old)) return;
+    if (this.current === 'stall' && this.desk.typing(old)) return;
     // The trade is brought up to date in place, so a finger on the gold field keeps its keyboard.
     if (this.current === 'trade' && this.root.querySelector('.win.trade')) { this.laid(); if (focus) this.root.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true }); return; }
     const body = h('div', { class: 'body' }, this.content(this.current));
@@ -208,7 +242,7 @@ export class Windows {
     if (this.current === 'trade') this.laid();
     this.hooks.dock(innerWidth >= 900 && innerHeight > 480 ? win.offsetWidth + 10 : 0);
     lists().forEach((l, i) => { l.scrollTop = scroll[i] ?? 0; });
-    if (focus) win.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+    if (focus) { const f = win.querySelector<HTMLElement>(`[data-k="${CSS.escape(focus)}"]`); f?.focus({ preventScroll: true }); if (caret !== null && f instanceof HTMLInputElement) f.setSelectionRange(caret, caret); }
     else if (prev?.contains(document.activeElement)) win.focus({ preventScroll: true });
   }
   private content(w: WinId): Node[] {
@@ -223,10 +257,17 @@ export class Windows {
       case 'shop': return this.shop(c);
       case 'vault': return this.vault(c);
       case 'oath': return this.oath(c);
+      case 'crucible': return this.crucible(c);
+      case 'stable': return this.stable(c);
       case 'astral': return this.astral(c);
       case 'party': return this.party();
+      case 'guild': return this.hall.view();
+      case 'pit': return this.hall.pit(this.wearer.level);
       case 'trade': return this.trade();
+      case 'stall': return this.desk.view(c);
+      case 'wares': return this.desk.wares();
       case 'travel': return this.travel(c);
+      case 'events': return this.halls(c);
     }
   }
   private tabs(names: [id: string, label: string][]) {
@@ -278,7 +319,7 @@ export class Windows {
   /** The dark card that hangs beside an item while the mouse rests on it. */
   private showTip(el: HTMLElement, item: ItemRow, quick?: unknown, told?: string) {
     const b = ITEMS[item.base_id], kind = kindName(b.id);
-    const hint = told ? told : b.kind === 'jewel' || !quick ? null : this.current === 'vault' ? (item.location === 'vault' ? 'Double-click to take' : 'Double-click to store') : b.kind === 'lesson' ? 'Double-click to learn' : item.location === 'equip' ? 'Double-click to take off' : 'Double-click to wear';
+    const hint = told ? told : b.kind === 'jewel' || !quick ? null : this.current === 'vault' ? (item.location === 'vault' ? 'Double-click to take' : 'Double-click to store') : b.kind === 'lesson' ? 'Double-click to learn' : b.kind === 'fruit' ? 'Double-click to eat' : b.kind === 'part' ? null : b.kind === 'ticket' ? 'Double-click to see when it opens' : b.kind === 'casket' ? 'Double-click to open' : item.location === 'equip' ? 'Double-click to take off' : 'Double-click to wear';
     this.tip.replaceChildren(h('strong', { style: `color:${nameColor(item)}` }, itemName(item)), h('span', { class: 'dim' }, kind), h('div', null, this.lines(item)), hint ? h('span', { class: 'dim' }, hint) : '');
     this.tip.hidden = false;
     const r = el.getBoundingClientRect(), t = this.tip.getBoundingClientRect();
@@ -410,7 +451,7 @@ export class Windows {
   /** Throws a piece on the ground. Anything hard to replace is asked about first. */
   private part(item: ItemRow, sure = false) {
     const b = ITEMS[item.base_id];
-    if (!sure && (b.kind === 'jewel' || b.slot === 'wings' || item.upgrade >= 3 || readOpts(item.opts).ex)) {
+    if (!sure && (b.kind === 'jewel' || b.kind === 'part' || b.kind === 'fruit' || b.kind === 'ticket' || b.slot === 'wings' || item.upgrade >= 3 || readOpts(item.opts).ex)) {
       this.picked = this.parting = item.id;
       return this.render();
     }
@@ -449,6 +490,12 @@ export class Windows {
   private lines(item: Shown) {
     const b = ITEMS[item.base_id], c = store.character!;
     if (b.kind === 'jewel') return [h('p', null, JEWEL_USE[b.id as JewelId])];
+    if (b.kind === 'ticket') { const e = EVENT_LIST.find((x) => x.ticket === b.id)!; return [h('p', null, `Opens ${e.name.replace('The ', 'the ')}, once.`), h('p', { class: this.wearer.level < entryLevel(e.id, c.class) ? 'bad' : 'dim' }, `Requires level ${entryLevel(e.id, c.class)}`)]; }
+    const into = b.kind === 'part' && WORKS.find((w) => w.parts.includes(b.id) && w.id !== 'great');
+    if (into) return [h('p', null, `Half of a ${into.name}. The other half is a ${ITEMS[into.parts.find((id) => id !== b.id)!].name}.`), h('p', { class: 'dim' }, 'Bring both to the Rift Crucible with a Rift Jewel. Monsters from about level 10 on drop them.')];
+    if (b.kind === 'part') return [h('p', null, 'The Rift Crucible needs one for the last and strongest pair of wings.'), h('p', { class: 'dim' }, 'Winged beasts shed it, and great lords hoard it.')];
+    if (b.kind === 'fruit') return [h('p', null, `Eating it adds 1 to 3 points of ${STAT_WORD[b.stat!]} for good.`), h('p', { class: 'dim' }, `You have eaten ${c.fruit ?? 0} of the ${fruitCap(this.wearer.level)} points a hero of your level can hold.`)];
+    if (b.kind === 'casket') return [h('p', null, 'Sealed by raiders. It may hold a piece of gear, jewels or a heap of gold.'), h('p', { class: 'dim' }, `Filled for heroes of about level ${b.level}`)];
     if (b.kind === 'token') return [h('p', null, 'Proof for Sister Averil in Haven Citadel.'), b.cls && h('p', { class: c.class === b.cls ? 'dim' : 'bad' }, `It belonged to ${/^[AEIOU]/.test(CLASSES[b.cls].name) ? 'an' : 'a'} ${CLASSES[b.cls].name}.`)].filter(Boolean) as Node[];
     if (b.kind === 'lesson') {
       const s = SKILLS[b.skill!], no = this.unlearnable(b);
@@ -461,26 +508,34 @@ export class Windows {
     if (b.block) say(`${b.block}% chance to block half the damage`);
     if (b.dmgPct) say(`Damage +${b.dmgPct + grow}%${b.absorbPct ? `, damage taken -${b.absorbPct + grow}%` : ''}`);
     for (const [k, label] of [['hpPct', 'Health'], ['mpPct', 'Mana'], ['defPct', 'Defence'], ['spdPct', 'Attack speed'], ['crit', 'Critical chance']] as const) if (b[k]) say(`${label} +${b[k]}%`);
+    for (const t of mateOf(b.id)?.does ?? []) say(t);
     for (const l of optLines(b.id, item.opts)) say(l.text, l.kind);
     if ((SET_SLOTS as readonly string[]).includes(b.slot!)) {
       const gear = gearFrom(c.items.filter((i) => i.location === 'equip')), all = setSlots(c.class), n = all.filter((k) => gear[k] && ITEMS[gear[k].base_id].tier === b.tier).length, { set, setPct } = setBonus(gear, c.class);
       if (n > 1) say(set === b.tier ? `${SET_NAMES[b.tier - 1]} set complete: defence +${setPct}%` : `${SET_NAMES[b.tier - 1]} set: ${n} of ${all.length} worn`, set === b.tier ? 'set' : 'dim');
     }
+    const next = WORKS.find((w) => w.core?.takes({ base_id: b.id, upgrade: 0, opts: '' }));
+    if (next) say(`The Rift Crucible can turn it into ${next.id === 'great' ? ITEMS[makes(next, c.class)!].name : next.name}.`, 'dim');
     const low = c.level < b.level && !c.resets;
     if (b.level > 1) say(`Requires level ${b.level}`, low ? 'bad' : 'dim');
-    if (!suits(c.class, b)) say(b.cls ? `Only for ${usersOf(b)}` : `A ${CLASSES[c.class].name} wears no helmet`, 'bad');
+    if (!suits(c.class, b)) say(b.cls || b.hero ? `Only for ${usersOf(b)}` : `A ${CLASSES[c.class].name} wears no helmet`, 'bad');
     return out;
   }
   private detail(item: ItemRow | undefined, empty: string, actions: (i: ItemRow) => (Node | false)[] = () => []) {
     if (!item) return h('div', { class: 'detail empty' }, empty);
     // On a phone the card lies over other pieces. A tap on it puts it away.
     const away = this.current === 'bag' && ((e: Event) => { if (isTouch && !(e.target as HTMLElement).closest('button')) { this.picked = null; this.render(); } });
-    return h('div', { class: `detail${item.location === 'equip' ? ' worn' : ''}`, onclick: away || undefined }, h('div', { class: `pic${glowClass(item.upgrade)}${rareClass(item)}`, style: `--c:${ITEMS[item.base_id].color}` }, img(item.base_id)),
+    const el = h('div', { class: `detail${item.location === 'equip' ? ' worn' : ''}`, onclick: away || undefined }, h('div', { class: `pic${glowClass(item.upgrade)}${rareClass(item)}`, style: `--c:${ITEMS[item.base_id].color}` }, img(item.base_id)),
       h('div', { class: 'info' }, h('h3', { style: `color:${nameColor(item)}` }, itemName(item)), this.lines(item)), h('div', { class: 'acts' }, actions(item)));
+    // The card can open right under the finger that asked for it. A click that ends a tap begun elsewhere is not meant for it.
+    let pressed = false;
+    el.addEventListener('pointerdown', () => { pressed = true; });
+    el.addEventListener('click', (e) => { if (isTouch && !pressed && performance.now() - this.lastTap.at < 350) e.stopPropagation(); }, true);
+    return el;
   }
   /** Astral pieces sit beside the armour. They are worn from the Astral shop, so the slot leads there. */
-  private charmSlot(at: string, label: string, sku: string | null) {
-    return h('button', { class: `cell at ${at}`, title: `${label} (Astral shop)`, 'aria-label': `${label}, open the Astral shop`, 'data-k': at, onclick: () => this.open('astral', 'goods') }, sku ? img(sku) : h('small', null, label));
+  private charmSlot(at: string, label: string, sku: string | null, short = label) {
+    return h('button', { class: `cell at ${at}`, title: `${label} (Astral shop)`, 'aria-label': `${label}, open the Astral shop`, 'data-k': at, onclick: () => this.open('astral', 'goods') }, sku ? img(sku) : h('small', null, short));
   }
   /** Why this hero cannot read an orb or scroll, or null when they can. */
   private unlearnable(b: ItemBase) {
@@ -497,24 +552,42 @@ export class Windows {
     const at = store.bar.indexOf(b.skill!);
     this.hooks.toast(`You learned ${SKILLS[b.skill!].name}.${at < 0 ? ' Put it on the bar in the Hero window.' : isTouch ? ' It is on the bar.' : ` It is on key ${at + 1}.`}`, 'rare');
   }
+  private async unseal(i: ItemRow) {
+    const had = new Map(store.character!.items.map((x) => [x.id, x.quantity])), r = await this.act('open', { itemId: i.id });
+    if (!r?.found) return;
+    const { b, up, op, q } = r.found, got = b ? r.character.items.find((x) => x.base_id === b && had.get(x.id) !== x.quantity) : null;
+    audio.chest();
+    this.hooks.toast(b ? `Inside: ${pieceName(b, up, op)}${q > 1 ? ` x${q}` : ''}` : `Inside: ${num(q)} gold`, 'rare');
+    if (!got || this.current !== 'bag') return;
+    this.picked = got.id;
+    this.render();
+    this.root.querySelector(`[data-k="i-${got.id}"]`)?.classList.add('found');
+  }
+  private async eat(i: ItemRow) {
+    const r = await this.act('eat', { itemId: i.id });
+    if (!r?.ate) return;
+    audio.levelUp();
+    this.hooks.toast(`+${r.ate.n} ${r.ate.word}, for good`, 'rare');
+  }
   private find(c: CharacterView, id: string | null) { return c.items.find((i) => i.id === id); }
 
   // ================================================================ bag
 
   private bag(c: CharacterView) {
     const lesson = (i: ItemRow) => ITEMS[i.base_id].kind === 'lesson', wearable = (i: ItemRow) => ITEMS[i.base_id].kind === 'gear';
-    const quick = (i: ItemRow) => { if (lesson(i)) void this.learn(i); else if (wearable(i)) void this.move(i, i.location === 'equip' ? 'bag' : 'equip'); };
+    const sealed = (i: ItemRow) => ITEMS[i.base_id].kind === 'casket', pass = (i: ItemRow) => ITEMS[i.base_id].kind === 'ticket', edible = (i: ItemRow) => ITEMS[i.base_id].kind === 'fruit';
+    const quick = (i: ItemRow) => { if (pass(i)) this.open('events'); else if (sealed(i)) void this.unseal(i); else if (edible(i)) void this.eat(i); else if (lesson(i)) void this.learn(i); else if (wearable(i)) void this.move(i, i.location === 'equip' ? 'bag' : 'equip'); };
     return [
       h('div', { class: 'doll' }, EQUIP_SLOTS.map((s, n) => {
-        const ghost = s === 'weapon' || s === 'offhand' ? `${s}_${CLASSES[c.class].arms[0]}_1` : s === 'wings' ? 'wings_dusk' : s === 'ring' ? 'ring_rime' : s === 'pendant' ? 'pendant_tide' : `${s}_1`;
+        const ghost = s === 'weapon' || s === 'offhand' ? `${s}_${CLASSES[c.class].arms[0]}_1` : s === 'wings' ? 'wings_dusk' : s === 'ring' ? 'ring_rime' : s === 'pendant' ? 'pendant_tide' : s === 'companion' ? 'mate_duskmare' : `${s}_1`;
         const cell = this.cell(c.items.find((i) => i.location === 'equip' && i.slot === n), 'equip', n, { quick, ghost, label: s === 'offhand' ? OFFHAND_NAME[c.class] : SLOT_NAME[s] });
         cell.classList.add('at', PLACES[n]);
         return cell;
-      }), this.charmSlot('pet', 'Familiar', c.pet_active ? 'imp_pet' : null), this.charmSlot('aura', 'Aura', c.aura_skin)),
+      }), this.charmSlot('pet', 'Familiar', c.pet_active ? 'imp_pet' : null, 'Imp'), this.charmSlot('aura', 'Aura', c.aura_skin)),
       this.grid(c, 'bag', { quick }),
       this.parting && this.parting === this.picked && this.find(c, this.parting) ? this.farewell(this.find(c, this.parting)!)
         : this.detail(this.find(c, this.picked), isTouch ? 'Tap a piece to see what it does, twice to wear it. Hold it to move it.' : 'Drag a piece to move it, or out of the window to drop it. Double-click to wear it.', (i) => [
-          lesson(i) ? this.button('Learn', () => quick(i), { gold: true, off: !!this.unlearnable(ITEMS[i.base_id]) }) : wearable(i) && (i.location === 'equip' ? this.button('Take off', () => quick(i)) : this.button('Wear', () => quick(i), { gold: true })),
+          pass(i) ? this.button('Use', () => quick(i), { gold: true }) : sealed(i) ? this.button('Open', () => quick(i), { gold: true }) : edible(i) ? this.button('Eat', () => quick(i), { gold: true }) : lesson(i) ? this.button('Learn', () => quick(i), { gold: true, off: !!this.unlearnable(ITEMS[i.base_id]) }) : wearable(i) && (i.location === 'equip' ? this.button('Take off', () => quick(i)) : this.button('Wear', () => quick(i), { gold: true })),
           this.button('Drop', () => this.part(i), { k: 'drop' })]),
       h('div', { class: 'carry' }, h('span', null, img('gold'), num(store.me?.gold ?? c.gold), h('small', null, 'gold')), c.forge_charms > 0 && h('span', null, img('forge_charm'), c.forge_charms, h('small', null, c.forge_charms === 1 ? 'charm' : 'charms')), this.tidyButton('bag')),
     ];
@@ -531,6 +604,13 @@ export class Windows {
   /** Closing the window, or opening another one, calls the trade off. */
   private leaveTrade(to: WinId | null) {
     if (this.current === 'trade' && to !== 'trade' && store.deal) this.hooks.send({ t: 'deal', do: 'close' });
+    if (this.current === 'wares' && to !== 'wares' && store.stall) { store.stall = null; this.hooks.send({ t: 'look', id: 0 }); }
+  }
+  /** A stall came into view, changed, or closed. */
+  private stallChanged() {
+    if (store.stall && this.current !== 'wares') return this.open('wares');
+    if (!store.stall && this.current === 'wares') return this.close();
+    if (this.current === 'stall' || this.current === 'wares') this.render();
   }
   private dealChanged() {
     const d = store.deal, was = this.lastDeal;
@@ -708,6 +788,7 @@ export class Windows {
     return [
       h('div', { class: 'who' }, h('strong', null, c.name), h('span', null, `${className(c.class, isGrown(c.class, c.trial))}, level ${lv}${c.resets ? `, ascended ${c.resets} ${c.resets === 1 ? 'time' : 'times'}` : ''}`),
         h('span', { class: 'dim' }, lv >= MAX_LEVEL ? 'Highest level reached' : `${num(store.me?.exp ?? c.exp)} of ${num(expToNext(lv))} experience`),
+        store.me?.inf ? h('span', { style: `color:${STANDING_COLOR[standingOf(store.me.inf * 60)]}` }, `${STANDING[standingOf(store.me.inf * 60)]}, for ${store.me.inf} more ${store.me.inf === 1 ? 'minute' : 'minutes'} in the wilds`) : '',
         vip > 0 && h('span', { class: 'gold' }, `VIP Seal active for ${vip > 86_400_000 ? `${Math.ceil(vip / 86_400_000)} days` : `${Math.ceil(vip / 3_600_000)} hours`}`)),
       h('div', { class: 'stats' }, (['str', 'agi', 'vit', 'ene'] as StatId[]).map((k) => h('div', { class: `stat${mainStat(c.class, gear) === k ? ' main' : ''}` },
         h('div', null, h('b', null, STAT_NAME[k]), h('small', null, STAT_TEXT[k])), h('output', null, c[k] + this.alloc[k]),
@@ -719,7 +800,8 @@ export class Windows {
       h('dl', { class: 'derived' }, row('Attack', atk(now), atk(next)), row('Defence', now.def, next.def), row('Health', now.maxHp, next.maxHp), row('Mana', now.maxMp, next.maxMp),
         row('Critical chance', `${(now.crit * 100).toFixed(1)}%`, `${(next.crit * 100).toFixed(1)}%`), row('Damage absorbed', `${now.absorbPct}%`, `${next.absorbPct}%`),
         // Gear can add these. They are listed once something does.
-        GEAR_STATS.filter(([, k]) => now[k]).map(([label, k, unit]) => row(label, unit(now[k]), unit(now[k])))),
+        GEAR_STATS.filter(([, k]) => now[k]).map(([label, k, unit]) => row(label, unit(now[k]), unit(now[k]))),
+        c.fruit > 0 && row('Points from fruit', `${c.fruit} of ${fruitCap(lv)}`, `${c.fruit} of ${fruitCap(lv)}`)),
       this.ascension(c, lv),
     ];
   }
@@ -761,7 +843,7 @@ export class Windows {
   // ================================================================ forge
 
   private jewels(c: CharacterView, id: JewelId) { return c.items.filter((i) => i.location === 'bag' && i.base_id === id).reduce((m, i) => Math.max(m, i.quantity), 0); }
-  private cost(c: CharacterView, jewels: Partial<Record<JewelId, number>>, gold: number) {
+  private cost(c: CharacterView, jewels: Partial<Record<JewelId, number>>, gold: number, parts: string[] = []) {
     const have = store.me?.gold ?? c.gold;
     let ok = have >= gold;
     const rows = (Object.entries(jewels) as [JewelId, number][]).map(([id, n]) => {
@@ -769,18 +851,16 @@ export class Windows {
       if (mine < n) ok = false;
       return h('li', { class: mine < n ? 'bad' : '' }, img(id), h('span', null, `${n} ${ITEMS[id].name}${n > 1 ? 's' : ''}`), h('small', null, `You have ${mine}`));
     });
+    for (const id of parts) {
+      const mine = c.items.filter((i) => i.location === 'bag' && i.base_id === id).length;
+      if (!mine) ok = false;
+      rows.push(h('li', { class: mine ? '' : 'bad' }, img(id), h('span', null, `1 ${ITEMS[id].name}`), h('small', null, `You have ${mine}`)));
+    }
     rows.push(h('li', { class: have < gold ? 'bad' : '' }, img('gold'), h('span', null, `${num(gold)} gold`), h('small', null, `You have ${num(have)}`)));
     return { ok, el: h('ul', { class: 'cost' }, rows) };
   }
   private forge(c: CharacterView) {
-    const tabs = this.tabs([['temper', 'Upgrade'], ['enrich', 'Add bonus'], ['wings', 'Craft wings']]);
-    if (this.tab === 'wings') {
-      return [tabs, ...RECIPES.map((r) => {
-        const b = ITEMS[r.result], cost = this.cost(c, r.jewels, r.gold);
-        return h('div', { class: 'craft' }, h('div', { class: 'pic big', style: `--c:${b.color}` }, img(b.id)), h('div', { class: 'info' }, h('h3', { class: 'tint', style: `--c:${b.color}` }, b.name), this.lines({ base_id: b.id, upgrade: 0 })), cost.el,
-          this.button('Craft', async () => { this.strike(3); if (await this.act('craft', { recipe: r.id })) { audio.forgeWin(); this.hooks.toast(`${b.name} added to your bag`, 'rare'); } }, { gold: true, off: !cost.ok, k: r.id }));
-      })];
-    }
+    const tabs = this.tabs([['temper', 'Upgrade'], ['enrich', 'Add bonus']]);
     const enrich = this.tab === 'enrich';
     const gear = c.items.filter((i) => i.location !== 'vault' && (enrich ? takesOpts : canTemper)(i.base_id)).sort((a, b) => (a.location === 'equip' ? 0 : 1) - (b.location === 'equip' ? 0 : 1));
     const item = gear.find((i) => i.id === this.anvil);
@@ -839,6 +919,76 @@ export class Windows {
     store.emit('character');
   }
 
+  // ================================================================ the Rift Crucible
+
+  private work: WorkId = 'weapon';
+  /** Ids of what lies in the ring: the piece that will change, and the gear that only burns. */
+  private core: string | null = null;
+  private fed: string[] = [];
+  private burning = false;
+  private made: CrucibleResult | null = null;
+  private crucible(c: CharacterView) {
+    const w = WORK[this.work], bag = c.items.filter((i) => i.location === 'bag'), of = (id: string | null) => bag.find((i) => i.id === id);
+    const core = of(this.core), fed = this.fed.map(of).filter((i): i is ItemRow => !!i), made = this.made, out = makes(w, c.class);
+    const chance = chanceOf(w, core, fed), problem = workProblem(w, core, fed), cost = this.cost(c, w.jewels, w.gold, w.parts);
+    const change = (fn: () => void) => () => { if (this.burning) return; fn(); this.made = null; audio.click(); this.render(); };
+    const works = h('div', { class: 'works', role: 'tablist' }, WORKS.map((x) => h('button', { role: 'tab', 'aria-selected': String(x === w), 'data-k': `work-${x.id}`, onclick: change(() => { this.work = x.id; this.core = null; this.fed = []; }) },
+      img(x.id === 'weapon' ? `weapon_${CLASSES[c.class].arms[0]}_rift` : makes(x, c.class) ?? FRUITS[0]), h('span', null, x.short))));
+
+    // The ring: what has to go in, what was put in, and a free place while there is room.
+    const full = (i: ItemRow, cls: string, remove: () => void) => h('button', { class: `in ${cls}${glowClass(i.upgrade)}${rareClass(i)}`, style: `--c:${ITEMS[i.base_id].color}`, 'data-k': `in-${i.id}`, 'aria-label': `Take out ${itemName(i)}`, title: `Take out ${itemName(i)}`, onclick: change(remove) }, img(i.base_id), i.upgrade > 0 && h('b', null, `+${i.upgrade}`));
+    const need = (id: string, n: number, mine: number) => h('div', { class: `in need${mine < n ? ' short' : ''}`, style: `--c:${ITEMS[id].color}`, title: `${n} ${ITEMS[id].name}` }, img(id), n > 1 && h('em', null, n));
+    const ring = [
+      w.core && (core ? full(core, 'core', () => { this.core = null; }) : h('div', { class: 'in core empty', title: `Place for ${w.core.ask}` }, img(w.core.from))),
+      ...(Object.entries(w.jewels) as [JewelId, number][]).map(([id, n]) => need(id, n, this.jewels(c, id))), ...w.parts.map((id) => need(id, 1, bag.filter((i) => i.base_id === id).length)),
+      ...Array.from({ length: Math.max(0, (w.feed?.need ?? 0) - fed.filter(w.feed?.must ?? canFeed).length) }, () => h('div', { class: 'in empty', title: `Place for more ${ITEMS[w.core!.from].name}` }, img(w.core!.from))),
+      ...fed.map((i) => full(i, 'fed', () => { this.fed = this.fed.filter((x) => x !== i.id); })),
+      w.feed && fed.length < MAX_FED && h('div', { class: 'in empty', title: 'Place for spare gear' }, '+'),
+    ].filter(Boolean) as HTMLElement[];
+    ring.forEach((el, n) => el.style.setProperty('--a', `${(n / ring.length) * 360 - 90}deg`));
+    const won = made?.b ? ITEMS[made.b] : null;
+    const pot = h('div', { class: `kettle${this.burning ? ' burn' : ''}${made ? (won ? ' won' : ' lost') : ''}${ring.length > 10 ? ' many' : ''}` }, h('i'), made ? [] : ring,
+      h('div', { class: 'heart' }, won ? img(won.id) : made ? h('span', null, 'Ash') : this.burning ? '' : [h('strong', { class: chance >= 0.7 ? 'good' : chance >= 0.4 ? 'gold' : 'bad' }, pct(chance)), h('span', null, 'chance')]));
+    const verdict = made ? h('p', { class: `verdict ${won ? 'good' : 'bad'}`, role: 'status' }, won ? `You made ${pieceName(won.id, made.up, made.op)}. It is in your bag.` : made.core ? `It failed. ${ITEMS[made.core].name} came out${w.id === 'steed' ? ' unharmed' : ' at +0'}. The rest is gone.` : 'It failed. Everything you put in is gone.')
+      : h('p', { class: 'dim say' }, problem ?? (w.id === 'steed' ? 'If it fails, one Duskmare comes back to you and the rest is lost.' : w.core ? `If it fails, ${w.id === 'dusk' ? 'the weapon falls' : 'the wings fall'} to +0 and the rest is lost.` : 'If it fails, everything you put in is lost.'));
+    const yields = h('div', { class: 'makes' }, (out ? [out] : w.id === 'fruit' ? FRUITS : RIFT_WEAPONS).map((id) => h('div', { class: 'pic', style: `--c:${ITEMS[id].color}`, title: ITEMS[id].name }, img(id))),
+      h('div', { class: 'info' }, h('h3', null, out ? ITEMS[out].name : w.name), h('p', null, w.text), out && ITEMS[out].kind === 'gear' && h('p', { class: 'dim' }, `Damage +${ITEMS[out].dmgPct}%${ITEMS[out].absorbPct ? `, damage taken -${ITEMS[out].absorbPct}%` : ''}. Requires level ${ITEMS[out].level}.`)));
+    const can = (i: ItemRow) => !!w.core?.takes(i) || (!!w.feed && canFeed(i)), rank = (i: ItemRow) => (w.core?.takes(i) ? 0 : w.feed?.must?.(i) ? 1 : 2);
+    const gear = bag.filter(can).sort((a, b) => rank(a) - rank(b) || feedWorth(b) - feedWorth(a));
+    const pick = (i: ItemRow) => {
+      if (this.burning) return;
+      const inside = this.core === i.id || this.fed.includes(i.id);
+      if (!inside && !(w.core?.takes(i) && !core) && fed.length >= MAX_FED) return this.hooks.toast(`The crucible takes ${MAX_FED} pieces at a time.`, 'bad');
+      change(() => {
+        if (this.core === i.id) this.core = null;
+        else if (inside) this.fed = this.fed.filter((x) => x !== i.id);
+        else if (w.core?.takes(i) && !core) this.core = i.id;
+        else this.fed = [...fed.map((x) => x.id), i.id];
+      })();
+    };
+    const hint = (i: ItemRow) => (this.core === i.id || this.fed.includes(i.id) ? 'Click to take it out' : w.core?.takes(i) && !core ? 'Click to put it in' : `Click to put it in. It adds ${feedWorth(i) / w.full < 0.01 ? 'less than 1%' : pct(feedWorth(i) / w.full)} to the chance`);
+    const list = (w.core || w.feed) && (gear.length ? h('div', { class: 'grid' }, gear.map((i) => { const el = this.cell(i, 'bag', i.slot, { pick, hint }); el.classList.toggle('on', this.core === i.id || this.fed.includes(i.id)); return el; })) : h('p', { class: 'dim' }, 'There is no gear in your bag to put in.'));
+    return [works, yields, pot, verdict, cost.el, this.button(this.burning ? 'Burning' : 'Combine', () => void this.combine(core, fed), { gold: true, off: !cost.ok || !!problem || this.burning, k: 'combine', cls: 'wide' }), list && h('p', { class: 'dim' }, w.core ? 'Gear in your bag. The better the piece, the more it adds to the chance.' : 'Gear in your bag. The better the pieces, the higher the chance.'), list].filter(Boolean) as Node[];
+  }
+  private async combine(core: ItemRow | undefined, fed: ItemRow[]) {
+    this.burning = true;
+    this.made = null;
+    audio.brew();
+    this.hooks.blaze('work');
+    this.render();
+    // As at the forge, the result is settled at once and the fire builds up to it.
+    const [r] = await Promise.all([this.act('combine', { work: this.work, ...(core ? { core: core.id } : {}), fed: fed.map((i) => i.id) }, true), new Promise((f) => setTimeout(f, 1500))]);
+    this.burning = false;
+    if (r?.made) {
+      this.apply(r);
+      this.made = r.made;
+      this.fed = [];
+      this.hooks.blaze(r.made.b ? 'good' : 'bad');
+      if (r.made.b) { this.core = null; audio.chest(); audio.forgeWin(); this.hooks.toast(`You made ${pieceName(r.made.b, r.made.up, r.made.op)}`, 'rare'); } else audio.forgeFail();
+    }
+    store.emit('character');
+  }
+
   // ================================================================ gold shop and vault
 
   private shop(c: CharacterView) {
@@ -855,6 +1005,15 @@ export class Windows {
       h('div', { class: 'pic', style: `--c:${o.item ? ITEMS[o.item].color : '#8a8078'}` }, img(o.item ?? o.potions!)),
       h('div', { class: 'info' }, h('h3', null, o.potions ? `${o.name}, ${o.qty}` : o.name), o.item ? this.lines({ base_id: o.item, upgrade: 0 }) : h('p', null, `${o.text} You carry ${o.potions === 'hp' ? store.me?.hpp : store.me?.mpp}.`)),
       this.button(known(o) ? 'Known' : `${num(o.price)} gold`, async () => { if (await this.act('buy', { sku: o.sku })) { audio.coin(); this.hooks.toast(`${o.name} bought`); } }, { gold: true, off: gold < o.price || known(o), k: o.sku }))))];
+  }
+  private stable(c: CharacterView) {
+    const gold = store.me?.gold ?? c.gold, rake = ITEMS.mate_cloudrake;
+    const row = (id: string, text: (Node | null | false)[], act: Node | null) => h('li', null, h('div', { class: 'pic', style: `--c:${ITEMS[id].color}` }, img(id)), h('div', { class: 'info' }, h('h3', null, ITEMS[id].name), text), act);
+    return [h('div', { class: 'carry' }, h('span', null, img('gold'), `${num(gold)} gold`)),
+      h('p', { class: 'dim' }, 'One goes with you at a time. When it has taken more than it can bear it slips away for a minute, then comes back by itself.'),
+      h('ul', { class: 'goods' }, STABLE.map((o) => row(o.item!, this.lines({ base_id: o.item!, upgrade: 0 }),
+        this.button(`${num(o.price)} gold`, async () => { if (await this.act('buy', { sku: o.sku })) { audio.coin(); this.hooks.toast(`${o.name} bought. Wear it from your bag.`); } }, { gold: true, off: gold < o.price, k: o.sku }))),
+      row(rake.id, [...this.lines({ base_id: rake.id, upgrade: 0 }), h('p', { class: 'dim' }, 'Not for sale. The Rift Crucible makes one from three Duskmare Reins.')], null))];
   }
   private vault(c: CharacterView) {
     const quick = (i: ItemRow) => void this.move(i, i.location === 'vault' ? 'bag' : 'vault');
@@ -961,13 +1120,14 @@ export class Windows {
 
   /** Every land a hero can be carried to, from the first to the last. */
   private travel(c: CharacterView): Node[] {
-    const lv = store.me?.lv ?? c.level, gold = store.me?.gold ?? c.gold;
+    const lv = store.me?.lv ?? c.level, gold = store.me?.gold ?? c.gold, raid = raidAt(store.serverNow(), store.config.raidPeriodMs, store.config.raidOpenMs);
     return [
       h('ul', { class: 'lands' }, TRAVEL.map((z) => {
         const from = entryLevel(z.id, c.class), fee = z.fee ?? 0, here = z.id === store.zone, shut = lv < from, levels = z.camps.map((k) => MOBS[k.mob].level);
         return h('li', { class: here ? 'here' : shut ? 'far' : '' }, landPicture(z.id, 62), h('div', null,
           h('h3', null, z.name),
-          h('p', { class: 'dim' }, [isTown(z.id) && 'Forge, shop and vault', levels.length && `Levels ${Math.min(...levels)} to ${Math.max(...levels)}`, z.wings && 'Wings needed'].filter(Boolean).join('. ')),
+          h('p', { class: 'dim' }, [isTown(z.id) && 'Forge, shop and vault', levels.length && `Levels ${Math.min(...levels)} to ${Math.max(...levels)}`, z.wings && 'Wings or a Cloudrake needed', z.pit && 'Heroes against heroes, for the gold the crowd throws'].filter(Boolean).join('. ')),
+          raid?.lands.includes(z.id) && h('p', { class: 'raid' }, `${raid.kind === 'wyrm' ? 'Scaurn' : RAID_NAME.host} ${raid.open ? 'is here now' : 'comes here next'}`),
           here ? h('p', { class: 'good' }, 'You are here') : shut ? h('p', { class: 'bad' }, `Opens at level ${from}`)
             : this.button(fee ? `Go for ${num(fee)} gold` : 'Go for free', () => { this.hooks.send({ t: 'ride', to: z.id }); this.close(); }, { gold: gold >= fee, off: gold < fee, k: `ride-${z.id}` })));
       })),
@@ -975,15 +1135,49 @@ export class Windows {
     ];
   }
 
+  // ================================================================ events
+
+  /** Which halls stood open when the window was drawn. */
+  private doors = '';
+  private get openDoors() { const now = store.serverNow(); return EVENT_LIST.map((e) => eventWindow(now, store.config.hours[e.id]).open).join(); }
+  private when(id: string) { const e = EVENT_LIST.find((x) => x.id === id)!, now = store.serverNow(), w = eventWindow(now, store.config.hours[e.id]); return w.open ? `Open, closes in ${clock(w.closesAt - now)}` : `Opens in ${clock(w.nextAt - now)}`; }
+  /** The clocks run without drawing the window again, until a door opens or shuts. */
+  private tickHalls() {
+    if (this.current !== 'events' || !store.character) return;
+    if (this.openDoors !== this.doors) return this.render();
+    for (const el of this.root.querySelectorAll<HTMLElement>('[data-hall]')) el.textContent = this.when(el.dataset.hall!);
+  }
+  private halls(c: CharacterView): Node[] {
+    const me = this.wearer, now = store.serverNow(), held = (id: string) => c.items.filter((i) => i.location === 'bag' && i.base_id === id).reduce((n, i) => n + i.quantity, 0);
+    this.doors = this.openDoors;
+    return [
+      h('ul', { class: 'halls' }, EVENT_LIST.map((e) => {
+        const from = entryLevel(e.id, c.class), low = me.level < from, open = eventWindow(now, store.config.hours[e.id]).open, here = store.zone === e.id, away = isEvent(store.zone);
+        const work = WORKS.find((w) => e.ticket && makes(w, c.class) === e.ticket), mine = e.ticket ? held(e.ticket) : 0;
+        const no = here ? 'You are here' : away ? `Leave ${EVENTS[store.zone as 'keep'].name} first` : low ? `Opens at level ${from}` : !open ? 'Closed' : !mine ? `Needs a ${ITEMS[e.ticket ?? 'ticket_keep'].name}` : '';
+        return h('li', { class: `${open && !low ? 'lit' : ''}` }, landPicture(e.id, 84),
+          h('div', { class: 'info' }, h('h3', null, e.name), h('p', { class: open ? 'when good' : 'when', 'data-hall': e.id }, this.when(e.id)), h('p', null, e.text), h('p', { class: 'dim' }, e.pays)),
+          e.ticket && work && h('div', { class: 'pass' },
+            h('div', { class: `pic${mine ? '' : ' none'}`, style: `--c:${ITEMS[e.ticket].color}`, title: ITEMS[e.ticket].name }, img(e.ticket), mine > 0 && h('em', null, mine)),
+            h('p', null, mine ? `You carry ${mine === 1 ? 'a' : mine} ${ITEMS[e.ticket].name}${mine > 1 ? 's' : ''}. ${mine > 1 ? 'One' : 'It'} is used up at the door.` : `The Rift Crucible makes a ${ITEMS[e.ticket].name} from these:`),
+            !mine && h('ul', { class: 'bits' }, [...work.parts.map((id) => [id, held(id)] as const), ...(Object.keys(work.jewels) as JewelId[]).map((id) => [id, this.jewels(c, id)] as const)].map(([id, n]) => h('li', { class: n ? '' : 'bad', title: ITEMS[id].name }, img(id), h('span', null, ITEMS[id].name)))),
+            this.button(no || 'Enter', () => { this.hooks.send({ t: 'enter', to: e.id }); this.close(); }, { gold: !no, off: !!no, k: `enter-${e.id}` })));
+      })),
+      h('p', { class: 'dim' }, `At level ${me.level} you share the Keep and the Muster with heroes of ${bracketName(me.level)}.`),
+    ];
+  }
+
   private menu() {
     const u = store.user!;
     const keys = isTouch
-      ? [['Left thumb', 'Drag to walk'], ['Tap', 'Walk, attack, pick up, talk'], ['Swords', 'Auto-Hunt on or off'], ['Chest', 'Pick up nearby loot'], ['Tap a player', 'Trade, invite or mute']]
-      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['V or I', 'Bag'], ['C', 'Hero'], ['B', 'Astral shop'], ['Enter', 'Chat'], ['P', 'Party'], ['Click a player', 'Trade, invite or mute'], ['M', 'Map of the whole area'], ['T', 'Travel to another land'], ['Esc', 'Close a window, or open this menu']];
+      ? [['Left thumb', 'Drag to walk'], ['Tap', 'Walk, attack, pick up, talk'], ['Swords', 'Auto-Hunt on or off'], ['Chest', 'Pick up nearby loot'], ['Tap a player', 'Trade, duel, invite or mute'], ['Tap a stall', 'See what they sell']]
+      : [['Left click', 'Walk, attack, pick up, talk'], ['1 2 3', 'Skills'], ['Q W', 'Health and mana potions'], ['Space', 'Pick up nearby loot'], ['H', 'Auto-Hunt on or off'], ['V or I', 'Bag'], ['C', 'Hero'], ['B', 'Astral shop'], ['Enter', 'Chat'], ['P', 'Party'], ['G', 'Guild'], ['S', 'Your stall'], ['Click a player', 'Trade, duel, invite or mute'], ['Ctrl click', 'Attack another hero'], ['M', 'Map of the whole area'], ['T', 'Travel to another land'], ['Esc', 'Close a window, or open this menu']];
     return [
       h('div', { class: 'who' }, h('strong', null, u.guest ? 'Guest' : u.email), u.guest && h('span', { class: 'dim' }, 'Progress lives in this browser until you create an account.')),
       u.guest ? this.button('Create account', () => this.open('account'), { gold: true, cls: 'wide' }) : '',
-      store.zone === 'spire' ? '' : this.button('Travel', () => this.open('travel'), { cls: 'wide' }),
+      this.hooks.playing() ? this.button('Give up your place in the game', () => { this.hooks.send({ t: 'ball', do: 'leave' }); this.close(); }, { cls: 'wide', k: 'bench' }) : '',
+      ...(isEvent(store.zone) ? [this.button('Leave for Haven Citadel', () => { this.hooks.send({ t: 'portal', to: 'haven' }); this.close(); }, { cls: 'wide', k: 'leave' })]
+        : [this.button('Travel', () => this.open('travel'), { cls: 'wide' }), this.button('Events', () => this.open('events'), { cls: 'wide' }), ...(store.zone === 'haven' ? [this.button('Your stall', () => this.open('stall'), { cls: 'wide' })] : [])]),
       this.button(audio.muted ? 'Turn sound on' : 'Turn sound off', () => { audio.toggle(); this.render(); }, { cls: 'wide', k: 'sound' }),
       this.button(music.on ? 'Turn music off' : 'Turn music on', () => { music.toggle(); this.render(); }, { cls: 'wide', k: 'music', off: audio.muted }),
       this.button('Change character', () => this.hooks.characterSelect(), { cls: 'wide' }),
@@ -1011,8 +1205,9 @@ const GEAR_STATS: [label: string, k: keyof Derived, unit: (n: number) => string]
 const JEWEL_USE: Record<JewelId, string> = {
   jewel_ember: 'A forge master uses it to upgrade gear to +6.',
   jewel_umbral: 'Needed for upgrades from +7, and for wings.',
-  jewel_rift: 'Needed for +10 and +11, and for wings.',
+  jewel_rift: 'Needed for +10 and +11, and for everything the Rift Crucible makes.',
   jewel_vital: 'A forge master uses it to add a bonus to a piece of gear, or to raise the one it has.',
+  jewel_verdant: 'The Rift Crucible turns it into fruit that raises a stat for good.',
 };
 
 export function credentials(label: string, submit: (email: string, password: string) => Promise<void>, autocomplete: string) {

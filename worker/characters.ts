@@ -1,15 +1,18 @@
 import {
   ASCEND_BONUS_POINTS, ASCEND_LEVEL, BAG_COLS, BAG_EXTRA_ROWS, CLASSES, EQUIP_SLOTS, ITEMS, MAX_CHARACTERS, MAX_LEVEL, MAX_POTIONS, VAULT_ROWS,
-  RIFTBLADE_LEVEL, ascendExtra, goldShop, sellPrice, usersOf, type ClassId, type EquipSlot, type ItemRow,
+  CASKETS, RIFTBLADE_LEVEL, ascendExtra, goldShop, sellPrice, usersOf, type ClassId, type EquipSlot, type ItemRow,
 } from '../shared/data';
-import { findRoom, isSound, pack, planMove, planTidy, type Loc } from '../shared/bag';
+import { STABLE, flies, mateOf } from '../shared/companions';
+import { afterMove, findRoom, isSound, pack, planMove, planTidy, type Loc } from '../shared/bag';
 import { gearFrom, type Gear, type Place } from '../shared/formulas';
 import { optWorth, readOpts } from '../shared/options';
 import { BAR, SKILLS, knows, learned, rankSkill, readBar, uses } from '../shared/skills';
-import type { Appearance, CharacterSummary, CharacterView, Look, UserView } from '../shared/protocol';
+import type { Appearance, CasketResult, CharacterSummary, CharacterView, Look, UserView } from '../shared/protocol';
 import { className, isGrown, proofs, trialOf } from '../shared/trials';
-import { ZONES, homeOf, isTown, isZone, type ZoneId } from '../shared/world';
+import { zoneIn } from '../shared/events';
+import { ZONES, homeOf, isTown, type ZoneId } from '../shared/world';
 import type { UserRow } from './auth';
+import { rollCasket } from './spoils';
 import type { Env } from './env';
 import { ApiError, assertSql, int, isAssertFailure, isCheckFailure, isUniqueFailure, str } from './http';
 
@@ -19,9 +22,10 @@ export interface CharacterRow {
   str: number; agi: number; vit: number; ene: number; stat_points: number;
   hp: number; mp: number; gold: number; hp_potions: number; mp_potions: number;
   forge_charms: number; bag_rows: number; wing_skin: string | null; aura_skin: string | null; pet_active: number;
-  zone: ZoneId; x: number; z: number; session_nonce: string | null; kit: number;
+  /** The room, which `zoneOf` turns into a land. */
+  zone: string; x: number; z: number; session_nonce: string | null; kit: number;
   skills: string; bar: string;
-  calling: ClassId | null; trial: number; boon: number;
+  calling: ClassId | null; trial: number; boon: number; fruit: number; infamy: number;
 }
 /** Puts the right class on a row as it comes from the table, where a Riftblade is a knight with a calling. */
 export const asHero = <T extends CharacterRow | null>(row: T): T => (row?.calling && CLASSES[row.calling] ? { ...row, class: row.calling } : row);
@@ -31,7 +35,9 @@ export const slotOf = (s: EquipSlot) => EQUIP_SLOTS.indexOf(s);
 export function appearance(row: Pick<CharacterRow, 'class' | 'trial' | 'wing_skin' | 'aura_skin' | 'pet_active'>, gear: Gear): Appearance {
   const look = (s: Place): Look | null => {
     const g = gear[s];
-    return g ? (readOpts(g.opts).ex ? [ITEMS[g.base_id].tier, g.upgrade, 1] : [ITEMS[g.base_id].tier, g.upgrade]) : null;
+    if (!g) return null;
+    const { look, tier } = ITEMS[g.base_id];
+    return readOpts(g.opts).ex ? [look ?? tier, g.upgrade, 1] : [look ?? tier, g.upgrade];
   };
   const from = (s: Place) => { const cls = gear[s] && ITEMS[gear[s]!.base_id].cls; return cls && cls !== row.class ? cls : undefined; }, wc = from('weapon'), oc = from('offhand');
   return {
@@ -42,6 +48,7 @@ export function appearance(row: Pick<CharacterRow, 'class' | 'trial' | 'wing_ski
     wingUp: gear.wings?.upgrade ?? 0,
     aura: row.aura_skin,
     pet: !!row.pet_active,
+    ...(gear.companion ? { mate: mateOf(gear.companion.base_id)!.id } : {}),
   };
 }
 
@@ -67,16 +74,17 @@ export async function loadCharacter(env: Env, user: UserRow, id: string): Promis
 export function requireTown(c: CharacterRow) {
   if (!isTown(c.zone)) throw new ApiError(409, 'Return to Haven Citadel or Elmhallow to do this.');
 }
-/** Above the clouds, wings are the only thing between a hero and the ground. */
-function keepWings(c: CharacterRow, item: Pick<ItemRow, 'base_id' | 'location'>) {
-  if (item.location === 'equip' && item.base_id.startsWith('wings_') && ZONES[zoneOf(c)].wings) throw new ApiError(409, `You would fall. Take your wings off once you have left ${ZONES[zoneOf(c)].name}.`);
+/** Above the clouds, wings or a winged mount are the only thing between a hero and the ground. The last of them stays on. */
+function keepAloft(c: CharacterRow, before: ItemRow[], after: ItemRow[]) {
+  const worn = (items: ItemRow[]) => flies(items.filter((i) => i.location === 'equip')), { name, wings } = ZONES[zoneOf(c)];
+  if (wings && worn(before) && !worn(after)) throw new ApiError(409, `You would fall. Take it off once you have left ${name}.`);
 }
 
 export async function characterView(env: Env, user: UserRow, id: string): Promise<CharacterView> {
   const c = await loadCharacter(env, user, id);
   const items = await loadItems(env.DB, id);
-  const { user_id, session_nonce, hp, mp, x, z, kit, calling, ...rest } = c;
-  return { ...rest, bag_rows: bagRows(c), items };
+  const { user_id, session_nonce, hp, mp, x, z, kit, calling, infamy, ...rest } = c;
+  return { ...rest, zone: zoneOf(c), bag_rows: bagRows(c), items };
 }
 
 export async function userView(env: Env, userId: string): Promise<UserView> {
@@ -117,7 +125,7 @@ export async function characterList(env: Env, userId: string): Promise<Character
   ]);
   const gear = equips.results as (ItemRow & { character_id: string })[];
   return (chars.results as unknown as CharacterRow[]).map(asHero).map((c) => ({
-    id: c.id, name: c.name, class: c.class, level: c.level, resets: c.resets, zone: c.zone,
+    id: c.id, name: c.name, class: c.class, level: c.level, resets: c.resets, zone: zoneOf(c),
     look: appearance(c, gearFrom(gear.filter((g) => g.character_id === c.id))),
   }));
 }
@@ -207,7 +215,7 @@ export async function moveItem(env: Env, c: CharacterRow, body: Record<string, u
 
   const m = planMove(items, item, to, slot, { bag: bagRows(c), vault: VAULT_ROWS }, c);
   if (typeof m === 'string') throw new ApiError(409, m);
-  if (m.other?.to !== 'equip') keepWings(c, item);
+  keepAloft(c, items, afterMove(items, item, to, m));
   const at = (i: ItemRow) => assertSql(db, 'EXISTS (SELECT 1 FROM inventory_items WHERE id = ? AND location = ? AND slot = ? AND quantity = ?)', i.id, i.location, i.slot, i.quantity);
   const place = (id: string, loc: string, s: number) => db.prepare('UPDATE inventory_items SET location = ?, slot = ? WHERE id = ?').bind(loc, s, id);
   const batch = [at(item)], other = items.find((i) => i.id === (m.merge ?? m.other?.id));
@@ -224,7 +232,8 @@ export async function moveItem(env: Env, c: CharacterRow, body: Record<string, u
     batch.push(place(item.id, to, m.slot));
   }
   await runInventory(db, batch);
-  if (to === 'equip' || item.location === 'equip') await syncAfter(env, c);
+  // The room has to know when a piece leaves the bag, because it may lie on the hero's stall.
+  if (to !== item.location || m.merge || to === 'equip') await syncAfter(env, c);
 }
 
 /** Stacks jewels and packs the bag or vault from the top. */
@@ -272,10 +281,9 @@ export async function sellItem(env: Env, c: CharacterRow, body: Record<string, u
 
 /** Throws a piece on the ground beside the hero, where others can take it after a while. */
 export async function dropItem(env: Env, c: CharacterRow, body: Record<string, unknown>) {
-  const item = await env.DB.prepare(`SELECT id, base_id, location, upgrade, quantity, opts FROM inventory_items WHERE id = ? AND character_id = ? AND location IN ('bag', 'equip') AND quantity > 0`)
-    .bind(str(body.itemId, 'itemId'), c.id).first<ItemRow>();
+  const id = str(body.itemId, 'itemId'), items = await loadItems(env.DB, c.id), item = items.find((i) => i.id === id && i.location !== 'vault');
   if (!item) throw new ApiError(404, 'That item is no longer there.');
-  keepWings(c, item);
+  keepAloft(c, items, items.filter((i) => i !== item));
   const r = c.session_nonce ? await env.ZONE_ROOM.get(env.ZONE_ROOM.idFromName(c.zone)).discard(c.id, item) : 'away';
   if (r === 'away') throw new ApiError(409, 'You cannot drop anything right now.');
   if (r === 'changed') throw new ApiError(409, 'Your inventory just changed. Try again.');
@@ -294,7 +302,7 @@ export async function bagInsert(db: D1Database, characterId: string, rows: numbe
 
 export async function buyWithGold(env: Env, c: CharacterRow, body: Record<string, unknown>) {
   requireTown(c);
-  const offer = goldShop(c.class).find((o) => o.sku === body.sku);
+  const offer = [...goldShop(c.class), ...STABLE].find((o) => o.sku === body.sku);
   if (!offer) throw new ApiError(400, 'The shop does not sell that.');
   await syncBefore(env, c);
   const db = env.DB;
@@ -413,6 +421,37 @@ export async function learn(env: Env, c: CharacterRow, body: Record<string, unkn
   await syncAfter(env, c);
 }
 
+/** The largest thing a casket can hold. Room for it is asked for before anything is rolled, so nobody can turn down what they are given. */
+const LARGEST = 'weapon_knight_9';
+/** Breaks the seal. What was inside takes the casket's place in the bag. */
+export async function openCasket(env: Env, c: CharacterRow, body: Record<string, unknown>): Promise<CasketResult> {
+  const db = env.DB, id = str(body.itemId, 'itemId');
+  let found: CasketResult | null = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const items = await loadItems(db, c.id), item = items.find((i) => i.id === id && i.location === 'bag'), b = item && ITEMS[item.base_id];
+    if (b?.kind !== 'casket') throw new ApiError(404, 'That item is not in your bag.');
+    const rest = items.filter((i) => i.location === 'bag' && i.id !== id), rows = bagRows(c);
+    if (findRoom(rest, LARGEST, rows) < 0) throw new ApiError(409, 'Something large may be inside. Clear a space two squares wide and four high first.');
+    found ??= rollCasket(CASKETS[b.tier - 1][1], c.class);
+    const { b: base, q, up, op } = found, stack = base && ITEMS[base].kind === 'jewel' && rest.find((i) => i.base_id === base);
+    try {
+      await db.batch([
+        settled(db, c.id, 'bag', items),
+        db.prepare('DELETE FROM inventory_items WHERE id = ?').bind(id),
+        !base ? db.prepare('UPDATE characters SET gold = gold + ? WHERE id = ?').bind(q, c.id)
+          : stack ? db.prepare('UPDATE inventory_items SET quantity = quantity + ? WHERE id = ?').bind(q, stack.id)
+            : db.prepare(`INSERT INTO inventory_items (id, character_id, base_id, location, slot, upgrade, quantity, opts, created_at) VALUES (?, ?, ?, 'bag', ?, ?, ?, ?, ?)`)
+              .bind(crypto.randomUUID(), c.id, base, findRoom(rest, base, rows), up, q, op, Date.now()),
+      ]);
+      await syncAfter(env, c);
+      return found;
+    } catch (e) {
+      if (!isUniqueFailure(e) && !isAssertFailure(e)) throw e; // Something else reached the bag first. Look again.
+    }
+  }
+  throw new ApiError(409, 'Your inventory just changed. Try again.');
+}
+
 /** Puts skills on the bar. A skill lent by a weapon may stay there while another weapon is in hand. */
 export async function setBar(env: Env, c: CharacterRow, body: Record<string, unknown>) {
   const want = body.bar;
@@ -439,4 +478,5 @@ export async function setCosmetics(env: Env, c: CharacterRow, owned: string[], b
   await syncAfter(env, c);
 }
 
-export const zoneOf = (c: CharacterRow): ZoneId => (isZone(c.zone) ? c.zone : 'haven');
+/** The zone a character is in. The column holds the name of the room, which for some events is a zone and a bracket. */
+export const zoneOf = (c: CharacterRow): ZoneId => zoneIn(c.zone) ?? 'haven';

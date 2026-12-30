@@ -1,20 +1,33 @@
+import { mateItem, mateOf, type Mate, type MateId } from '../shared/companions';
+import { GREAT_WINGS } from '../shared/crucible';
 import {
   ARMS, CLASSES, ITEMS, TIER_LEVEL, type ClassId, type ItemRow, type MobDef, type Stats,
 } from '../shared/data';
 import { derive, gearFrom, mobStats, type Derived, type Gear, type MobStats } from '../shared/formulas';
 import { readOpts } from '../shared/options';
 import { F, type Appearance, type DropView, type HeroSpawn, type Me, type MobSpawn, type Personal, type Update } from '../shared/protocol';
+import { standingOf } from '../shared/rivalry';
 import { CLASS_SKILLS, COMBO, isAttack, knows, readBar, uses, type BuffId } from '../shared/skills';
 import { isGrown } from '../shared/trials';
 import type { Vec } from '../shared/world';
 import { appearance, bagRows, type CharacterRow } from './characters';
+import type { Guild } from './guild';
+import { onShow, type Stall } from './market';
 import type { Party } from './party';
+import type { Duel } from './rivalry';
 import type { Deal } from './social';
 
 export interface Pending { gold: number; hpPot: number; mpPot: number; pts: number }
 const noPending = (): Pending => ({ gold: 0, hpPot: 0, mpPot: 0, pts: 0 });
 
+/** What everyone in the muster looks like to everyone else. Only the weapon in hand gives anything away. */
+const MASKED = 'Grey fighter';
+const TABARD: Appearance = { helmet: null, armor: null, weapon: [2, 0], gloves: null, pants: null, boots: null, offhand: null, wings: null, wingUp: 0, aura: null, pet: false, veil: 1 };
+
 const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Whoever a hero can strike: a monster, or in the muster another hero. */
+export type Foe = Mob | Hero;
 
 export abstract class Body {
   x = 0;
@@ -24,10 +37,23 @@ export abstract class Body {
   dead = false;
   moving = false;
   radius = 0.45;
+  stunUntil = 0;
+  slowUntil = 0;
+  /** Until then its armour is broken. */
+  brokenUntil = 0;
+  poison: { by: number; per: number; left: number; next: number } | null = null;
+  /** Out of reach on its wings. */
+  aloft = false;
   private last: Update | null = null;
   constructor(public id: number) {}
   abstract maxHp(): number;
   abstract flags(now: number): number;
+  /** Too heavy to be dragged about, and hard to stun. */
+  get steady() { return false; }
+  stun(ms: number, now: number) { this.stunUntil = Math.max(this.stunUntil, now + (this.steady ? ms / 4 : ms)); }
+  protected ailments(now: number) {
+    return (now < this.stunUntil ? F.STUN : 0) | (now < this.slowUntil ? F.SLOW : 0) | (this.poison ? F.POISON : 0) | (now < this.brokenUntil ? F.BROKEN : 0);
+  }
 
   /** The wire update, or null when nothing visible changed since the last broadcast. */
   diff(now: number): Update | null {
@@ -82,9 +108,22 @@ export class Hero extends Body {
   /** Different attacks that landed in a row, for a knight's combo. */
   chain: string[] = [];
   chainAt = 0;
+  /** Carries the Dawnbrand. */
+  bearer = false;
+  /** Under the grey tabard, where nobody can tell who it is. */
+  masked = false;
+  private clearUntil = 0;
   /** Paying for a ride, so nothing else may take the hero away. */
   leaving = false;
   beast: Beast | null = null;
+  /** The companion that is with the hero now, how much it can still bear from 0 to 1, and when it is back once it has had enough. */
+  mate: Mate | null = null;
+  mateHeart = 1;
+  mateBack = 0;
+  /** In a place without ground, where a Duskmare will not go. */
+  sky = false;
+  /** When the companion may next ask for its toll. */
+  tollAt = 0;
   nextAttack = 0;
   potReady = 0;
   lastHurt = 0;
@@ -97,6 +136,8 @@ export class Hero extends Body {
   /** Until then, anything at least as large as `noRoomFor` squares is left on the ground. */
   bagFullUntil = 0;
   noRoomFor = 0;
+  /** Jewels stack, so each kind finds out for itself whether there is room. These did not find any. */
+  noStackOf = new Set<string>();
   petAt = 0;
 
   // Bot patrol state.
@@ -113,6 +154,30 @@ export class Hero extends Body {
 
   party: Party | null = null;
   deal: Deal | null = null;
+  /** The guild this hero belongs to by the book, and what the guild hall last said about it. */
+  guildId: string | null = null;
+  guild: Guild | null = null;
+
+  /** Seconds of infamy that are still to run out. See rivalry.ts. */
+  infamy = 0;
+  /** Has struck an innocent hero, so anyone may strike back until then. */
+  wrathUntil = 0;
+  /** Has only just arrived or got up, and is left alone until then. */
+  graceUntil = 0;
+  /** When the stairs of a tower work again for this hero. */
+  stairAt = 0;
+  /** The last fight in the pit still counts until then, inside it or not. */
+  pitUntil = 0;
+  /** Fights won in the pit without a loss. */
+  streak = 0;
+  /** Heroes who have traded blows with this one lately, and until when that makes them enemies. */
+  quarrels = new Map<number, number>();
+  duel: Duel | null = null;
+  /** The stall this hero keeps, and the keeper of the one they are looking at. See market.ts. */
+  stall: Stall | null = null;
+  looking: Hero | null = null;
+  /** The enemies this hero's own screen knows of. */
+  private foes = '';
   /** Settles once the party hall has said whether this hero belongs to a party. */
   entered: Promise<void> = Promise.resolve();
   /** Chat lines this hero may still send in a row. */
@@ -130,6 +195,7 @@ export class Hero extends Body {
       this.exp = row.exp;
       this.resets = row.resets;
     }
+    if (fresh) this.infamy = row.infamy;
     if (!fresh && row.trial > this.trial) this.rose = row.trial;
     this.trial = row.trial;
     this.stats = { str: row.str, agi: row.agi, vit: row.vit, ene: row.ene };
@@ -144,7 +210,7 @@ export class Hero extends Body {
     this.bar = readBar(row.bar, row.class);
     this.gear = gearFrom(equips);
     this.look = appearance(row, this.gear);
-    this.recalc();
+    this.gather();
     if (fresh) {
       this.hp = row.hp <= 0 ? this.d.maxHp : row.hp;
       this.mp = row.mp;
@@ -153,8 +219,21 @@ export class Hero extends Body {
     this.mp = Math.min(this.mp, this.d.maxMp);
   }
 
+  /** Sees who goes with the hero now, and what that makes of them. */
+  gather() {
+    const m = mateOf(this.gear.companion?.base_id);
+    this.mate = m && !this.masked && !this.mateBack && !(this.sky && m.pace && !m.flies) ? m : null;
+    const { mate: _, ...look } = this.look;
+    this.look = this.mate ? { ...look, mate: this.mate.id } : look;
+    this.recalc();
+  }
+  /** What the companion is good for, as the hero's own screen shows it. See `Me`. */
+  private pal(now: number) {
+    if (this.mate) return Math.max(1, Math.round(this.mateHeart * 100));
+    return this.mateBack && !this.masked && this.gear.companion ? -Math.max(1, Math.ceil((this.mateBack - now) / 1000)) : 0;
+  }
   recalc() {
-    const d = (this.d = derive(this.cls, this.level, this.stats, this.gear)), k = (id: BuffId) => this.buffs.get(id)?.k ?? 0;
+    const d = (this.d = derive(this.cls, this.level, this.stats, this.mate ? this.gear : { ...this.gear, companion: null })), k = (id: BuffId) => this.buffs.get(id)?.k ?? 0;
     d.maxHp = Math.round(d.maxHp * (1 + k('vigor') / 100));
     d.def = Math.round(d.def * (1 + k('ward') / 100));
     d.dmgPct += k('might');
@@ -187,19 +266,35 @@ export class Hero extends Body {
     this.pend.pts += p.pts;
   }
   signature() {
-    return `${this.level}|${this.exp}|${Math.round(this.hp)}|${Math.round(this.mp)}|${Math.round(this.x)}|${Math.round(this.z)}|${Object.values(this.pend).join()}`;
+    return `${this.level}|${this.exp}|${Math.round(this.hp)}|${Math.round(this.mp)}|${Math.round(this.x)}|${Math.round(this.z)}|${Object.values(this.pend).join()}|${Math.ceil(this.infamy)}`;
   }
 
   flags(now: number) {
     return (this.moving ? F.MOVING : 0) | (this.dead ? F.DEAD : 0) | (this.has('rage', now) ? F.RAGE : 0) | (this.has('shield', now) ? F.SHIELD : 0) |
-      (this.has('heal', now) ? F.HEAL : 0) | (this.has('vigor', now) ? F.VIGOR : 0) | (this.has('ward', now) ? F.WARD : 0) | (this.has('might', now) ? F.MIGHT : 0);
+      (this.has('heal', now) ? F.HEAL : 0) | (this.has('vigor', now) ? F.VIGOR : 0) | (this.has('ward', now) ? F.WARD : 0) | (this.has('might', now) ? F.MIGHT : 0) |
+      this.ailments(now) | (this.bearer ? F.BEARER : 0) | (now < this.wrathUntil ? F.WRATH : 0);
+  }
+  /** Heroes shake a stun off sooner, and are safe from the next one for a while. */
+  override stun(ms: number, now: number) {
+    if (now < this.clearUntil) return;
+    this.stunUntil = now + Math.min(ms, 700);
+    this.clearUntil = this.stunUntil + 3000;
   }
 
   spawnView(): HeroSpawn {
+    const at = { x: r2(this.x), z: r2(this.z), h: Math.round((this.hp / this.d.maxHp) * 100), f: this.flags(Date.now()) };
+    if (this.masked) return { k: 'p', id: this.id, n: MASKED, c: this.cls, l: 0, r: 0, a: { ...TABARD, ...(this.look.wc ? { wc: this.look.wc } : {}) }, ...at };
+    const s = standingOf(this.infamy);
     return {
-      k: 'p', id: this.id, n: this.name, c: this.cls, l: this.level, r: this.resets, a: this.look,
-      x: r2(this.x), z: r2(this.z), h: Math.round((this.hp / this.d.maxHp) * 100), f: this.flags(Date.now()), ...(this.bot ? { bot: 1 as const } : {}),
+      k: 'p', id: this.id, n: this.name, c: this.cls, l: this.level, r: this.resets, a: this.stall ? this.afoot() : this.look, ...at, ...(this.bot ? { bot: 1 as const } : {}),
+      ...(s ? { s } : {}), ...(this.guild ? { gd: [this.guild.name, this.guild.crest] as [string, string] } : {}),
+      ...(this.stall ? { st: { n: this.stall.name, g: onShow(this.stall) } } : {}),
     };
+  }
+  /** Nobody serves customers from the saddle. */
+  private afoot(): Appearance {
+    const { mate, ...look } = this.look;
+    return mate && !this.mate?.pace ? this.look : look;
   }
 
   me(now: number): Me {
@@ -208,12 +303,13 @@ export class Hero extends Body {
       lv: this.level, exp: Math.floor(this.exp), gold: this.gold, pts: this.pts, hpp: this.hpPot, mpp: this.mpPot,
       cd: Object.fromEntries(Object.entries(this.cd).filter(([, t]) => t > now).map(([id, t]) => [id, t - now])),
       bf: [...this.buffs].filter(([, b]) => b.until > now).map(([id, b]) => [id, b.until - now]),
-      ch: this.chain.length && now - this.chainAt < COMBO.window ? this.chain.length : 0, auto: this.auto ? 1 : 0,
+      ch: this.chain.length && now - this.chainAt < COMBO.window ? this.chain.length : 0, auto: this.auto ? 1 : 0, pal: this.pal(now), inf: Math.ceil(this.infamy / 60),
     };
   }
   /** Marks the current state as known to the client, after a full `me` went out in a welcome. */
   markSent(me: Me) {
     this.sent = { ...me, cd: undefined, bf: undefined };
+    this.foes = '';
     this.cdDirty = this.buffsDirty = false;
   }
 
@@ -246,6 +342,13 @@ export class Hero extends Body {
     this.out = {};
     return Object.keys(out).length ? out : null;
   }
+  /** Tells the hero's own screen whom they are at odds with, when that has changed. */
+  heed(foes: Hero[]) {
+    const ids = foes.map((f) => f.id).sort((a, b) => a - b), now = ids.join();
+    if (now === this.foes) return;
+    this.foes = now;
+    this.out.odds = ids;
+  }
   say(text: string) {
     const list = (this.out.msg ??= []);
     if (!list.includes(text)) list.push(text);
@@ -260,12 +363,13 @@ export class Mob extends Body {
   nextAttack = 0;
   thinkAt = 0;
   wanderAt = 0;
-  stunUntil = 0;
-  slowUntil = 0;
-  /** Until then its armour is broken. */
-  brokenUntil = 0;
-  poison: { by: number; per: number; left: number; next: number } | null = null;
   returning = false;
+  /** Share of its speed at which it strolls. */
+  pace = 0.45;
+  /** The lord that called it, and how often this one has called. */
+  helper = 0;
+  called = 0;
+  nextStrike = 0;
   damage = new Map<number, number>();
   constructor(id: number, public def: MobDef, public level: number, x: number, z: number, public camp: number) {
     super(id);
@@ -274,13 +378,11 @@ export class Mob extends Body {
     this.x = x;
     this.z = z;
     this.home = { x, z };
-    this.radius = 0.4 * def.scale + (def.boss ? 0.4 : 0);
+    this.radius = def.girth ?? 0.4 * def.scale + (def.boss ? 0.4 : 0);
   }
   maxHp() { return this.st.hp; }
-  flags(now: number) {
-    return (this.moving ? F.MOVING : 0) | (now < this.stunUntil ? F.STUN : 0) | (now < this.slowUntil ? F.SLOW : 0) |
-      (this.poison ? F.POISON : 0) | (now < this.brokenUntil ? F.BROKEN : 0);
-  }
+  override get steady() { return !!(this.def.boss || this.def.still); }
+  flags(now: number) { return (this.moving ? F.MOVING : 0) | this.ailments(now) | (this.aloft ? F.ALOFT : 0); }
   spawnView(): MobSpawn {
     return { k: 'm', id: this.id, m: this.def.id, l: this.level, x: r2(this.x), z: r2(this.z), h: Math.max(1, Math.round((this.hp / this.st.hp) * 100)), f: this.flags(Date.now()) };
   }
@@ -337,17 +439,24 @@ export function makeBot(id: number, taken: Set<string>, level: number): Hero {
   const up = () => Math.min(11, Math.floor(Math.random() * (3 + Math.min(level, 100) / 6)));
   const wear = (base_id: string) => ({ base_id, upgrade: up(), opts: Math.random() < 0.05 ? 'x4' : '' });
   h.gear = {
-    weapon: wear(`weapon_${arms}_${tier}`), armor: wear(`armor_${tier}`), pants: wear(`pants_${tier}`), boots: wear(`boots_${tier}`),
+    weapon: wear(level >= 65 && level < 110 && Math.random() < 0.4 ? `weapon_${arms}_rift` : `weapon_${arms}_${tier}`), armor: wear(`armor_${tier}`), pants: wear(`pants_${tier}`), boots: wear(`boots_${tier}`),
     gloves: level > 4 ? wear(`gloves_${tier}`) : null, helmet: level > 6 && !c.bare ? wear(`helmet_${tier}`) : null,
     offhand: level > 10 && Math.random() < 0.7 ? wear(`offhand_${arms}_${tier}`) : null,
-    wings: level > 32 ? { base_id: level > 60 ? 'wings_seraph' : 'wings_dusk', upgrade: 0, opts: '' } : null,
+    wings: level > 32 ? { base_id: level >= 200 ? GREAT_WINGS[h.cls] : level > 60 ? 'wings_seraph' : 'wings_dusk', upgrade: 0, opts: '' } : null,
+    companion: calls(level),
   };
   h.bar = botBar(h.cls, level);
   h.look = appearance({ class: h.cls, trial: 0, wing_skin: null, aura_skin: null, pet_active: 0 }, h.gear);
-  h.recalc();
+  h.gather();
   h.hp = h.d.maxHp;
   h.mp = h.d.maxMp;
   return h;
+}
+
+/** Half of them have somebody with them. */
+function calls(level: number) {
+  const r = Math.random(), id: MateId | null = r < 0.22 ? (level >= 110 ? 'cloudrake' : 'duskmare') : r < 0.36 ? 'warden' : r < 0.5 ? 'spite' : null;
+  return id && level >= ITEMS[mateItem(id)].level ? { base_id: mateItem(id), upgrade: 0, opts: '' } : null;
 }
 
 /** What an adventurer of this level has on the bar: two attacks and two ways to help. No called beasts, which would take kills from players. */

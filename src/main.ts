@@ -27,16 +27,20 @@ const link = h('div', { id: 'link', role: 'status', hidden: true }, 'Connection 
 const social: Social = new Social(game, {
   toast: (t, tone) => hud.toast(t, tone),
   openParty: () => windows.open('party'),
+  openGuild: () => windows.open('guild'),
   covered: () => isTouch && windows.showing,
 });
 const hud: Hud = new Hud(game, social, (w) => windows.open(w), (place) => windows.openSkills(place));
 const windows = new Windows({
   toast: (t, tone) => hud.toast(t, tone),
   send: (m) => game.net.send(m),
+  me: () => game.meId,
+  playing: () => game.playing >= 0,
   players: () => [...game.actors.values()].filter((a) => a.hero && !a.hero.bot && a !== game.self),
   mute: (n) => social.mute(n),
   speak: () => social.speak(),
   characterSelect: () => void toCharacters(),
+  blaze: (how) => game.blaze(how),
   dock: (px) => { document.documentElement.style.setProperty('--dock', `${px}px`); game.dock = px; },
   signOut: async () => {
     await api.logout().catch(() => null);
@@ -58,13 +62,15 @@ let refetch = 0;
 game.hooks = {
   toast: (t, tone) => hud.toast(t, tone),
   banner: (t, s) => hud.showBanner(t, s),
-  openNpc: (id) => { if (windows.current !== id) windows.open(id as WinId); },
+  openNpc: (id) => { const w = (id === 'herald' ? 'events' : id) as WinId; if (windows.current !== w) windows.open(w); },
   prompt: (i) => hud.setPrompt(i),
   strayed: () => windows.leaveTown(),
-  died: (until) => { hud.died(until); if (until) windows.close(); },
+  openStall: () => { if (windows.current !== 'stall') windows.open('stall'); },
+  died: (until, duel) => { hud.died(until, duel); if (until) windows.close(); },
   inventoryChanged: () => { clearTimeout(refetch); refetch = window.setTimeout(() => void windows.refresh(), 120); },
   heard: (n, t, to) => social.heard(n, t, to),
   note: (t) => hud.toast(t),
+  news: (t) => social.note(t),
   asked: (a) => social.ask(a),
   met: (a, x, y) => social.meet(a, x, y),
   openSkills: (place) => windows.openSkills(place),
@@ -84,7 +90,9 @@ bindInput(canvas, game, stick, {
   shop: () => playing && windows.open('astral'),
   map: () => playing && hud.map.toggle(),
   party: () => playing && windows.open('party'),
+  guild: () => playing && windows.open('guild'),
   travel: () => playing && windows.open('travel'),
+  stall: () => playing && windows.open('stall'),
   chat: () => playing && social.speak(),
   escape: () => {
     if (!playing) return;

@@ -1,29 +1,42 @@
 import { ITEMS, isJewel, type ItemRow } from '../shared/data';
 import { findRoom } from '../shared/bag';
-import type { AskKind, ClientMsg, DealPiece, DealSide, DealView, GameEvent, PartyView } from '../shared/protocol';
+import type { AskKind, ClientMsg, DealPiece, DealSide, DealView, GameEvent, GuildView, PartyView } from '../shared/protocol';
+import { WAR, guildCap, isCrest } from '../shared/rivalry';
+import { zoneIn } from '../shared/events';
 import { ASK_MS, CHAT_MAX, PARTY_MAX, SHARE_RANGE, TRADE_LEASH, TRADE_RANGE, TRADE_ROWS } from '../shared/social';
-import type { Vec, ZoneId } from '../shared/world';
+import type { Vec } from '../shared/world';
 import type { Hero } from './entities';
 import type { Env } from './env';
+import type { Guild } from './guild';
 import type { Party, Who } from './party';
+import type { Rivalry } from './rivalry';
 import { exchange } from './trade';
 
 /** What the zone room lends to this part of it. */
 export interface Room {
   readonly env: Env;
   readonly heroes: Map<number, Hero>;
-  zoneId(): ZoneId;
+  /** What this room is called, which is more than its zone where a zone has several. */
+  name(): string;
   tell(e: GameEvent): void;
   wait(work: Promise<unknown>): void;
   flush(h: Hero): Promise<void>;
   refresh(h: Hero): Promise<void>;
+  readonly rivalry: Rivalry;
+  /** Shows a hero anew, because of a new crest over their head. */
+  show(h: Hero): void;
+  /** Runs something a little later, if anyone is still here then. */
+  later(ms: number, run: () => void): void;
   /** Makes sure a tick follows, so that what was put in someone's `out` is sent. */
   rouse(): void;
 }
 
 interface Half { h: Hero; items: DealPiece[]; gold: number; ok: boolean }
 export interface Deal { rev: number; halves: [Half, Half]; busy: boolean }
-interface Ask { k: AskKind; from: Hero; to: Hero; until: number }
+interface Ask { k: Exclude<AskKind, 'war' | 'ball'>; from: Hero; to: Hero; until: number }
+
+/** What an adventurer says to a challenge they like. */
+const DARES = ['Gladly. Mind the edge.', 'I was hoping somebody would ask.', 'Best of five? Fine by me.', 'Try to make it last.'];
 
 /** After a refusal, the same hero cannot ask again for this long. */
 const REFUSED_MS = 15_000;
@@ -31,12 +44,18 @@ const MAX_ASKS = 4;
 
 const dist = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.z - b.z);
 const who = (h: Hero): Who => ({ charId: h.charId, name: h.name, cls: h.cls, level: h.level, ...(h.look.g ? { grown: 1 as const } : {}) });
-const partyView = (p: Party): PartyView => ({ lead: p.members[0].name, m: p.members.map((m) => ({ n: m.name, c: m.cls, l: m.level, z: m.zone, ...(m.grown ? { g: 1 as const } : {}) })) });
+const partyView = (p: Party): PartyView => ({ lead: p.members[0].name, m: p.members.map((m) => ({ n: m.name, c: m.cls, l: m.level, z: zoneIn(m.zone ?? ''), ...(m.grown ? { g: 1 as const } : {}) })) });
+
+const guildView = (g: Guild): GuildView => ({
+  name: g.name, crest: g.crest, cap: guildCap(g.members[0].level), won: g.won, lost: g.lost, ball: { won: g.ball.won, lost: g.ball.lost },
+  m: g.members.map((m) => ({ n: m.name, c: m.cls, l: m.level, r: m.rank, z: zoneIn(m.room ?? ''), ...(m.grown ? { g: 1 as const } : {}) })),
+  war: g.war && { n: g.war.foe.name, crest: g.war.foe.crest, mine: g.war.mine, theirs: g.war.theirs, until: g.war.until },
+});
 
 /** Plain words only: no control or direction marks, no towers of accents, and no more than fits. */
 export function tidyWords(v: unknown) {
   if (typeof v !== 'string') return '';
-  const s = v.replace(/\s+/g, ' ').replace(/\p{C}/gu, '').replace(/(\p{M}{3})\p{M}+/gu, '$1').trim();
+  const s = v.replace(/\s+/g, ' ').replace(/\p{C}/gu, '').replace(/ {2,}/g, ' ').replace(/(\p{M}{3})\p{M}+/gu, '$1').trim();
   return s.length > CHAT_MAX ? [...s].slice(0, CHAT_MAX).join('') : s;
 }
 
@@ -51,9 +70,14 @@ export class Social {
 
   private players() { return [...this.room.heroes.values()].filter((h) => !h.bot); }
   private get hall() { return this.room.env.PARTY_HALL.get(this.room.env.PARTY_HALL.idFromName('all')); }
-  /** Runs a request to the party hall. If it cannot be reached, the hero hears about it and nothing else breaks. */
-  private ask<T>(h: Hero, work: Promise<T>, then: (r: T) => void) {
-    this.room.wait(work.then(then).catch((e) => { console.error('Party hall failed', e); h.say('Parties cannot be reached right now. Try again.'); }));
+  private get guilds() { return this.room.env.GUILD_HALL.get(this.room.env.GUILD_HALL.idFromName('all')); }
+  /** Runs a request to one of the two halls. If it cannot be reached, the hero hears about it and nothing else breaks. */
+  private ask<T>(h: Hero, work: Promise<T>, then: (r: T) => void, what = 'Parties') {
+    this.room.wait(work.then(then).catch((e) => { console.error(`${what} failed`, e); h.say(`${what} cannot be reached right now. Try again.`); }).finally(() => this.room.rouse()));
+  }
+  /** Runs a request to the guild hall that answers with what stands in the way, if anything does. */
+  private bid(h: Hero, work: Promise<string | null>, done = '') {
+    this.ask(h, work, (no) => { if (no) h.say(no); else if (done) (h.out.note ??= []).push(done); }, 'Guilds');
   }
 
   /** Returns false when the message is not for this part of the room. */
@@ -61,15 +85,20 @@ export class Social {
     const now = Date.now();
     switch (m.t) {
       case 'say': this.say(h, m.to, tidyWords(m.text), now); return true;
-      case 'ask': if (m.k === 'party' || m.k === 'trade') this.request(h, m.k, m.id, now); return true;
-      case 'answer': this.answer(h, m.k, m.id, m.yes === true, now); return true;
+      case 'ask': if (m.k === 'party' || m.k === 'trade' || m.k === 'duel' || m.k === 'guild') this.request(h, m.k, m.id, now); return true;
+      case 'answer':
+        if (m.k === 'war') { if (h.guild) this.bid(h, this.guilds.answer(h.guild.id, h.charId, m.yes === true)); }
+        else if (m.k !== 'ball') this.answer(h, m.k, m.id, m.yes === true, now);
+        return true;
+      case 'yield': this.room.rivalry.yield(h, now); return true;
+      case 'guild': this.guildWork(h, m); return true;
       case 'party': {
         const p = h.party;
         if (!p) return true;
         const out = m.do === 'leave' ? h.charId : m.do === 'remove' ? p.members.find((k) => k.name === m.n)?.charId : undefined;
         if (!out) return true;
         if (out !== h.charId && p.members[0].charId !== h.charId) h.say('Only the leader can remove someone.');
-        else this.ask(h, this.hall.leave(out, h.charId, this.room.zoneId()), (r) => { if (r) this.partyChanged(r); });
+        else this.ask(h, this.hall.leave(out, h.charId, this.room.name()), (r) => { if (r) this.partyChanged(r); });
         return true;
       }
       case 'deal': if (h.deal) this.bargain(h, h.deal, m); return true;
@@ -79,29 +108,41 @@ export class Social {
 
   // ================================================================ chat
 
-  private say(h: Hero, to: 'all' | 'party', text: string, now: number) {
+  private say(h: Hero, to: 'all' | 'party' | 'guild', text: string, now: number) {
     if (!text) return;
     h.breath = Math.min(5, h.breath + (now - h.spokeAt) / 1500);
     h.spokeAt = now;
     if (h.breath < 1) return h.say('You are talking too fast. Wait a moment.');
     h.breath--;
+    if (to === 'guild') {
+      const g = h.guild;
+      if (!g) return h.say('You are not in a guild.');
+      this.guildSay(g.id, h.name, text);
+      if (g.members.some((k) => k.room && k.room !== this.room.name())) this.ask(h, this.guilds.say(g.id, h.charId, text, this.room.name()), () => {}, 'Guilds');
+      return;
+    }
     if (to !== 'party') return this.room.tell(['say', h.id, text]);
     const p = h.party;
     if (!p) return h.say('You are not in a party.');
     this.partySay(p.id, h.name, text);
-    if (p.members.some((k) => k.zone && k.zone !== this.room.zoneId())) this.ask(h, this.hall.say(h.charId, text, this.room.zoneId()), () => {});
+    if (p.members.some((k) => k.zone && k.zone !== this.room.name())) this.ask(h, this.hall.say(h.charId, text, this.room.name()), () => {});
   }
   partySay(id: string, name: string, text: string) {
     for (const h of this.players()) if (h.party?.id === id) (h.out.say ??= []).push([name, text]);
     this.room.rouse();
   }
 
+  guildSay(id: string, name: string, text: string) {
+    for (const h of this.players()) if (h.guild?.id === id) (h.out.gsay ??= []).push([name, text]);
+    this.room.rouse();
+  }
+
   // ================================================================ asking
 
-  private request(h: Hero, k: AskKind, id: number, now: number) {
+  private request(h: Hero, k: Ask['k'], id: number, now: number) {
     const to = this.room.heroes.get(id);
     if (!to || to === h) return;
-    if (to.bot) return h.say(`${to.name} is an adventurer who travels alone.`);
+    if (to.bot) return k === 'duel' ? this.dare(h, to, now) : h.say(`${to.name} is an adventurer who travels alone.`);
     this.asks = this.asks.filter((a) => a.until > now);
     // Two heroes who ask each other for the same thing have agreed.
     if (this.asks.some((a) => a.k === k && a.from === to && a.to === h)) return this.answer(h, k, id, true, now);
@@ -111,12 +152,32 @@ export class Social {
     if ((this.refused.get(`${k}${h.charId}${to.charId}`) ?? 0) > now) return h.say(`${to.name} has just declined. Wait a little before asking again.`);
     if (this.asks.filter((a) => a.from === h).length >= MAX_ASKS) return h.say('Wait for an answer before you ask anyone else.');
     this.asks.push({ k, from: h, to, until: now + ASK_MS });
-    (to.out.ask ??= []).push({ k, id: h.id, n: h.name });
-    (h.out.note ??= []).push(k === 'party' ? `You invited ${to.name} to your party.` : `You asked ${to.name} to trade.`);
+    (to.out.ask ??= []).push({ k, id: h.id, n: h.name, ...(k === 'guild' ? { of: h.guild!.name } : {}) });
+    (h.out.note ??= []).push({ party: `You invited ${to.name} to your party.`, trade: `You asked ${to.name} to trade.`, duel: `You challenged ${to.name} to a duel.`, guild: `You invited ${to.name} to ${h.guild?.name}.` }[k]);
+  }
+  /** An adventurer makes up their mind about a duel, which takes them a moment. */
+  private dare(h: Hero, bot: Hero, now: number) {
+    const no = this.room.rivalry.trouble(h, bot, now), mood = no ? null : this.room.rivalry.mood(bot, h);
+    if (no) return h.say(no);
+    bot.goal = null;
+    bot.waitUntil = now + 2500;
+    this.room.later(900, () => {
+      if (!this.room.heroes.has(bot.id) || !this.room.heroes.has(h.id)) return;
+      this.room.tell(['say', bot.id, mood ?? DARES[Math.floor(Math.random() * DARES.length)]]);
+      if (!mood && !this.room.rivalry.trouble(h, bot, Date.now())) this.room.rivalry.start(h, bot, Date.now());
+    });
   }
 
   /** Why these two cannot join forces or trade at the moment, in words for the one who asked. */
-  private trouble(h: Hero, to: Hero, k: AskKind): string | null {
+  private trouble(h: Hero, to: Hero, k: Ask['k']): string | null {
+    if (k === 'duel') return this.room.rivalry.trouble(h, to, Date.now());
+    if (k === 'guild') {
+      const g = h.guild;
+      if (!g) return 'You are not in a guild.';
+      if (!g.members.find((m) => m.charId === h.charId)?.rank) return 'Only the master and officers can invite.';
+      if (g.members.length >= guildCap(g.members[0].level)) return `${g.name} is full.`;
+      return to.guild ? `${to.name} is already in ${to.guild.id === g.id ? 'your' : 'a'} guild.` : null;
+    }
     if (k === 'party') {
       if (h.party && h.party.members[0].charId !== h.charId) return 'Only the leader can invite.';
       if (h.party && h.party.members.length >= PARTY_MAX) return 'Your party is full.';
@@ -124,12 +185,15 @@ export class Social {
       return null;
     }
     if (h.dead || to.dead) return 'The fallen cannot trade.';
+    if (h.duel || to.duel) return 'Not in the middle of a duel.';
     if (h.deal) return 'Finish your trade first.';
+    if (h.stall) return 'Close your stall first.';
+    if (to.stall) return `${to.name} is busy with a stall. Have a look at what is on it.`;
     if (to.deal) return `${to.name} is trading with someone else.`;
     return dist(h, to) > TRADE_RANGE ? `Walk closer to ${to.name} to trade.` : null;
   }
 
-  private answer(h: Hero, k: AskKind, id: number, yes: boolean, now: number) {
+  private answer(h: Hero, k: Ask['k'], id: number, yes: boolean, now: number) {
     const a = this.asks.find((q) => q.k === k && q.to === h && q.from.id === id);
     this.asks = this.asks.filter((q) => q !== a);
     if (!a || a.until < now) { if (yes) h.say('That offer has run out.'); return; }
@@ -142,7 +206,14 @@ export class Social {
     const no = this.trouble(from, h, k);
     if (no) { h.say(no); return from.say(no); }
     if (k === 'trade') return this.open(from, h);
-    this.ask(h, this.hall.join(who(from), who(h), this.room.zoneId()), (r) => {
+    if (k === 'duel') return this.room.rivalry.start(from, h, now);
+    if (k === 'guild') {
+      return this.ask(h, this.guilds.join(from.guild!.id, from.charId, who(h), this.room.name()), (r) => {
+        if (r.guild) return void this.guildChanged(r.guild, '', h);
+        for (const p of [h, from]) p.say(r.why ?? 'That did not work.');
+      }, 'Guilds');
+    }
+    this.ask(h, this.hall.join(who(from), who(h), this.room.name()), (r) => {
       if (r.party) return void this.partyChanged(r.party);
       for (const p of [h, from]) p.say(r.why ?? 'That did not work.');
     });
@@ -152,16 +223,85 @@ export class Social {
 
   /** Looks up the party of a hero who has arrived, or passes on that they gained a level. */
   enter(h: Hero) {
-    h.entered = this.hall.enter(who(h), this.room.zoneId()).then((p) => {
+    h.entered = this.hall.enter(who(h), this.room.name()).then((p) => {
       if (p) this.partyChanged(p, h);
       else { h.party = null; h.out.party = null; }
     }).catch((e) => console.error('Could not look up a party', e));
     this.room.wait(h.entered);
   }
+  /** Looks up the guild of a hero who has arrived, founded one, or gained a level. */
+  report(h: Hero) {
+    const id = h.guildId;
+    if (!id) { if (h.guild) this.unguild(h); return; }
+    h.entered = Promise.all([h.entered, this.guilds.enter(id, who(h), this.room.name()).then((g) => { if (g) this.guildChanged(g, '', h); else this.unguild(h); })
+      .catch((e) => console.error('Could not look up a guild', e))]).then(() => {});
+    this.room.wait(h.entered);
+  }
+  private unguild(h: Hero) {
+    h.guild = h.guildId = null;
+    h.out.guild = null;
+    this.room.show(h);
+    this.room.rouse();
+  }
   /** Reports a hero who has left the zone. */
   async away(h: Hero) {
     await h.entered;
-    if (h.party) await this.hall.away(h.charId, this.room.zoneId()).catch((e) => console.error('Could not report a departure', e));
+    await Promise.all([
+      h.party && this.hall.away(h.charId, this.room.name()).catch((e) => console.error('Could not report a departure', e)),
+      h.guild && this.guilds.away(h.guild.id, h.charId, this.room.name()).catch((e) => console.error('Could not report a departure', e)),
+    ]);
+  }
+
+  // ================================================================ guilds
+
+  private guildWork(h: Hero, m: Extract<ClientMsg, { t: 'guild' }>) {
+    const g = h.guild, hall = this.guilds;
+    if (!g) return h.say('You are not in a guild.');
+    const name = 'n' in m && typeof m.n === 'string' ? m.n.slice(0, 40).trim() : '';
+    switch (m.do) {
+      case 'leave': return this.bid(h, hall.leave(g.id, h.name, h.charId));
+      case 'remove': return name ? this.bid(h, hall.leave(g.id, name, h.charId)) : undefined;
+      case 'rank': return name && (m.r === 0 || m.r === 1 || m.r === 2) ? this.bid(h, hall.promote(g.id, name, m.r, h.charId)) : undefined;
+      case 'crest': return typeof m.crest === 'string' && isCrest(m.crest) ? this.bid(h, hall.recrest(g.id, m.crest, h.charId)) : undefined;
+      case 'disband': return this.bid(h, hall.disband(g.id, h.charId));
+      case 'war': return name ? this.bid(h, hall.declare(g.id, name, h.charId), `You have declared war on ${name}. Their master has ${WAR.askMs / 1000} seconds to answer.`) : undefined;
+      case 'yield': return this.bid(h, hall.surrender(g.id, h.charId));
+    }
+  }
+  /** Takes in the newest state of a guild, and answers with everyone who is here. */
+  guildChanged(g: Guild, news: string, arrived?: Hero): string[] {
+    const last = this.seen.get(g.id) ?? 0, here = this.players();
+    if (g.rev > last || (arrived && g.rev === last)) {
+      this.seen.set(g.id, g.rev);
+      const view = g.members.length ? guildView(g) : null;
+      for (const h of here) {
+        if (g.members.some((m) => m.charId === h.charId)) {
+          const fresh = h.guild?.name !== g.name || h.guild.crest !== g.crest;
+          h.guild = g;
+          h.guildId = g.id;
+          h.out.guild = view;
+          if (fresh) this.room.show(h);
+        } else if (h.guild?.id === g.id) { if (news) (h.out.note ??= []).push(news); this.unguild(h); }
+      }
+    }
+    if (news) for (const h of here) if (h.guild?.id === g.id) (h.out.note ??= []).push(news);
+    this.room.rouse();
+    return here.map((h) => h.charId);
+  }
+  /** Calls the guild to a game, wherever its members are. */
+  rally(h: Hero) { if (h.guild) this.room.wait(this.guilds.rally(h.guild.id, h.charId, this.room.name()).catch((e) => console.error('A call went unheard', e))); }
+  played(guilds: [string, string], winner: 0 | 1) { this.room.wait(this.guilds.played(guilds, winner).catch((e) => console.error('A game was not written down', e))); }
+  /** One member of a guild at war has brought down one of the other. */
+  warKill(by: Hero, v: Hero) {
+    this.room.wait(this.guilds.struck(by.charId, v.charId, by.guild!.id, v.guild!.id).catch((e) => console.error('A point was lost', e)));
+  }
+  /** Another guild wants war. False when its master is not here to hear it. */
+  warAsked(charId: string, guild: string, name: string) {
+    const h = this.players().find((p) => p.charId === charId);
+    if (!h) return false;
+    (h.out.ask ??= []).push({ k: 'war', id: 0, n: name, of: guild });
+    this.room.rouse();
+    return true;
   }
 
   /** Takes in the newest state of a party, and answers with everyone who is here. */
