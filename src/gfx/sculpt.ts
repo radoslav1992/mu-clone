@@ -169,13 +169,13 @@ export function tube(points: Pt[], radii: number[], o: { seg?: number; steps?: n
       const a = (j / seg) * Math.PI * 2, c = Math.cos(a) * R[i] * (o.squash ?? 1), s = Math.sin(a) * R[i];
       pos.push(P[i].x + N.x * c + B.x * s, P[i].y + N.y * c + B.y * s, P[i].z + N.z * c + B.z * s);
       uv.push((j / seg) * Math.max(0.25, Math.round(R[0] * 8) / 1.6), len);
-      if (i && j) { const q = i * (seg + 1) + j; idx.push(q, q - seg - 2, q - 1, q, q - seg - 1, q - seg - 2); }
+      if (i && j) { const q = i * (seg + 1) + j; idx.push(q, q - 1, q - seg - 2, q, q - seg - 2, q - seg - 1); }
     }
   }
   if (!o.loop) for (const [i, w] of [[0, 1], [n - 1, -1]] as const) if (R[i] > 0.004) {
     const c = pos.length / 3, q = i * (seg + 1);
     pos.push(P[i].x, P[i].y, P[i].z); uv.push(0, i ? len : 0);
-    for (let j = 0; j < seg; j++) if (w > 0) idx.push(c, q + j, q + j + 1); else idx.push(c, q + j + 1, q + j);
+    for (let j = 0; j < seg; j++) if (w < 0) idx.push(c, q + j, q + j + 1); else idx.push(c, q + j + 1, q + j);
   }
   return finish(pos, uv, idx, seg + 1, n);
 }
@@ -296,4 +296,23 @@ export function skirt(rings: Ring[], folds: number, depth: number, open = 0) {
     return finish(pos, uv, idx, open ? 0 : cols + 1, rows + 1);
   };
   return [make(1), make(-1)];
+}
+
+/**
+ * A sword's blade: ground edges, flats, and a hollow down the middle. Runs along +z with its width along y.
+ * Rows are [along, half width, half thickness], and a third value may shift the middle for blades that are not alike on both sides.
+ * Returned in two parts, so that the ground edge can shine more than the rest.
+ */
+export function steel(rows: [z: number, w: number, t: number, shift?: number][], o: { fuller?: number; reach?: number; edge?: number } = {}) {
+  const F = o.fuller ?? 0.26, E = o.edge ?? 0.6, end = o.reach ?? 0.78, L = rows[rows.length - 1][0], flat: number[] = [], bevel: number[] = [], A = new THREE.Vector3(), Bv = new THREE.Vector3();
+  // One side from edge to edge: [across, height] in units of the half width and half thickness.
+  const cut = (z: number): [number, number][] => { const k = F * Math.max(0, Math.min(1, (end - z / L) * 9)); return [[-1, 0.04], [-E, 1], [-Math.max(k, 0.001), 1], [-Math.max(k * 0.6, 0.0005), 1 - 0.62 * Math.min(1, k * 5)], [Math.max(k * 0.6, 0.0005), 1 - 0.62 * Math.min(1, k * 5)], [Math.max(k, 0.001), 1], [E, 1], [1, 0.04]]; };
+  const at = (i: number, j: number, s: number, v: THREE.Vector3) => { const [z, w, t, m] = rows[i], [y, x] = cut(z)[j]; return v.set(s * x * t, y * w + (m ?? 0), z); };
+  const tri = (list: number[], a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => list.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z), q = [0, 1, 2, 3].map(() => new THREE.Vector3());
+  for (const s of [1, -1]) for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < 7; j++) {
+    at(i, j, s, q[0]); at(i, j + 1, s, q[1]); at(i + 1, j, s, q[2]); at(i + 1, j + 1, s, q[3]); const list = j === 0 || j === 6 ? bevel : flat;
+    // Facing outwards on either side.
+    A.subVectors(q[1], q[0]); Bv.subVectors(q[2], q[0]); if (A.cross(Bv).x * s > 0) { tri(list, q[0], q[1], q[3]); tri(list, q[0], q[3], q[2]); } else { tri(list, q[0], q[3], q[1]); tri(list, q[0], q[2], q[3]); }
+  }
+  return [flat, bevel].map((p) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(Array.from({ length: p.length / 3 }, (_, i) => i)); g.computeVertexNormals(); return g; });
 }

@@ -1,10 +1,17 @@
 import * as THREE from 'three';
 import { boulder } from './nature';
-import { PI, along, belt, cape, greathelm, greaves, human, lathe, mid, pauldrons, shell, smooth, vambraces, web, type Look } from './parts';
-import { B, HUMAN, P, type Bones, type PartOpts, type RigBuilder, type Weights } from './rig';
+import { PI, along, cape, lathe, mid, shell, smooth, web, type Look } from './parts';
+import { B, HUMAN, P, type Bones, type Hide, type PartOpts, type RigBuilder, type Weights } from './rig';
 import { Clay, blade, drape, skirt, tube, type ClayOpts, type V3 } from './sculpt';
 import { Skin } from './surfaces';
 import { leaf } from './wilds';
+import { helm } from './helms';
+import { fleshOf, harness, metal, smith } from './folk';
+import { over, sheet } from './forge';
+import { bell, hood, mantlet, tint } from './tailor';
+import { girdle, skirtOf, spaulders } from './armoury';
+import { Page, figure } from './figures';
+import { beastly, crown } from './kin';
 
 /**
  * Creatures that are not built like people. Each one lays the shared set of bones out its own way,
@@ -140,39 +147,24 @@ const shroud = chain('y', [[1.02, B.hips], [0.84, B.cape], [0.52, B.cape2], [0.1
 /** Wailing Wraith, Revenant, their king Veshkar, and the shades that never left their cells. */
 export function wraith(r: RigBuilder, skin: number) {
   const lord = skin === 2, cloth = ['#56685c', '#2c2440', '#1d2a28', '#5a4a42'][skin], inner = ['#2c3832', '#120d1e', '#0c1312', '#241816'][skin], light = ['#8ff0c8', '#b48aff', '#5affc0', '#ff7a4a'][skin], bone = { c: ['#b9bda8', '#a89c9c', '#d2c6a0', '#b8a894'][skin], layer: Skin.bone }, gold = { c: '#c9a04a', metal: 0.92, layer: Skin.plate };
-  r.bones = DRIFT;
-  r.bound = [1.2, 2.8];
-  // A body of rags over nothing much.
-  const c = new Clay(0.024, { c: inner, layer: Skin.cloth, k: 0.05 });
-  c.ball(B.torso, [0, 1.34, -0.01], [0.17, 0.19, 0.12]).ball(B.torso, [0, 1.12, 0], [0.12, 0.15, 0.09]).ball(B.hips, [0, 0.95, 0], [0.13, 0.13, 0.1]).limb(B.cape, [0, 0.85, 0], [0, 0.6, -0.02], 0.1, 0.07).limb(B.cape2, [0, 0.6, -0.02], [0, 0.3, -0.04], 0.07, 0.03);
-  c.pair(B.armL, B.armR, (n, q) => c.limb(n, [q * 0.26, 1.47, 0], [q * 0.37, 1.18, 0], 0.075, 0.055)).limb(B.head, [0, 1.5, -0.01], [0, 1.66, 0], 0.06, 0.05);
-  r.clay(c);
+  const f = figure('rift'); r.on(f); const cold: Hide = { c: bone.c, layer: Skin.bone }, old: Hide = { c: tint(bone.c, 0.7), layer: Skin.bone }, [ex, ey, ez] = f.eye, sh = f.bones[B.armL][2];
+  // Bones to the waist, and below it nothing but rags.
+  r.skeleton((_x, y, _z, b) => (b === B.legL || b === B.legR || b === B.shinL || b === B.shinR || y < 1.02 ? null : b === B.torso || b === B.hips ? old : cold));
+  r.limbs({ [B.cape]: DRIFT[B.cape], [B.cape2]: DRIFT[B.cape2], [B.cape3]: DRIFT[B.cape3] }); r.bound = [1.2, 2.8];
+  r.pair(P.ball, B.head, { c: '#060504', at: [ex, ey, ez - 0.026], scale: [0.036, 0.034, 0.03], fit: true }).add(P.ball, B.head, { c: '#060504', at: [0, ey - 0.034, ez - 0.012], scale: [0.018, 0.026, 0.03], fit: true }).pair(P.ball, B.head, { c: light, glow: 2.4, at: [ex, ey, ez - 0.004], scale: 0.017, fit: true }).add(P.ball, B.head, { c: light, glow: 0.7, at: [0, f.mouth[1], f.mouth[2] - 0.05], scale: [0.04, 0.03, 0.03], fit: true });
   r.add(skirt([[0.06, 0.2, 0.2, -0.05], [0.4, 0.24, 0.22, -0.03], [0.78, 0.19, 0.165], [1.1, 0.145, 0.11]], 9, 0.3), B.cape, { c: inner, skin: shroud });
   r.add(skirt([[-0.02, 0.33, 0.32, -0.1], [0.36, 0.31, 0.29, -0.06], [0.76, 0.22, 0.19, -0.01], [1.12, 0.155, 0.12]], 13, 0.26, 0.42), B.cape, { c: cloth, skin: shroud });
   for (let i = 0; i < 11; i++) { const a = i * 0.571 + 0.2, d = 0.24 + (i % 3) * 0.03; r.add(drape(0.12, 0.05, 0.62 + (i % 4) * 0.09, 0.05, { folds: 1, cols: 4, rows: 7, wrap: 0, tatter: 0.35 }).map((g) => g.rotateY(a)), B.cape, { c: i % 2 ? cloth : inner, at: [Math.sin(a) * d * 0.8, 0.62, Math.cos(a) * d * 0.7 - 0.03], skin: shroud }); }
   // Cold fire licks up from the hem.
   for (let i = 0; i < 9; i++) { const a = i * 0.7, d = 0.29 + (i % 3) * 0.04, x = Math.sin(a) * d, z = Math.cos(a) * d - 0.08; r.add(tube([[x * 0.9, -0.1, z], [x * 1.12, 0.12 + (i % 2) * 0.05, z * 1.1], [x * 0.92, 0.36 + (i % 3) * 0.06, z]], [0.002, 0.03, 0.002], { seg: 5, steps: 6 }), B.cape3, { c: light, glow: 0.16, layer: Skin.bone, skin: shroud }); }
-  // Hands of bone reach out of wide sleeves.
-  r.pair(skirt([[0.7, 0.115, 0.17, -0.07], [0.92, 0.082, 0.105, -0.03], [1.12, 0.07, 0.075], [1.22, 0.066, 0.07]], 7, 0.22).map((g) => g.translate(0.385, 0, 0)), B.foreL, { c: cloth });
-  r.pair(tube([[0.375, 1.15, 0], [0.39, 0.92, 0.01]], [0.026, 0.02], { seg: 6, steps: 2 }), B.foreL, bone);
-  for (let i = 0; i < 4; i++) { const z = -0.03 + i * 0.026; r.pair(tube([[0.392, 0.92, 0.01 + z * 0.5], [0.41 + (i % 2) * 0.006, 0.82, z * 1.3], [0.405, 0.735, 0.012 + z * 1.9], [0.375, 0.665 - (i === 1 ? 0.02 : 0), 0.03 + z * 2.1]], [0.013, 0.012, 0.009, 0.001], { seg: 5, steps: 8 }), B.foreL, bone); }
-  // The hood, and what looks out of it.
-  const h = new Clay(0.0165, { c: cloth, layer: Skin.cloth, k: 0.04 });
-  h.ball(B.head, [0, 1.8, -0.03], [0.135, 0.15, 0.145]).limb(B.head, [0, 1.88, -0.07], [0, 1.93, -0.22], 0.075, 0.018).limb(B.head, [0, 1.7, -0.05], [0, 1.53, -0.04], 0.12, 0.15).pair(B.head, B.head, (n, q) => h.limb(n, [q * 0.1, 1.82, 0.06], [q * 0.08, 1.56, 0.085], 0.03, 0.028)).limb(B.head, [-0.075, 1.9, 0.08], [0.075, 1.9, 0.08], 0.034, 0.034);
-  h.ball(B.head, [0, 1.75, 0.08], [0.088, 0.13, 0.14], { mode: 'cut', k: 0.02 }).limb(B.head, [0, 1.74, 0], [0, 1.5, 0.03], 0.085, 0.09, { mode: 'cut', k: 0.02 });
-  r.clay(h);
-  r.add(P.ball, B.head, { c: '#030405', at: [0, 1.76, 0.0], scale: [0.17, 0.22, 0.17] });
-  const s = new Clay(0.0112, { ...bone, k: 0.018 });
-  s.ball(B.head, [0, 1.8, 0.01], [0.07, 0.078, 0.078]).ball(B.head, [0, 1.74, 0.055], [0.044, 0.046, 0.04]).pair(B.head, B.head, (n, q) => { s.ball(n, [q * 0.03, 1.782, 0.088], [0.022, 0.024, 0.034], { mode: 'cut', k: 0.01 }); s.limb(n, [q * 0.05, 1.7, 0.02], [q * 0.026, 1.6 - (lord ? 0 : 0.03), 0.075], 0.011, 0.013); }).limb(B.head, [-0.026, 1.6 - (lord ? 0 : 0.03), 0.075], [0.026, 1.6 - (lord ? 0 : 0.03), 0.075], 0.013, 0.013).ball(B.head, [0, 1.748, 0.1], [0.01, 0.018, 0.02], { mode: 'cut', k: 0.006 });
-  r.clay(s);
-  r.pair(P.ball, B.head, { c: light, glow: 2.6, at: [0.031, 1.78, 0.068], scale: 0.026 }); r.add(P.ball, B.head, { c: light, glow: 0.7, at: [0, 1.665, 0.03], scale: [0.06, 0.07, 0.04] });
-  for (let i = 0; i < 7; i++) r.add(P.box, B.head, { c: '#d8ccaa', layer: Skin.bone, at: [(i - 3) * 0.0095, 1.7, 0.09 - Math.abs(i - 3) * 0.004], scale: [0.007, 0.018, 0.006] });
-  // Rags about the shoulders.
-  r.add(skirt([[1.28, 0.34, 0.24, -0.02], [1.42, 0.29, 0.2, -0.015], [1.53, 0.17, 0.14, -0.005], [1.59, 0.1, 0.1]], 13, 0.16), B.torso, { c: cloth });
+  // Hands of bone reach out of wide sleeves, and the hood hides as much of the skull as it can.
+  bell(r, f, { c: cloth }, { wide: 0.1, drop: 0.2, from: 0.02, to: 0.82 }); sheet(r, B.armL, over(f, 'arm', 1.02, -0.1, 0, PI * 2, 0.012, 0.6), { c: cloth, layer: Skin.cloth }, { wrap: true, nu: 18, nv: 7, th: 0.004, lining: true });
+  skirtOf(r, f, { c: cloth, layer: Skin.cloth }, 0.8, { folds: 8, depth: 0.02, flare: 0.04, tatter: 1, from: 1.2 }); sheet(r, B.torso, over(f, 'torso', f.t('torso', 1.1), f.t('torso', sh + 0.03), 0, PI * 2, 0.012, 0.9), { c: inner, layer: Skin.cloth }, { wrap: true, nu: 30, nv: 9, th: 0.004 });
+  hood(r, f, { c: cloth }, { deep: 0.035, point: 0.08, off: 0.008 }); mantlet(r, f, { c: cloth }, sh - 0.16, { off: 0.018, folds: 10, tatter: 1 });
   if (skin & 1) {
     // Chained when it was buried, and the chains came with it.
     const iron: Look = { c: '#4a4458', trim: '#8a7ea8', metal: 0.88, layer: Skin.plate };
-    if (skin === 1) pauldrons(r, iron, 1.12, 3, { x: 0.3, y: 1.49 }); else { r.add(new THREE.TorusGeometry(0.1, 0.024, 7, 22).rotateX(PI / 2), B.torso, { c: '#5a504a', metal: 0.88, at: [0, 1.56, -0.005] }); r.pair(new THREE.TorusGeometry(0.05, 0.017, 7, 18).rotateX(PI / 2), B.foreL, { c: '#5a504a', metal: 0.88, at: [0.39, 0.93, 0.01] }); }
+    if (skin === 1) spaulders(r, f, metal(iron.c, iron.trim, 0.88), smith({ lames: 3, bulk: 1.05 })); else { r.add(new THREE.TorusGeometry(0.1, 0.024, 7, 22).rotateX(PI / 2), B.torso, { c: '#5a504a', metal: 0.88, at: [0, 1.56, -0.005] }); r.pair(new THREE.TorusGeometry(0.05, 0.017, 7, 18).rotateX(PI / 2), B.foreL, { c: '#5a504a', metal: 0.88, at: [0.39, 0.93, 0.01] }); }
     if (skin === 1) for (let i = 0; i < 3; i++) r.pair(tube([[0.32 + i * 0.045, 1.62 - i * 0.03, -0.02], [0.37 + i * 0.07, 1.76 - i * 0.04, -0.05], [0.34 + i * 0.09, 1.9 - i * 0.07, -0.1]], [0.03, 0.02, 0.002], { seg: 6 }), B.armL, { c: '#8a7ea8', metal: 0.88, layer: Skin.plate });
     const link = (bone: B, a: V3, b: V3, sag: number, n: number, skinned?: Weights) => { for (let i = 0; i <= n; i++) { const t = i / n; r.add(new THREE.TorusGeometry(0.02, 0.006, 5, 10), bone, { c: '#7d7690', metal: 0.88, at: [mid(a[0], b[0], t), mid(a[1], b[1], t) - Math.sin(t * PI) * sag, mid(a[2], b[2], t)], rot: [i % 2 ? PI / 2 : 0, 0.3, 0.6], skin: skinned }); } };
     link(B.torso, [-0.24, 1.5, 0.12], [0.2, 1.12, 0.15], 0.05, 15); link(B.torso, [0.24, 1.5, 0.12], [-0.2, 1.12, 0.15], 0.05, 15); link(B.cape, [0.2, 1.08, 0.08], [0.33, 0.25, 0.06], 0, 20, shroud); link(B.cape, [-0.2, 1.08, 0.08], [-0.3, 0.4, 0.02], 0, 16, shroud);
@@ -180,10 +172,8 @@ export function wraith(r: RigBuilder, skin: number) {
   if (!lord) return;
   // Veshkar was a king once: crown, breastplate, a mantle of skulls, and the scythe that let him out.
   const m: Look = { c: '#2b3d38', trim: gold.c, metal: 0.92, layer: Skin.plate };
-  shell(r, B.torso, [[1.08, 0.16, 0.125], [1.2, 0.165, 0.135, 0.004], [1.33, 0.205, 0.168, 0.008], [1.43, 0.205, 0.16, 0.006], [1.5, 0.15, 0.12]], -PI, PI, m, { keel: 0.09, seg: 24 });
-  for (const q of [-1, 1]) for (let i = 0; i < 4; i++) r.add(tube([[q * 0.012, 1.19 + i * 0.066, 0.158 + i * 0.012], [q * 0.1, 1.22 + i * 0.066, 0.148 + i * 0.01], [q * 0.175, 1.17 + i * 0.07, 0.09]], [0.013, 0.013, 0.004], { seg: 5 }), B.torso, bone);
-  r.add(P.gem, B.torso, { c: light, glow: 1.6, at: [0, 1.4, 0.2], scale: [0.06, 0.1, 0.035] });
-  pauldrons(r, m, 1.5, 4, { x: 0.33, y: 1.5 }); belt(r, 0.18, 0.145, gold.c); vambraces(r, m, 1.0, true);
+  const M = metal(m.c, m.trim, 0.92), H = smith({ bulk: 1.12, lames: 4, guard: 0.05, band: 0.012, flutes: 5 }); harness(r, f, M, H, ['chest', 'neck', 'shoulders', 'arms', 'hips']);
+  girdle(r, f, { trim: gold.c, off: 0.05, pouches: 0, wide: 0.06 }); { const p = f.at('torso', f.t('torso', sh - 0.12), 0, 0.05, 1); r.add(P.gem, B.torso, { c: light, glow: 1.6, at: [p.x, p.y, p.z], scale: [0.05, 0.085, 0.03], fit: true }); }
   for (const q of [-1, 1]) {
     const k = new Clay(0.014, { ...bone, k: 0.016 }), x = q * 0.36, y = 1.655;
     k.ball(q > 0 ? B.armL : B.armR, [x, y, 0.09], [0.06, 0.062, 0.066]).ball(q > 0 ? B.armL : B.armR, [x, y - 0.05, 0.128], [0.036, 0.034, 0.03]);
@@ -192,8 +182,7 @@ export function wraith(r: RigBuilder, skin: number) {
     for (const e of [-1, 1]) r.add(P.ball, q > 0 ? B.armL : B.armR, { c: light, glow: 1.6, at: [x + e * 0.024, y - 0.008, 0.138], scale: 0.016 });
     for (let i = 0; i < 4; i++) r.add(tube([[q * (0.3 + i * 0.06), 1.68 - i * 0.035, -0.03 - i * 0.02], [q * (0.35 + i * 0.085), 1.84 - i * 0.045, -0.07 - i * 0.03], [q * (0.33 + i * 0.11), 2.02 - i * 0.08, -0.12 - i * 0.04]], [0.034, 0.024, 0.002], { seg: 6 }), q > 0 ? B.armL : B.armR, i % 2 ? gold : bone);
   }
-  r.add(tube(Array.from({ length: 13 }, (_, i): V3 => { const a = (i / 12) * 2 * PI; return [Math.sin(a) * 0.137, 1.875 + Math.cos(a) * 0.012, Math.cos(a) * 0.142 - 0.02]; }), [0.017], { seg: 6, steps: 36, loop: true }), B.head, gold);
-  for (let i = 0; i < 11; i++) { const a = (i / 11) * 2 * PI, f = 0.5 + 0.5 * Math.cos(a), l = 0.16 + f * f * 0.2 - (i % 2) * 0.05; r.add(tube([[Math.sin(a) * 0.138, 1.88, Math.cos(a) * 0.144 - 0.02], [Math.sin(a) * 0.17, 1.88 + l * 0.55, Math.cos(a) * 0.17 - 0.02], [Math.sin(a) * 0.155, 1.88 + l, Math.cos(a) * 0.15 - 0.02]], [0.024, 0.017, 0.002], { seg: 5, steps: 6, squash: 0.5 }), B.head, gold); if (!(i % 2)) r.add(P.gem, B.head, { c: light, glow: 1.2, at: [Math.sin(a) * 0.155, 1.88, Math.cos(a) * 0.16 - 0.02], scale: [0.022, 0.035, 0.022] }); }
+  crown(r, f, gold, { n: 11, low: 0.05, tall: (e: number, i: number) => 0.09 + e * e * 0.16 - (i % 2) * 0.03, wide: 0.034, gem: light });
   cape(r, '#14201d', { w0: 0.66, w1: 1.36, len: 1.5, y: 1.58, z: -0.24, tatter: 0.4, trim: undefined });
   r.add(tube([along(-0.95), along(-0.2, 0.02), along(0.5, -0.015), along(1.25)], [0.02, 0.025, 0.024, 0.028], { seg: 8, steps: 14 }), B.main, { c: '#3a2c24', layer: Skin.leather });
   for (const z of [-0.9, -0.3, 0.35, 1.1]) r.add(P.ring, B.main, { ...gold, at: along(z), scale: [0.075, 0.075, 0.12] });
@@ -207,13 +196,7 @@ export function wraith(r: RigBuilder, skin: number) {
 /** Tidespawn and the reavers that lead them. */
 export function finned(r: RigBuilder, skin: number) {
   const hide = ['#3d7a74', '#5a2c48'][skin], pale = ['#b8c8a4', '#c89a86'][skin], fin: PartOpts = { c: ['#2a9a9a', '#b8404a'][skin], glow: 0.08, layer: Skin.scale }, spine: PartOpts = { c: ['#1f4c4c', '#2c1424'][skin], layer: Skin.bone }, eye = ['#ffe06a', '#ff8a3a'][skin];
-  const c = new Clay(0.0245, { c: hide, layer: Skin.scale, k: 0.055 });
-  c.ball(B.hips, [0, 0.97, -0.01], [0.17, 0.115, 0.135]).ball(B.torso, [0, 1.15, 0.03], [0.165, 0.16, 0.14], { c: pale, k: 0.07 }).ball(B.torso, [0, 1.36, -0.02], [0.23, 0.18, 0.155], { k: 0.09 }).ball(B.torso, [0, 1.48, -0.09], [0.17, 0.11, 0.11], { k: 0.07 }).ball(B.torso, [0, 1.33, 0.1], [0.14, 0.13, 0.055], { c: pale });
-  c.pair(B.armL, B.armR, (n, q) => c.ball(n, [q * 0.29, 1.47, 0], [0.095, 0.1, 0.095]).limb(n, [q * 0.31, 1.43, 0], [q * 0.37, 1.18, 0], 0.075, 0.056));
-  c.pair(B.foreL, B.foreR, (n, q) => { c.limb(n, [q * 0.37, 1.18, 0], [q * 0.39, 0.92, 0.01], 0.063, 0.045).ball(n, [q * 0.39, 0.87, 0.035], [0.042, 0.052, 0.06], { k: 0.03 }); for (let i = 0; i < 3; i++) c.limb(n, [q * 0.425, 0.866, -0.012 + i * 0.044], [q * 0.394, 0.8, -0.006 + i * 0.044], 0.024, 0.016, { k: 0.012 }); });
-  c.pair(B.legL, B.legR, (n, q) => c.limb(n, [q * 0.12, 0.93, 0], [q * 0.15, 0.55, 0.02], 0.115, 0.072));
-  c.pair(B.shinL, B.shinR, (n, q) => c.limb(n, [q * 0.148, 0.53, 0.015], [q * 0.155, 0.1, -0.03], 0.066, 0.042).ball(n, [q * 0.155, 0.38, -0.04], [0.058, 0.11, 0.06]).limb(n, [q * 0.155, 0.045, -0.04], [q * 0.165, 0.035, 0.09], 0.048, 0.04, { k: 0.03 }));
-  r.clay(c);
+  const f = beastly(r, skin ? 'brute' : 'fiend', { c: hide, layer: Skin.scale, puff: 0.002 }, { c: pale, layer: Skin.scale, puff: 0.002 });
   // Webbed feet, sails on the forearms and calves, one great sail down the back.
   r.pair(blade([[0, 0.05, 0.02], [0.1, 0.11, 0.014], [0.2, 0.13, 0.008], [0.26, 0.05, 0.003]]), B.shinL, { ...fin, at: [0.165, 0.028, 0.05], rot: [0, 0, PI / 2] });
   for (const i of [-1, 0, 1]) r.pair(tube([[0.165 + i * 0.03, 0.04, 0.1], [0.165 + i * 0.075, 0.03, 0.3]], [0.022, 0.003], { seg: 5, steps: 2 }), B.shinL, spine);
@@ -232,14 +215,12 @@ export function finned(r: RigBuilder, skin: number) {
   web(r, B.head, back.slice(0, 3).map(([y, bz, l]) => [[0, y - 0.02, bz + 0.1], [0, y + l * 0.55 * tall, bz + 0.02 - l * 0.5 * tall]]), spine, fin, 0.013);
   web(r, B.head, [[[0.115, 1.83, 0.02], [0.22, 1.96, -0.08]], [[0.125, 1.78, 0.0], [0.27, 1.83, -0.12]], [[0.12, 1.72, 0.0], [0.24, 1.69, -0.1]], [[0.105, 1.67, 0.01], [0.17, 1.58, -0.05]]], spine, fin, 0.012, true);
   r.pair(tube([[0.07, 1.67, z + 0.15], [0.1, 1.6, z + 0.2], [0.09, 1.5, z + 0.19]], [0.014, 0.01, 0.002], { seg: 5 }), B.head, { c: pale, layer: Skin.flesh });
-  r.add(skirt([[0.5, 0.25, 0.22], [0.78, 0.21, 0.18], [1.03, 0.172, 0.142]], 9, 0.24, 0.3), B.skirt, { c: skin ? '#2a1c2c' : '#3a4a2c', layer: Skin.leather });
-  belt(r, 0.178, 0.148, '#c9b48a', 1.03);
+  skirtOf(r, f, { c: skin ? '#3a2438' : '#4c5c38', layer: Skin.leather }, 0.62, { folds: 8, depth: 0.026, flare: 0.09, tatter: 1, open: 14, off: 0.008, from: f.bones[B.legL][2] + 0.04 }); girdle(r, f, { trim: '#c9b48a', off: 0.02, y: f.bones[B.legL][2] + 0.06, pouches: 1 });
   if (skin) {
     // Reavers wear what ships and whales left behind.
     const m: Look = { c: '#8a8068', trim: '#d8cca4', metal: 0, layer: Skin.bone };
-    pauldrons(r, m, 1.25, 3, { x: 0.31, y: 1.49 });
+    spaulders(r, f, { c: m.c, trim: m.trim, layer: Skin.bone }, smith({ bulk: 1.1, lames: 3 }));
     for (let i = 0; i < 4; i++) r.pair(tube([[0.3 + i * 0.05, 1.62 - i * 0.03, 0.02 - i * 0.03], [0.36 + i * 0.075, 1.75 - i * 0.04, 0 - i * 0.05], [0.33 + i * 0.1, 1.9 - i * 0.07, -0.06 - i * 0.06]], [0.034, 0.024, 0.002], { seg: 6 }), B.armL, { c: '#e2d8b8', layer: Skin.bone });
-    for (let i = 0; i < 4; i++) r.pair(tube([[0.02, 1.2 + i * 0.07, 0.165 + i * 0.006], [0.13, 1.23 + i * 0.07, 0.15], [0.21, 1.2 + i * 0.075, 0.07]], [0.014, 0.014, 0.004], { seg: 5 }), B.torso, { c: '#d8cca4', layer: Skin.bone });
     // An anchor, sharpened.
     r.add(tube([along(-0.45), along(0.95)], [0.024, 0.028], { seg: 8, steps: 3 }), B.main, { c: '#5a4a3c', layer: Skin.leather });
     const e = new THREE.Shape(); e.moveTo(-0.045, 0); e.lineTo(0.045, 0); e.lineTo(0.05, 0.24); e.quadraticCurveTo(0.2, 0.22, 0.3, 0.0); e.lineTo(0.36, 0.13); e.lineTo(0.47, 0.06); e.quadraticCurveTo(0.34, 0.4, 0, 0.46); e.quadraticCurveTo(-0.34, 0.4, -0.47, 0.06); e.lineTo(-0.36, 0.13); e.lineTo(-0.3, 0); e.quadraticCurveTo(-0.2, 0.22, -0.05, 0.24); e.closePath();
@@ -258,29 +239,24 @@ const COILED = [B.hips, B.skirt, B.legL, B.cape, B.cape2, B.cape3, B.shinL, B.le
 
 /** Sirens, and the wardens who stand before them. */
 export function naga(r: RigBuilder, skin: number) {
-  const man = skin === 1, hide = ['#2f8a88', '#3d5a2c'][skin], pale = ['#c6d8b8', '#b8a86a'][skin], fin: PartOpts = { c: ['#8a2e50', '#a8661f'][skin], glow: 0.08, layer: Skin.scale }, spine: PartOpts = { c: ['#e8c8b0', '#4a3a1c'][skin], layer: Skin.bone }, flesh = ['#8fb8a8', '#5f7a44'][skin], light = ['#6fe0ff', '#ffc44a'][skin];
-  r.bones = HUMAN.map((b, i) => { const k = (COILED as readonly number[]).indexOf(i); return k > 0 ? [COILED[k - 1], ...COIL[k]] : i === B.shinR ? [0, 0, 1, 0] : b; }) as Bones;
-  r.bound = [1.1, 3];
-  const c = new Clay(0.0245, { c: hide, layer: Skin.scale, k: 0.05 }), k = man ? 1.18 : 0.94, skinOf: ClayOpts = { c: flesh, layer: Skin.flesh };
-  COIL.forEach((p, i) => { if (!i) return; const w = [0.15, 0.155, 0.15, 0.135, 0.112, 0.085, 0.055, 0.02], a = COIL[i - 1]; c.limb(COILED[i - 1], a, p, w[i - 1] * k, w[i] * k, { k: 0.07 }).limb(COILED[i - 1], add3(a, i < 3 ? [0, 0, 0.09 * k] : [0, -0.05, 0]), add3(p, i < 3 ? [0, 0, 0.09 * k] : [0, -0.05, 0]), w[i - 1] * 0.6 * k, w[i] * 0.6 * k, { c: pale, k: 0.03 }); });
-  c.ball(B.torso, [0, 1.12, 0], [0.128 * k, 0.13, 0.1 * k], skinOf).ball(B.torso, [0, 1.34, -0.01], [0.175 * k, 0.175, 0.115 * k], skinOf).limb(B.head, [0, 1.5, -0.01], [0, 1.68, 0], 0.06 * k, 0.05 * k, skinOf);
-  c.pair(B.armL, B.armR, (n, q) => c.ball(n, [q * 0.25 * k, 1.47, 0], 0.075 * k, skinOf).limb(n, [q * 0.29, 1.45, 0], [q * 0.37, 1.18, 0], 0.062 * k, 0.047 * k, skinOf));
-  c.pair(B.foreL, B.foreR, (n, q) => { c.limb(n, [q * 0.37, 1.18, 0], [q * 0.39, 0.92, 0.01], 0.052 * k, 0.036 * k, skinOf).ball(n, [q * 0.39, 0.865, 0.035], [0.034 * k, 0.05, 0.05], skinOf); for (let i = 0; i < 3; i++) c.limb(n, [q * 0.422, 0.86, 0 + i * 0.034], [q * 0.392, 0.81, 0.006 + i * 0.032], 0.019, 0.014, { ...skinOf, k: 0.01 }); });
+  const man = skin === 1, hide = ['#2f8a88', '#3d5a2c'][skin], pale = ['#c6d8b8', '#b8a86a'][skin], fin: PartOpts = { c: ['#8a2e50', '#a8661f'][skin], glow: 0.08, layer: Skin.scale }, spine: PartOpts = { c: ['#e8c8b0', '#4a3a1c'][skin], layer: Skin.bone }, light = ['#6fe0ff', '#ffc44a'][skin];
+  const f = figure(man ? 'brute' : 'ranger'); r.on(f); const waist = f.bones[B.legL][2] + (man ? 0.06 : 0.08), fl = fleshOf(man ? Page.pale : Page.maid, man ? '#7f9a5c' : '#b4e0d0'), scaled: Hide = { c: hide, layer: Skin.scale, puff: 0.003 };
+  r.body({ page: man ? Page.pale : Page.maid, tone: man ? '#7f9a5c' : '#b4e0d0', headless: man, bare: true, hair: man ? undefined : 'long01', dye: '#2a7a62', eyes: { c: light, glow: 1.2 }, trunk: (_x, y, _z, b) => (y < waist - 0.12 || b >= B.legL && b <= B.shinR ? null : b === B.hips || (b === B.torso && y < f.bones[B.armL][2] + (man ? -0.2 : 0.01)) ? scaled : fl), hands: fl, feet: null });
+  r.limbs(Object.fromEntries(COILED.slice(1).map((n, i) => [n, [COILED[i], ...COIL[i + 1]]])) as Partial<Record<B, Bones[number]>>); r.limbs({ [B.shinR]: [0, 0, 1, 0], [B.hips]: [-1, 0, 1, 0] }); r.bound = [1.1, 3];
+  const c = new Clay(0.02, { c: hide, layer: Skin.scale, k: 0.05 }), k = man ? 1.18 : 0.94;
+  COIL.forEach((p, i) => { if (!i) return; const w = [0.15, 0.155, 0.15, 0.135, 0.112, 0.085, 0.055, 0.02], a: V3 = i === 1 ? [0, waist, 0] : COIL[i - 1]; c.limb(COILED[i - 1], a, p, w[i - 1] * k, w[i] * k, { k: 0.07 }).limb(COILED[i - 1], add3(a, i < 3 ? [0, 0, 0.09 * k] : [0, -0.05, 0]), add3(p, i < 3 ? [0, 0, 0.09 * k] : [0, -0.05, 0]), w[i - 1] * 0.6 * k, w[i] * 0.6 * k, { c: pale, k: 0.03 }); });
   r.clay(c);
   // A sail along the tail, and a fluke at its end.
   for (let i = 3; i < COIL.length - 1; i++) { const a = COIL[i], b = COIL[i + 1], h = 0.26 - i * 0.022; web(r, COILED[i], [0, 0.33, 0.66, 1].map((t): [V3, V3] => { const p: V3 = [mid(a[0], b[0], t), mid(a[1], b[1], t) + 0.09 - i * 0.008, mid(a[2], b[2], t)]; return [p, add3(p, [0, h, -h * 0.55])]; }), spine, fin, 0.011); }
   const tip = COIL[7];
   web(r, B.legR, [-1, -0.5, 0, 0.5, 1].map((s): [V3, V3] => [tip, [tip[0] + s * 0.24, 0.06 + Math.abs(s) * 0.03, tip[2] - 0.34 + Math.abs(s) * 0.12]]), spine, fin, 0.014);
   const m: Look = man ? { c: '#7a5a22', trim: '#e8c468', metal: 0.92, layer: Skin.plate } : { c: '#2a6a7a', trim: '#f0dcb0', metal: 0.88, layer: Skin.plate };
-  shell(r, B.torso, [[1.09, 0.136 * k, 0.11 * k], [1.2, 0.138 * k, 0.118 * k, 0.004], [1.33, 0.186 * k, 0.15 * k, 0.008], [1.43, 0.186 * k, 0.142 * k, 0.004], [1.5, 0.13 * k, 0.105 * k]], -PI, PI, m, { keel: man ? 0.08 : 0.03, seg: 24 });
-  for (let i = 0; i < 3; i++) shell(r, B.hips, [[0.86 - i * 0.075, (0.18 + i * 0.012) * k, (0.16 + i * 0.012) * k], [0.96 - i * 0.075, (0.162 + i * 0.012) * k, (0.142 + i * 0.012) * k]], -PI, PI, m, { seg: 22, sub: 1, inner: i === 2, point: 0.03 });
-  belt(r, 0.155 * k, 0.125 * k, m.trim!, 1.04);
-  r.add(P.gem, B.torso, { c: light, glow: 1.4, at: [0, 1.39, 0.158 * k], scale: [0.05, 0.075, 0.028] });
+  const M = metal(m.c, m.trim, 0.9), H = smith({ bulk: man ? 1.1 : 0.88, lames: man ? 4 : 2, guard: man ? 0.05 : 0, band: 0.011, plackart: man }); harness(r, f, M, H, man ? ['chest', 'neck', 'shoulders', 'arms', 'hips'] : ['chest', 'hips']); girdle(r, f, { trim: m.trim!, off: 0.03, y: waist + 0.02, pouches: 0 });
+  { const p = f.at('torso', f.t('torso', f.bones[B.armL][2] - 0.1), 0, 0.04, 1); r.add(P.gem, B.torso, { c: light, glow: 1.4, at: [p.x, p.y, p.z], scale: [0.045, 0.07, 0.026], fit: true }); }
   web(r, B.torso, [1.56, 1.45, 1.32, 1.18].map((y, i): [V3, V3] => [[0, y, -0.1 * k], [0, y + 0.1, -0.33 + i * 0.03]]), spine, fin, 0.013);
   web(r, B.foreL, [[[0.415, 1.12, -0.03], [0.49, 1.22, -0.13]], [[0.42, 1.05, -0.03], [0.53, 1.09, -0.17]], [[0.418, 0.98, -0.02], [0.5, 0.95, -0.14]]], spine, fin, 0.01, true);
   if (man) {
-    pauldrons(r, m, 1.3, 4, { x: 0.32, y: 1.49 }); vambraces(r, m, 1.14);
-    greathelm(r, 7, m, { trim: m.trim! });
+    helm(r, f, 7, M, H); r.pair(P.ball, B.head, { c: light, glow: 1.6, at: [f.eye[0], f.eye[1], f.eye[2]], scale: 0.02, fit: true });
     r.add(tube([along(-0.85), along(0.95)], [0.02, 0.022], { seg: 8, steps: 3 }), B.main, { c: '#3a4a34', layer: Skin.leather });
     for (const z of [-0.8, -0.2, 0.4, 0.9]) r.add(P.ring, B.main, { c: m.trim!, metal: 0.92, at: along(z), scale: [0.066, 0.066, 0.12] });
     // A halberd shaped like a wave.
@@ -288,15 +264,9 @@ export function naga(r: RigBuilder, skin: number) {
     r.add(new THREE.ExtrudeGeometry(e, { depth: 0.014, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.016, bevelSegments: 2, curveSegments: 12 }).translate(0, 0, -0.007), B.main, { c: '#c8b88a', metal: 0.94, layer: Skin.plate, at: along(0.86), rot: [PI / 2, 0, PI / 2] });
     return;
   }
-  // The siren: a calm pale face, a crown of coral, hair like weed in a current, and a pearl that listens.
-  const f = new Clay(0.0112, { c: '#a9c8b8', layer: Skin.flesh, k: 0.022 });
-  f.ball(B.head, [0, 1.8, -0.012], [0.076, 0.095, 0.094]).ball(B.head, [0, 1.735, 0.028], [0.05, 0.07, 0.06]).ball(B.head, [0, 1.685, 0.062], [0.022, 0.018, 0.02]).limb(B.head, [0, 1.79, 0.085], [0, 1.752, 0.1], 0.009, 0.012, { k: 0.012 }).pair(B.head, B.head, (n, q) => f.ball(n, [q * 0.032, 1.785, 0.084], [0.021, 0.012, 0.018], { mode: 'cut', k: 0.008 }).limb(n, [q * 0.052, 1.8, 0.07], [q * 0.016, 1.797, 0.09], 0.007, 0.007, { k: 0.01 })).ball(B.head, [0, 1.718, 0.088], [0.02, 0.007, 0.008], { c: '#7a4a5a', k: 0.006 });
-  r.clay(f);
-  r.pair(P.ball, B.head, { c: light, glow: 1.5, at: [0.032, 1.784, 0.071], scale: [0.034, 0.016, 0.018] });
-  for (let i = 0; i < 15; i++) { const a = PI * 0.5 + (i / 14) * PI, x = Math.sin(a - PI / 2) * -0.086 * (i < 7 ? 1 : 1), q = (i / 14 - 0.5) * 2, len = 0.62 + (1 - q * q) * 0.35; r.add(tube([[x * 0.6, 1.89, -0.02 - (1 - q * q) * 0.05], [x * 1.15, 1.78, -0.05 - (1 - q * q) * 0.075], [x * 1.9 + Math.sin(i * 2) * 0.03, 1.78 - len * 0.55, -0.1 - (1 - q * q) * 0.1], [x * 2.2 + Math.sin(i * 1.3) * 0.05, 1.78 - len, -0.13 - (1 - q * q) * 0.12]], [0.024, 0.034, 0.028, 0.003], { seg: 6, steps: 10, squash: 0.55 }), i % 2 ? B.torso : B.head, { c: i % 3 ? '#1f5a4a' : '#2f7a5a', layer: Skin.hair }); }
+  // The siren: a calm pale face, a crown of coral, and a pearl that listens.
   web(r, B.head, [[[0.078, 1.83, 0.0], [0.17, 1.93, -0.08]], [[0.082, 1.79, -0.01], [0.21, 1.81, -0.12]], [[0.078, 1.75, -0.01], [0.18, 1.7, -0.09]]], spine, fin, 0.009, true);
   for (let i = 0; i < 9; i++) { const a = (i / 8 - 0.5) * 2.6, l = 0.19 - Math.abs(i - 4) * 0.022, x = Math.sin(a), z = Math.cos(a), base: V3 = [x * 0.086, 1.86, z * 0.095 - 0.012], top = add3(base, [x * 0.35, 0.94, z * 0.12], l); r.add(tube([base, add3(base, [x * 0.3, 1, 0], l * 0.5), top], [0.014, 0.011, 0.007], { seg: 5, steps: 5 }), B.head, { c: '#e0705a', layer: Skin.bone }).add(P.ball, B.head, { c: '#f0a088', layer: Skin.bone, at: top, scale: 0.021 }); const b = add3(base, [x * 0.3, 1, 0], l * 0.55); r.add(tube([b, add3(b, [x * 0.5 + (i % 2 ? 0.5 : -0.5), 0.7, 0], l * 0.4)], [0.009, 0.004], { seg: 4, steps: 1 }), B.head, { c: '#e0705a', layer: Skin.bone }); }
-  r.add(skirt([[1.36, 0.25, 0.18, -0.01], [1.46, 0.215, 0.155, -0.008], [1.54, 0.12, 0.1]], 11, 0.09), B.torso, { c: '#1c4a5a', layer: Skin.scale });
   for (let i = 0; i < 11; i++) { const a = (i / 11) * 2 * PI; r.add(P.ball, B.torso, { c: '#f4efe4', glow: 0.06, layer: Skin.bone, at: [Math.sin(a) * 0.095, 1.53 - Math.cos(a) * 0.03, Math.cos(a) * 0.1], scale: 0.026 }); }
   r.add(tube([along(-0.8), along(-0.2, 0.015), along(0.4, -0.015), along(0.9)], [0.014, 0.019, 0.019, 0.022], { seg: 7, steps: 12 }), B.main, { c: '#e0a890', layer: Skin.bone });
   for (const s of [-1, 1]) for (const [d, l] of [[0.1, 0.4], [0.17, 0.26]]) r.add(tube([along(0.82), along(0.95, 0, s * d), along(0.95 + l * 0.6, 0, s * d * 1.15), along(0.95 + l, 0, s * d * 0.35)], [0.017, 0.016, 0.012, 0.003], { seg: 6, steps: 9 }), B.main, { c: d > 0.12 ? '#e0705a' : '#f0c0a8', layer: Skin.bone });
@@ -430,19 +400,18 @@ export function worm(r: RigBuilder) {
 
 /** Khepraan, who swallowed a sun and stands taller for it. */
 export function sunlord(r: RigBuilder) {
-  const flesh: ClayOpts = { c: '#33261f', layer: Skin.flesh }, gold: Look = { c: '#c8922e', trim: '#ffe6a4', metal: 0.95, layer: Skin.plate }, lapis = '#1f4f9a', fire = '#ffb02a', g = { c: '#e0ae48', metal: 0.95, layer: Skin.plate };
-  human(r, { torso: flesh, arm: flesh, fore: flesh, hand: flesh, leg: flesh, shin: flesh, foot: { c: '#4a3222', layer: Skin.leather }, bulk: 1.3, waist: 1.02 });
-  // A breastplate of beetle wings under a collar as wide as the shoulders.
-  shell(r, B.torso, [[1.09, 0.172, 0.138], [1.2, 0.172, 0.144, 0.004], [1.33, 0.236, 0.18, 0.008], [1.43, 0.25, 0.184, 0.006], [1.5, 0.2, 0.15]], -PI, PI, gold, { keel: 0.07, box: 2.2, seg: 26 });
-  for (let i = 0; i < 4; i++) shell(r, B.torso, [[1.385 + i * 0.045, 0.3 - i * 0.055, 0.222 - i * 0.032, 0.004], [1.435 + i * 0.045, 0.262 - i * 0.05, 0.192 - i * 0.028, 0.002]], -PI, PI, { c: [lapis, g.c, '#a8321e', g.c][i], metal: i % 2 ? 0.95 : 0.6, layer: Skin.plate, trim: gold.trim }, { seg: 30, sub: 1, inner: !i, rim: 0.006 });
+  const gold: Look = { c: '#c8922e', trim: '#ffe6a4', metal: 0.95, layer: Skin.plate }, lapis = '#1f4f9a', fire = '#ffb02a', g = { c: '#e0ae48', metal: 0.95, layer: Skin.plate };
+  const dusk: Hide = { c: '#4a3226', layer: Skin.flesh }, f = figure('brute'), M = metal(gold.c, gold.trim, 0.95), H = smith({ bulk: 1.08, lames: 5, band: 0.013, flutes: 7, guard: 0.04 }), sh = f.bones[B.armL][2], hip = f.bones[B.legL][2]; r.on(f); r.body({ page: Page.pale, headless: true, bare: true, trunk: () => dusk, hands: dusk, feet: dusk });
+  harness(r, f, M, H, ['chest', 'shoulders', 'arms', 'hips', 'knees', 'shins']);
+  // A breastplate under a collar as wide as the shoulders, in bands of gold and lapis.
+  for (let i = 0; i < 4; i++) mantlet(r, f, { c: [lapis, g.c, '#a8321e', lapis][i], layer: i === 1 ? Skin.plate : Skin.cloth, trim: gold.trim }, sh - 0.13 + i * 0.045, { off: 0.022 + i * 0.007, folds: 0, grow: 0.01 - i * 0.012, band: 0.007 });
   // The scarab, holding its ember.
   r.add(P.ball, B.torso, { c: lapis, metal: 0.7, layer: Skin.plate, at: [0, 1.27, 0.19], scale: [0.11, 0.13, 0.05] }).add(P.ball, B.torso, { c: fire, glow: 1.6, layer: Skin.bone, at: [0, 1.365, 0.215], scale: [0.07, 0.07, 0.04] });
   for (const s of [-1, 1]) for (let i = 0; i < 5; i++) r.add(tube([[s * 0.05, 1.29 - i * 0.012, 0.2], [s * (0.13 + i * 0.006), 1.35 - i * 0.035, 0.182 - i * 0.004], [s * (0.21 - i * 0.012), 1.4 - i * 0.055, 0.13 - i * 0.006]], [0.012, 0.016, 0.003], { seg: 5, steps: 7, squash: 0.5 }), B.torso, i % 2 ? { ...g, c: lapis, metal: 0.7 } : g);
   // Kilt, apron and a lion's share of gold.
-  r.add(skirt([[0.5, 0.27, 0.25], [0.75, 0.232, 0.2], [1.06, 0.186, 0.15]], 18, 0.06), B.skirt, { c: '#e2d6b8', skin: (x, y) => { const k = (1 - smooth(y, 0.45, 1.0)) * 0.6, l = smooth(x, -0.2, 0.2); return [[B.skirt, 1 - k], [B.legL, k * l], [B.legR, k * (1 - l)]]; } });
+  skirtOf(r, f, { c: '#e2d6b8', layer: Skin.cloth, trim: g.c }, 0.6, { folds: 18, depth: 0.009, flare: 0.12, off: 0.014, from: hip + 0.05 });
   r.add(drape(0.15, 0.22, 0.66, -0.05, { folds: 1, cols: 6, wrap: 0 }), B.skirt, { c: lapis, at: [0, 1.02, 0.18] }); for (let i = 0; i < 4; i++) r.add(P.box, B.skirt, { ...g, at: [0, 0.92 - i * 0.14, 0.205 + i * 0.022], rot: [-0.1, 0, 0], scale: [0.14 + i * 0.016, 0.02, 0.012] });
-  shell(r, B.hips, [[0.99, 0.2, 0.162], [1.09, 0.184, 0.148]], -PI, PI, gold, { seg: 24 }); r.add(P.gem, B.hips, { c: fire, glow: 1.4, at: [0, 1.04, 0.172], scale: [0.09, 0.07, 0.03] });
-  pauldrons(r, gold, 1.5, 4, { x: 0.35, y: 1.5 }); vambraces(r, gold, 1.24); greaves(r, gold, 1.22);
+  girdle(r, f, { trim: g.c, off: 0.05, y: hip + 0.09, wide: 0.07, pouches: 0 });
   for (let i = 0; i < 6; i++) { const a = 0.35 + i * 0.36, l = i % 2 ? 0.16 : 0.28; r.pair(tube([[0.35 + Math.cos(a) * 0.12, 1.53 + Math.sin(a) * 0.12, -0.02], [0.35 + Math.cos(a) * (0.12 + l), 1.53 + Math.sin(a) * (0.12 + l), -0.06]], [0.034, 0.002], { seg: 5, steps: 2, squash: 0.5 }), B.armL, { ...g, c: '#ffe0a0' }); }
   // The jackal's head, under a striped cloth.
   const h = new Clay(0.0145, { c: '#1c1512', layer: Skin.hair, k: 0.03 }), z = 0.04;

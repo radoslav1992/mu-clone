@@ -1,9 +1,14 @@
 import * as THREE from 'three';
 import { chamferBox } from './kit';
-import { PI, along, belt, cape, head, human, lathe, robeSkin, shell, type Look } from './parts';
+import { PI, along, cape, lathe, robeSkin } from './parts';
 import { B, P, RigBuilder, type PartOpts } from './rig';
-import { Clay, blade, drape, plate, skirt, tube, type ClayOpts, type V3 } from './sculpt';
+import { blade, drape, plate, tube, type V3 } from './sculpt';
 import { Skin } from './surfaces';
+import { baldric, beard, collar, hood, mantlet, tint } from './tailor';
+import { apron, bracer, cloth, frontOf, hide, person } from './folk';
+import { Page } from './figures';
+import { girdle, skirtOf } from './armoury';
+import { lerp } from './forge';
 
 /** What comes out of the crucible, what goes into it, and the two who keep it. */
 export const RIFT_LOOK = 10;
@@ -137,17 +142,15 @@ function goggles(r: RigBuilder, y: number, z: number, tilt: number) {
 
 /** Ossian Quill in Haven and Isolde Fenwick in Elmhallow: alchemists, burnt at the cuffs, with a still on their backs. */
 export function keeper(r: RigBuilder, elder: boolean) {
-  const coat = elder ? '#3e3a55' : '#2f5550', lining = elder ? '#8a4a2c' : '#c8a45a', hide = { c: '#5c3c26', layer: Skin.leather }, brass = { c: '#c89a50', metal: 0.95, layer: Skin.plate }, copper = { c: '#c87a48', metal: 0.95, layer: Skin.plate };
-  const cloth: ClayOpts = { c: coat, layer: Skin.cloth }, apron: Look = { ...hide, trim: BRASS }, boot: ClayOpts = { c: '#2c2019', layer: Skin.leather };
-  human(r, { torso: cloth, arm: cloth, fore: { c: '#4a3120', layer: Skin.leather }, hand: { c: '#4a3120', layer: Skin.leather }, leg: { c: '#2f2a2c' }, shin: boot, foot: boot, bulk: elder ? 1.0 : 0.88, waist: elder ? 1.04 : 0.88 });
-  r.add(skirt([[0.24, 0.34, 0.33, -0.05], [0.55, 0.27, 0.25, -0.02], [0.84, 0.205, 0.178], [1.1, 0.165, 0.136]], 9, 0.1, 0.55), B.skirt, { c: coat, skin: robeSkin });
-  shell(r, B.torso, [[1.03, 0.172, 0.147], [1.2, 0.186, 0.162, 0.004], [1.36, 0.174, 0.168, 0.006], [1.45, 0.12, 0.142, 0.012]], -1.05, 1.05, apron, { inner: true, rim: 0.006, seg: 14 });
-  shell(r, B.skirt, [[0.36, 0.222, 0.225, 0.03], [0.72, 0.2, 0.198, 0.014], [1.03, 0.174, 0.152]], -1.0, 1.0, { ...apron, skin: robeSkin }, { inner: true, seg: 14 });
+  const coat = elder ? '#3e3a55' : '#2f5550', lining = elder ? '#8a4a2c' : '#c8a45a', brass = { c: '#c89a50', metal: 0.95, layer: Skin.plate }, copper = { c: '#c87a48', metal: 0.95, layer: Skin.plate };
+  const f = person(r, elder ? 'warlock' : 'dame', { page: elder ? Page.old : Page.woman, hair: elder ? null : 'bob02', dye: elder ? '#cfc8bc' : '#6a2f1c', chest: cloth(coat, 0.005), fore: hide('#4a3120'), hands: hide('#4a3120', 0.003), leg: cloth('#2f2a2c'), shin: hide('#2c2019', 0.007) }), hip = f.bones[B.legL][2], sh = f.bones[B.armL][2];
+  skirtOf(r, f, { c: coat, layer: Skin.cloth, trim: lining }, 0.24, { folds: 10, depth: 0.022, flare: 0.17, open: 38, off: 0.024, band: 0.01, lining: tint(coat, 0.45) });
+  apron(r, f, '#5c3c26', BRASS, 0.42);
   // Glass in the loops of a bandolier, a different brew in each.
-  r.add(tube([[-0.15, 1.46, 0.09], [-0.03, 1.32, 0.185], [0.1, 1.17, 0.18], [0.17, 1.06, 0.1]], [0.026], { seg: 6, steps: 14, squash: 0.35 }), B.torso, { c: '#33231a', layer: Skin.leather });
-  [['#ff8a3a', -0.095, 1.405, 0.155], [GLOW, -0.028, 1.32, 0.2], ['#9a6aff', 0.04, 1.238, 0.203], ['#8ee04a', 0.105, 1.158, 0.187]].forEach(([c, x, y, z]) => { r.add(P.ball, B.torso, { c: c as string, glow: 0.55, layer: Skin.bone, at: [x as number, y as number, z as number], scale: [0.045, 0.062, 0.036] }).add(P.cyl, B.torso, { ...brass, at: [x as number, (y as number) + 0.038, z as number], scale: [0.02, 0.025, 0.02] }); });
-  belt(r, 0.178, 0.152, BRASS, 1.03);
-  shell(r, B.foreL, [[0.93, 0.056, 0.058, 0.006, 0.386], [1.0, 0.07, 0.072, 0.004, 0.382], [1.1, 0.072, 0.076, 0, 0.376]], -PI, PI, { c: '#4a3120', layer: Skin.leather, trim: BRASS }, { seg: 14, sub: 1 }, true);
+  baldric(r, f, '#33231a', { off: 0.026, wide: 0.05, trim: '#5a4030' });
+  ['#ff8a3a', GLOW, '#9a6aff', '#8ee04a'].forEach((c, i) => { const k = 0.34 - i * 0.27, p = frontOf(f, lerp((sh + hip) / 2 + 0.045, sh + 0.03, k), -0.72 * k, null, 0.046); r.add(P.ball, B.torso, { c, glow: 0.55, layer: Skin.bone, at: p, scale: [0.036, 0.056, 0.032], fit: true }).add(P.cyl, B.torso, { c: '#a8835a', layer: Skin.bone, at: [p[0], p[1] + 0.034, p[2]], scale: [0.018, 0.022, 0.018], fit: true }); r.add(new THREE.TorusGeometry(0.0185, 0.0035, 5, 14).rotateX(PI / 2), B.torso, { ...brass, at: [p[0], p[1] + 0.008, p[2]], fit: true }); });
+  girdle(r, f, { trim: BRASS, off: 0.03, pouches: 2, y: hip + 0.08 });
+  bracer(r, f, '#4a3120', BRASS, { from: 0.38 });
   // The still: a copper belly, a swan's neck over the shoulder, and a gauge.
   r.add(P.ball, B.torso, { ...copper, at: [0, 1.26, -0.31], scale: [0.29, 0.33, 0.27] }).add(P.cyl, B.torso, { ...copper, at: [0, 1.45, -0.31], scale: [0.13, 0.1, 0.13] });
   for (const [y, q] of [[1.26, 0.146], [1.16, 0.127], [1.36, 0.123]]) r.add(new THREE.TorusGeometry(q, 0.009, 6, 28).rotateX(PI / 2), B.torso, { ...brass, at: [0, y, -0.31] });
@@ -155,21 +158,15 @@ export function keeper(r: RigBuilder, elder: boolean) {
   r.add(P.cyl, B.torso, { ...brass, at: [0.2, 1.24, -0.22], scale: [0.09, 0.14, 0.09] }).add(P.cyl, B.torso, { c: GLOW, glow: 0.8, layer: Skin.bone, at: [0.2, 1.33, -0.22], scale: [0.07, 0.06, 0.07] });
   r.add(new THREE.TorusGeometry(0.04, 0.01, 6, 20), B.torso, { ...brass, at: [-0.08, 1.31, -0.435], rot: [0, 0.3, 0] }).add(P.ball, B.torso, { c: '#f2ead8', layer: Skin.bone, at: [-0.08, 1.31, -0.43], rot: [0, 0.3, 0], scale: [0.07, 0.07, 0.015] });
   if (elder) {
-    head(r, { skin: '#b78d72', hair: '#cfc8bc', beard: 0.2 });
+    beard(r, f, '#cfc8bc', 0.2);
     goggles(r, 1.783, 0.098, 0);
     // A hood, up against the sparks.
-    const c = new Clay(0.0165, { ...cloth, k: 0.04 });
-    c.ball(B.head, [0, 1.822, -0.036], [0.117, 0.126, 0.13]).limb(B.head, [0, 1.7, -0.06], [0, 1.5, -0.08], 0.112, 0.15).limb(B.head, [0, 1.9, -0.06], [0, 1.86, -0.2], 0.06, 0.02);
-    c.ball(B.head, [0, 1.762, 0.09], [0.086, 0.118, 0.13], { mode: 'cut', k: 0.018 }).limb(B.head, [0, 1.74, 0], [0, 1.48, 0.06], 0.082, 0.1, { mode: 'cut', k: 0.018 });
-    r.clay(c);
+    hood(r, f, { c: coat, trim: lining }, { point: 0.04 });
   } else {
-    head(r, { skin: '#d2a78c', hair: '#6a2f1c', soft: true });
     goggles(r, 1.862, 0.074, -0.5);
-    r.add(P.ball, B.head, { c: '#6a2f1c', layer: Skin.hair, at: [0, 1.86, -0.14], scale: [0.125, 0.12, 0.11] }).add(tube([[-0.09, 1.9, -0.14], [0.09, 1.82, -0.145]], [0.005], { seg: 5, steps: 1 }), B.head, brass);
-    for (const s of [-1, 1]) r.add(tube([[s * 0.076, 1.82, 0.045], [s * 0.093, 1.75, 0.05], [s * 0.08, 1.67, 0.055]], [0.012, 0.01, 0.002], { seg: 5, steps: 8 }), B.head, { c: '#6a2f1c', layer: Skin.hair });
     cape(r, '#7a4a2c', { w0: 0.36, w1: 0.44, len: 0.42, trim: BRASS, z: -0.1 });
   }
-  r.add(skirt([[1.4, 0.21, 0.165, -0.012], [1.48, 0.17, 0.135, -0.008], [1.56, 0.1, 0.09]], 8, 0.05), B.torso, { c: lining });
+  collar(r, f, { c: lining }, 0.05, { open: 20, flare: 0.014 }); mantlet(r, f, { c: lining, trim: BRASS }, sh - 0.03, { off: 0.016, folds: 8, band: 0.008 });
   r.add(drape(0.1, 0.12, 0.5, -0.12, { folds: 1, cols: 5, wrap: 0 }), B.skirt, { c: '#c4b898', at: [0.12, 1.0, 0.17], skin: robeSkin });
   // Long tongs, with a splinter in their jaws.
   const steel = { c: '#8a8e9a', metal: 0.95, layer: Skin.plate };

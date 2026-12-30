@@ -242,13 +242,13 @@ export type SurfaceId = keyof typeof RECIPES;
 // ---------------------------------------------------------------- character materials
 
 /** Layers of the texture array that characters sample. Stored as normal.xy, tone, roughness. */
-export const enum Skin { cloth, plate, leather, flesh, bone, mail, hair, scale }
+export const enum Skin { cloth, plate, leather, flesh, bone, mail, hair, scale, etched }
 const LAYERS: [depth: number, code: string][] = [
   [10, `float H(vec2 uv) { vec2 p = uv * 40.0; float o = step(0.5, fract((floor(p.x) + floor(p.y)) * 0.5)); return mix(abs(sin(p.x * 3.1416)), abs(sin(p.y * 3.1416)), o) * 0.22 + fbm2(uv, vec2(7.0, 3.0)) * 0.9; }
     void L(vec2 uv, float h, out float t, out float r) { t = 0.55 + 0.75 * fbm(uv, 5.0) * (0.75 + 0.35 * h); r = 0.93; }`],
   [9, `float scr(vec2 uv, float s) { vec2 p = uv * 7.0 + vec2(fract(s * 0.618), fract(s * 0.377)); vec2 id = mod(floor(p), vec2(7)); vec2 f = fract(p) - 0.5; float a = hash(id + s) * 6.283; f = mat2(cos(a), -sin(a), sin(a), cos(a)) * f; return smoothstep(0.012, 0.0, abs(f.y)) * smoothstep(0.42, 0.2, abs(f.x)) * step(0.35, hash(id + s + 4.0)); }
-    float H(vec2 uv) { vec4 s = cells(uv * 10.0, vec2(10), 0.95); return 0.5 + s.y * 0.20 + (fbm(uv, 7.0) - 0.5) * 0.45 - (scr(uv, 1.0) + scr(uv, 23.0) + scr(uv, 57.0)) * 0.16; }
-    void L(vec2 uv, float h, out float t, out float r) { float n = fbm(uv, 5.0), s = scr(uv, 1.0) + scr(uv, 23.0) + scr(uv, 57.0); t = 0.72 + 0.42 * n + s * 0.35; r = 0.27 + 0.3 * smoothstep(0.35, 0.72, fbm(uv + 0.4, 9.0)) - s * 0.1; }`],
+    float H(vec2 uv) { vec4 s = cells(uv * 10.0, vec2(10), 0.95); return 0.5 + s.y * 0.20 + (fbm(uv, 7.0) - 0.5) * 0.45 - (scr(uv, 1.0) + scr(uv, 23.0) + scr(uv, 57.0)) * 0.05; }
+    void L(vec2 uv, float h, out float t, out float r) { float n = fbm(uv, 5.0), s = scr(uv, 1.0) + scr(uv, 23.0) + scr(uv, 57.0); t = 0.72 + 0.42 * n + s * 0.12; r = 0.27 + 0.3 * smoothstep(0.35, 0.72, fbm(uv + 0.4, 9.0)) - s * 0.1; }`],
   [15, `float H(vec2 uv) { vec4 s = cells(uv * 24.0 + (fbm(uv, 9.0) - 0.5) * 1.2, vec2(24), 0.9); return smoothstep(0.0, 0.2, s.x) * 0.35 + ridge(uv, vec2(4.0, 6.0)) * 0.5; }
     void L(vec2 uv, float h, out float t, out float r) { t = 0.45 + 0.6 * h + 0.35 * fbm(uv, 6.0); r = 0.62 + 0.2 * fbm(uv, 12.0); }`],
   [7, `float H(vec2 uv) { vec4 s = cells(uv * 40.0, vec2(40), 0.9); return smoothstep(0.0, 0.3, s.x) * 0.2 + fbm(uv, 6.0) * 0.8; }
@@ -264,6 +264,10 @@ const LAYERS: [depth: number, code: string][] = [
   [26, `vec3 sc(vec2 uv) { vec2 p = uv * vec2(12, 16); float row = floor(p.y); p.x += 0.5 * mod(row, 2.0); vec2 f = fract(p) - vec2(0.5, 0.0); vec2 id = mod(vec2(floor(p.x), row), vec2(12, 16)); float d = length(vec2(f.x, max(0.0, f.y - 0.45) * 0.9)); return vec3(smoothstep(0.52, 0.28, d) * (0.35 + 0.65 * f.y), hash(id), f.y); }
     float H(vec2 uv) { vec3 s = sc(uv); return s.x * 0.8 + s.y * 0.15 + fbm(uv, 20.0) * 0.12; }
     void L(vec2 uv, float h, out float t, out float r) { vec3 s = sc(uv); t = 0.38 + 0.75 * s.x + 0.25 * (s.y - 0.5); r = 0.4 + 0.3 * fbm(uv, 10.0); }`],
+  // Plate with vines cut into it: spirals that turn by turns left and right, each with its leaves.
+  [7, `float vine(vec2 uv) { vec2 p = uv * 6.0, id = floor(p), f = fract(p) - 0.5; float w = mod(id.x + id.y, 2.0) * 2.0 - 1.0, d = length(f) + 1e-4, a = atan(f.y * w, f.x), t = log(d * 2.0) * 0.62 + a / 6.2832, l = abs(fract(t) - 0.5), lf = smoothstep(0.24, 0.0, abs(fract(a * 0.95493 + log(d) * 2.2) - 0.5)) * smoothstep(0.10, 0.2, d) * smoothstep(0.5, 0.42, d); return max(smoothstep(0.16, 0.06, l) * smoothstep(0.05, 0.10, d) * smoothstep(0.53, 0.47, d), lf * 0.7 * step(0.12, l)) + smoothstep(0.055, 0.035, d); }
+    float H(vec2 uv) { return 0.5 - vine(uv) * 0.16 + (fbm(uv, 7.0) - 0.5) * 0.3; }
+    void L(vec2 uv, float h, out float t, out float r) { float v = vine(uv); t = 0.80 + 0.40 * fbm(uv, 5.0) - v * 0.42; r = 0.25 + 0.22 * smoothstep(0.35, 0.72, fbm(uv + 0.4, 9.0)) + v * 0.18; }`],
 ];
 
 // ---------------------------------------------------------------- rendering the recipes

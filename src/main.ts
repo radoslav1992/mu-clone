@@ -3,6 +3,8 @@ import { ITEMS } from '../shared/data';
 import { api } from './api';
 import { audio } from './audio';
 import { Game } from './game';
+import { loadFigures } from './gfx/figures';
+import { loadThings } from './gfx/things';
 import { dressInterface } from './gfx/relics';
 import { bindInput } from './input';
 import { music } from './music';
@@ -18,6 +20,7 @@ document.documentElement.classList.toggle('touch', isTouch);
 document.documentElement.style.setProperty('--iron-tile', `url(${ironTexture()})`);
 document.documentElement.style.setProperty('--murk', `url(${murkTexture()})`);
 
+await Promise.all([loadFigures(), loadThings()]);
 const canvas = document.querySelector<HTMLCanvasElement>('#world')!;
 const game = new Game(canvas, document.querySelector<HTMLCanvasElement>('#overlay')!);
 dressInterface();

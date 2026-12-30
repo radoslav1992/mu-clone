@@ -7,6 +7,7 @@ import { lit, peek } from './shading';
 import { edgeWarp } from './ground';
 import { surfaceMaterial } from './surfaces';
 import { tex } from './textures';
+import { thing, type ThingId } from './things';
 
 const flat = (g: THREE.BufferGeometry) => { const n = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k); if (!n.attributes.uv) n.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n.attributes.position.count * 2), 2)); return n; };
 export const join = (list: THREE.BufferGeometry[]) => mergeGeometries(list.map(flat));
@@ -108,8 +109,13 @@ export const iceMaterial = (color = '#5b94b4', heart = [0.03, 0.15, 0.25]) => li
     totalEmissiveRadiance += uHeart * (0.35 + 1.5 * edge * edge + 0.9 * smoothstep(0.55, 0.85, vein)); }`,
 });
 
-/** A boulder: a sphere split along random planes, then weathered. */
+const STONES: ThingId[] = ['moon_rock_02', 'namaqualand_boulder_03', 'rock_07', 'boulder_01', 'moon_rock_06', 'stone_01', 'namaqualand_boulder_05'];
+/** A scanned stone, turned and stretched to about one metre each way. Pebbles, of which there are thousands, are a sphere split along random planes. */
 export function boulder(seed: number, detail: number, tall = 0.72) {
+  if (detail > 1) {
+    const g = thing(STONES[Math.abs(seed * 7 + 3) % STONES.length]).clone().rotateY(seed * 1.7); g.deleteAttribute('uv'); g.computeBoundingBox(); const { min, max } = g.boundingBox!, h = max.clone().sub(min).multiplyScalar(0.5), c = min.clone().add(h);
+    g.translate(-c.x, -c.y, -c.z).scale(0.94 / h.x, (0.94 * tall) / h.y, 0.94 / h.z); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); return g;
+  }
   const g0 = new THREE.IcosahedronGeometry(1, detail);
   g0.deleteAttribute('normal'); g0.deleteAttribute('uv');
   const g = mergeVertices(g0, 1e-4), p = g.attributes.position, r = rng(seed), v = new THREE.Vector3();

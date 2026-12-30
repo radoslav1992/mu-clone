@@ -31,7 +31,11 @@ export function shell(r: RigBuilder, bone: B, rings: Ring[], a0: number, a1: num
   put(p.parts, body);
   if (p.rim) put(p.rim, { ...body, c: trim!, metal: Math.max(0.75, m.metal ?? 0), layer: Skin.plate });
 }
-export const lathe = (pts: [number, number][], seg = 20) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg);
+export const lathe = (pts: [number, number][], seg = 20) => {
+  // An outline drawn from the top down would come out inside out.
+  let v = 0; for (let i = 1; i < pts.length; i++) v += (pts[i][0] + pts[i - 1][0]) ** 2 * (pts[i][1] - pts[i - 1][1]);
+  return new THREE.LatheGeometry((v < 0 ? [...pts].reverse() : pts).map(([x, y]) => new THREE.Vector2(x, y)), seg);
+};
 export const mid = (a: number, b: number, t: number) => a + (b - a) * t;
 export const smooth = THREE.MathUtils.smoothstep;
 
