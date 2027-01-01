@@ -21,12 +21,18 @@ document.documentElement.style.setProperty('--iron-tile', `url(${ironTexture()})
 document.documentElement.style.setProperty('--murk', `url(${murkTexture()})`);
 
 const boot = document.querySelector<HTMLElement>('#boot');
+const failed = (why: string) => { if (boot) { boot.classList.add('failed'); boot.lastElementChild!.textContent = why; } };
 try { await Promise.all([loadFigures(), loadThings()]); } catch (e) {
-  if (boot) { boot.classList.add('failed'); boot.lastElementChild!.textContent = 'The game could not be loaded. Check your connection, then reload the page.'; }
+  failed('The game could not be loaded. Check your connection, then reload the page.');
   throw e;
 }
 const canvas = document.querySelector<HTMLCanvasElement>('#world')!;
-const game = new Game(canvas, document.querySelector<HTMLCanvasElement>('#overlay')!);
+let game: Game;
+try { game = new Game(canvas, document.querySelector<HTMLCanvasElement>('#overlay')!); } catch (e) {
+  // Search engines open the page without 3D graphics too, so this also says what the game is.
+  failed('A free dark-fantasy action RPG that runs in your browser, on a phone or a computer. Pick a hero, hunt with others, trade what you find and forge better gear. It needs 3D graphics (WebGL), which this browser has switched off. Try another browser, or turn on hardware acceleration in its settings.');
+  throw e;
+}
 dressInterface();
 const stick = h('div', { id: 'stick', 'aria-hidden': 'true' }, h('i'));
 const link = h('div', { id: 'link', role: 'status', hidden: true }, 'Connection lost. Reconnecting.');

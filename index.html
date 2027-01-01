@@ -8,7 +8,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="description" content="Vaelmoor is a dark-fantasy action RPG that runs in your browser." />
-    <title>Vaelmoor</title>
+    <title>Vaelmoor: a dark-fantasy action RPG in your browser</title>
+    <link rel="canonical" href="https://vaelmoor.app/" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%231b1a1e'/%3E%3Cpath d='M16 3l3 5v11h5v3h-5v6h-6v-6H8v-3h5V8z' fill='%23e0a64b'/%3E%3C/svg%3E" />
     <style>
       body { margin: 0; background: #120f14; }
@@ -17,6 +18,7 @@
       #boot i { width: 220px; height: 3px; overflow: hidden; background: #34323a; }
       #boot i::before { content: ""; display: block; width: 40%; height: 100%; background: #e0a64b; animation: boot 1.5s ease-in-out infinite alternate; }
       #boot.failed i { display: none; }
+      #boot.failed span { max-width: 44ch; padding: 0 20px; }
       @keyframes boot { from { transform: translateX(-20%); } to { transform: translateX(170%); } }
       @media (prefers-reduced-motion: reduce) { #boot i::before { width: 100%; animation: none; } }
     </style>
